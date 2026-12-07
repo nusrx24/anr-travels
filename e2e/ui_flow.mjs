@@ -736,7 +736,9 @@ try {
     await navTab("More").click();
     await chip("Text Messages");
     await see("Mode: Simulated: nothing is sent to passengers");
-    await see("Approved test numbers: none");
+    // The list depends on the private functions/.secret.local (masked if
+    // set); the mode guard keeps automated runs simulated either way.
+    await see(/Approved test numbers: (none|\+94 \d\d \*\*\* \d{4})/);
     await see(/Notify.lk does not report delivery/);
     await see(/Simulated \(not sent\)/);
     await click("Process due messages now");

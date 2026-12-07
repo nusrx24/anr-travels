@@ -18,7 +18,8 @@ globalThis.fetch = async () => {
   networkRequests++;
   throw new Error('Network requests are not allowed in tests.');
 };
-const {Timestamp, getFirestore} = require('firebase-admin/firestore');
+const {FieldValue, Timestamp, getFirestore} =
+  require('firebase-admin/firestore');
 const index = require('../lib/index.js');
 const {bookSeats, cancelBooking, recordPayment, recordRefund, resendMessage,
   reviewMessageOutcome} = index;
@@ -317,15 +318,38 @@ test('Landline numbers are recorded as not sendable', async () => {
   assert.equal(m.statusReason, 'not_mobile');
 });
 
+/**
+ * Run [fn] with the server's SMS_MODE set to [mode] (as `.env.local` would).
+ * @param {string} mode Mode.
+ * @param {Function} fn Work.
+ * @return {Promise<*>} Result.
+ */
+async function inMode(mode, fn) {
+  const before = process.env.SMS_MODE;
+  process.env.SMS_MODE = mode;
+  try {
+    return await fn();
+  } finally {
+    if (before === undefined) delete process.env.SMS_MODE;
+    else process.env.SMS_MODE = before;
+  }
+}
+const resetTestCounter = () => db.collection('sms_counters').doc('test_' +
+  new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)).delete();
+const approve = (f) => f.msg('confirmed').update({
+  testApprovedAt: Timestamp.now(), testApprovedBy: owner});
+const testConfig = (phones, limit = '2') => readSmsConfig(
+  {SMS_MODE: 'test', SMS_TEST_DAILY_LIMIT: limit},
+  {userId: 'u', apiKey: 'k', recipients: phones.join(',')});
+
 test('Test mode: only approved numbers, within the daily limit; production ' +
   'and unknown settings send nothing', async () => {
-  const day = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-  await db.collection('sms_counters').doc('test_' + day).delete();
-  const approved = [await fixture(), await fixture(), await fixture()];
-  const stranger = await fixture();
-  const config = readSmsConfig({SMS_MODE: 'test', SMS_TEST_DAILY_LIMIT: '2'},
-    {userId: 'u', apiKey: 'k',
-      recipients: approved.map((f) => f.phone).join(',')});
+  await resetTestCounter();
+  const approved = await inMode('test', async () =>
+    [await fixture(), await fixture(), await fixture()]);
+  const stranger = await inMode('test', () => fixture());
+  for (const f of [...approved, stranger]) await approve(f);
+  const config = testConfig(approved.map((f) => f.phone));
   const p = fake();
   assert.equal(await q.processMessage(db, stranger.id('confirmed'),
     deps({config, provider: p})), 'skipped');
@@ -337,9 +361,11 @@ test('Test mode: only approved numbers, within the daily limit; production ' +
   assert.equal(p.calls.length, 2);
   assert.equal((await data(approved[2].msg('confirmed'))).statusReason,
     'test_limit_reached');
-  assert.equal((await data(db.collection('sms_counters')
-    .doc('test_' + day))).count, 2);
-  const noCreds = await fixture();
+  assert.equal((await data(db.collection('sms_counters').doc('test_' +
+    new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)))).count,
+  2);
+  const noCreds = await inMode('test', () => fixture());
+  await approve(noCreds);
   const missing = readSmsConfig({SMS_MODE: 'test'},
     {recipients: noCreds.phone});
   assert.equal(await q.processMessage(db, noCreds.id('confirmed'),
@@ -359,6 +385,105 @@ test('Test mode: only approved numbers, within the daily limit; production ' +
   }
   assert.equal(p.calls.length, 2);
   assert.equal(networkRequests, 0);
+});
+
+test('Switching to test mode never sends older, historical or simulated ' +
+  'messages', async () => {
+  await resetTestCounter();
+  // Created in simulated mode: one never processed, one left waiting after
+  // a SIMULATED failure (number ending 0003), one from before modes existed.
+  const untouched = await fixture();
+  const simFailure = await fixture({phone: '0773330003'});
+  assert.equal(await q.processMessage(db, simFailure.id('confirmed'),
+    deps()), 'queued');
+  const legacy = await fixture();
+  await legacy.msg('confirmed').update({mode: FieldValue.delete()});
+  const all = [untouched, simFailure, legacy];
+  for (const f of all) await approve(f); // even an approval cannot help
+  const config = testConfig(all.map((f) => f.phone), '20');
+  const p = fake();
+  await q.processDueMessages(db, deps({config, provider: p,
+    now: () => Date.now() + 10 * 60000}), 1000);
+  for (const f of all) {
+    const m = await data(f.msg('confirmed'));
+    assert.equal(m.status, 'skipped');
+    assert.equal(m.statusReason, 'mode_changed');
+  }
+  assert.equal(p.calls.length, 0);
+  // Test-mode messages are not simulated after switching back either.
+  const testMade = await inMode('test', () => fixture());
+  await q.processMessage(db, testMade.id('confirmed'), deps());
+  assert.equal((await data(testMade.msg('confirmed'))).statusReason,
+    'mode_changed');
+  assert.equal(networkRequests, 0);
+});
+
+test('Test mode: held until the OWNER approves that message; approving ' +
+  'again never sends twice; the limit still applies', async () => {
+  await resetTestCounter();
+  const [a, b] = await inMode('test', async () =>
+    [await fixture(), await fixture()]);
+  const config = testConfig([a.phone, b.phone], '1');
+  const p = fake();
+  const testDeps = deps({config, provider: p});
+  assert.equal(await q.processMessage(db, a.id('confirmed'), testDeps),
+    'awaiting_approval');
+  await q.processDueMessages(db, testDeps, 1000);
+  assert.equal(p.calls.length, 0);
+  assert.equal((await data(a.msg('confirmed'))).status, 'queued');
+  const coworker = 'sms_cw_approve_' + suffix;
+  await db.collection('staff').doc(coworker).set({active: true,
+    role: 'coworker', name: 'Co', permissions: {viewBookings: true,
+      resendMessages: true}});
+  const ask = {messageId: a.id('confirmed'), confirmRealSms: true};
+  await assert.rejects(q.approveAndSend(db, coworker, ask, testDeps),
+    /owner/);
+  await assert.rejects(q.approveAndSend(db, owner,
+    {...ask, confirmRealSms: false}, testDeps), /one real SMS/);
+  await assert.rejects(q.approveAndSend(db, owner, ask, deps()),
+    /Test mode is not switched on/);
+  assert.equal((await q.approveAndSend(db, owner, ask, testDeps)).state,
+    'accepted');
+  assert.equal((await q.approveAndSend(db, owner, ask, testDeps)).state,
+    'accepted');
+  assert.equal(p.calls.length, 1);
+  const m = await data(a.msg('confirmed'));
+  assert.equal(m.testApprovedBy, owner);
+  assert.equal(m.testApprovedByName, 'Owner Test');
+  assert.equal(m.mode, 'test');
+  // Daily limit 1: a second approved message is not sent.
+  assert.equal((await q.approveAndSend(db, owner,
+    {messageId: b.id('confirmed'), confirmRealSms: true}, testDeps)).state,
+  'skipped');
+  assert.equal((await data(b.msg('confirmed'))).statusReason,
+    'test_limit_reached');
+  assert.equal(p.calls.length, 1);
+});
+
+test('Crash after the provider ACCEPTED: the same message is never sent ' +
+  'again automatically', async () => {
+  await resetTestCounter();
+  const f = await inMode('test', () => fixture());
+  await approve(f);
+  const p = fake();
+  const testDeps = deps({config: testConfig([f.phone]), provider: p});
+  const claim = await q.claimMessage(db, f.id('confirmed'), testDeps);
+  assert.equal(claim.claimed, true);
+  assert.equal((await p.send(claim.request)).result, 'accepted');
+  // ...the worker stops before recording the result. A redelivered trigger,
+  // the sweep and later sweeps must not send again:
+  assert.equal(await q.processMessage(db, f.id('confirmed'), testDeps),
+    'processing');
+  const later = {...testDeps, now: () => Date.now() + q.LEASE_MS + 1};
+  await q.processDueMessages(db, later, 1000);
+  await q.processDueMessages(db, {...testDeps,
+    now: () => Date.now() + 3 * 3600000}, 1000);
+  assert.equal(await q.processMessage(db, f.id('confirmed'), later),
+    'unknown');
+  assert.equal(p.calls.length, 1);
+  const m = await data(f.msg('confirmed'));
+  assert.equal(m.status, 'unknown');
+  assert.equal(m.statusReason, 'interrupted');
 });
 
 test('Resend: permission needed, warns, links to the original, records who',

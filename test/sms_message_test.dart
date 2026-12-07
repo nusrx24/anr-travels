@@ -121,6 +121,43 @@ void main() {
     expect(find.text('Record what the log shows'), findsNothing);
   });
 
+  test('Test-mode messages wait for the owner; mode changes are explained',
+      () {
+    final held = message({'status': 'queued', 'mode': 'test'});
+    expect(held.awaitingApproval, isTrue);
+    expect(held.statusLabel, 'Held for owner approval (test)');
+    expect(held.explanation, contains('until the owner presses'));
+    expect(message({'status': 'queued', 'mode': 'test',
+      'testApprovedAt': Timestamp.now()}).awaitingApproval, isFalse);
+    expect(message({'status': 'queued'}).awaitingApproval, isFalse);
+    expect(explainReason('mode_changed'),
+        contains('different text message settings'));
+    expect(explainReason('unrecognized_response'),
+        contains('not retried automatically'));
+  });
+
+  testWidgets('Only the owner may approve one real test SMS, after ticking '
+      'the authorisation', (tester) async {
+    final held = message({'status': 'queued', 'mode': 'test'});
+    await showDetails(tester, resender, held);
+    expect(find.text('Send this test message…'), findsNothing);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await showDetails(tester, owner, held);
+    await tester.tap(find.text('Send this test message…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Send ONE real test SMS?'), findsOneWidget);
+    expect(find.textContaining('uses Notify.lk credits'), findsOneWidget);
+    final send = find.widgetWithText(FilledButton, 'Send one SMS');
+    expect(tester.widget<FilledButton>(send).onPressed, isNull);
+    await tester.ensureVisible(find.byType(CheckboxListTile)); // scrolls
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pump();
+    expect(tester.widget<FilledButton>(send).onPressed, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Only the owner reviews unknown outcomes; no resend while '
       'queued', (tester) async {
     await showDetails(tester, owner,

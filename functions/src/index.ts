@@ -175,5 +175,5 @@ export {setBusMaintenance, changeBusMaintenanceEnd, resolveBusMaintenance}
 export {createStaffAccount, updateStaffAccess, issueStaffSetupLink}
   from "./staff_admin";
 export {sendQueuedMessage, sweepMessageQueue, resendMessage,
-  reviewMessageOutcome, processMessageQueue, smsSettingsStatus,
-  checkSmsAccount} from "./sms_queue";
+  reviewMessageOutcome, approveTestMessage, processMessageQueue,
+  smsSettingsStatus, checkSmsAccount} from "./sms_queue";

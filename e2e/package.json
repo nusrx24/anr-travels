@@ -4,8 +4,8 @@
   "description": "End-to-end checks against an ISOLATED emulator suite (firebase.e2e.json). Never touches working emulator data or production.",
   "scripts": {
     "build-app": "cd .. && flutter build web -o build/web_e2e --no-web-resources-cdn --no-wasm-dry-run --dart-define=USE_FIREBASE_EMULATORS=true --dart-define=AUTH_EMULATOR_PORT=9199 --dart-define=FIRESTORE_EMULATOR_PORT=8186 --dart-define=FUNCTIONS_EMULATOR_PORT=5101 --dart-define=ENABLE_SEMANTICS=true",
-    "http": "firebase --config ../firebase.e2e.json emulators:exec --project demo-anr-travels --only auth,firestore,functions \"node --test http_flow.test.mjs\"",
-    "ui": "firebase --config ../firebase.e2e.json emulators:exec --project demo-anr-travels --only auth,firestore,functions \"node ui_flow.mjs\""
+    "http": "node guard_sms_mode.mjs && firebase --config ../firebase.e2e.json emulators:exec --project demo-anr-travels --only auth,firestore,functions \"node --test http_flow.test.mjs\"",
+    "ui": "node guard_sms_mode.mjs && firebase --config ../firebase.e2e.json emulators:exec --project demo-anr-travels --only auth,firestore,functions \"node ui_flow.mjs\""
   },
   "devDependencies": {
     "pdfjs-dist": "6.5.438",

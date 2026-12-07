@@ -9,7 +9,10 @@
 // - "accepted" is the strongest outcome; "delivered" is never reported;
 // - anything that may have reached Notify.lk without a clear answer is
 //   "unknown" and is NOT retried automatically (it could duplicate);
-// - only failures where the request clearly was not processed are retried.
+// - only failures that establish the request was not taken are retried:
+//   a connection that could not be made (DNS, refused, unreachable, TLS
+//   certificate, connect timeout) or HTTP 429. Timeouts, resets, 5xx and
+//   unrecognised answers are "unknown".
 import {randomUUID} from "node:crypto";
 
 export type SendOutcome =
@@ -89,17 +92,17 @@ export function classifyNetworkError(error: unknown): SendOutcome {
 }
 
 /**
- * Classify a refusal. Notify.lk does not document its error format, so
- * this only recognises obvious wording; anything else is a plain refusal.
+ * Label an explicit refusal (a JSON answer whose `status` is not
+ * "success"; Notify.lk says it answers "in a success or a failure
+ * attempt"). The refusal itself is what makes it "failed"; the wording only
+ * picks a friendlier explanation, because the error format is not
+ * documented. It NEVER leads to an automatic retry.
  * @param {unknown} body Parsed response.
- * @return {SendOutcome} Outcome.
+ * @return {SendOutcome} Always "failed".
  */
 export function classifyRefusal(body: unknown): SendOutcome {
   const text = JSON.stringify(body ?? "").toLowerCase();
   const detail = safeDetail(text);
-  if (/too many|rate limit|throttl/.test(text)) {
-    return {result: "retry", code: "rate_limited", detail};
-  }
   if (/balance|credit|insufficient|recharge|top.?up/.test(text)) {
     return {result: "failed", code: "insufficient_credit", detail};
   }
@@ -113,6 +116,51 @@ export function classifyRefusal(body: unknown): SendOutcome {
     return {result: "failed", code: "invalid_number", detail};
   }
   return {result: "failed", code: "provider_rejected", detail};
+}
+
+/**
+ * Classify an HTTP answer from the send endpoint. Retry ONLY when the
+ * answer itself establishes the message was not taken (HTTP 429, "too
+ * many requests"). Anything ambiguous or unrecognised is "unknown" and is
+ * never retried automatically: Notify.lk has no idempotency key, so a
+ * blind retry could send the passenger a second copy.
+ * @param {number} status HTTP status.
+ * @param {string} raw Response body.
+ * @return {SendOutcome} Outcome.
+ */
+export function classifyAnswer(status: number, raw: string): SendOutcome {
+  if (status === 429) return {result: "retry", code: "rate_limited"};
+  if (status === 401 || status === 403) {
+    return {result: "failed", code: "provider_auth"};
+  }
+  // Server errors (including 503 from a gateway) may come after the
+  // message was already queued by the provider.
+  if (status >= 500) return {result: "unknown", code: `http_${status}`};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {result: "unknown", code: "unreadable_response",
+      detail: safeDetail(raw)};
+  }
+  const answer = (parsed && typeof parsed === "object" ?
+    (parsed as {status?: unknown}).status : undefined);
+  const ok = status >= 200 && status < 300;
+  if (answer === "success") {
+    // Notify.lk returns no message ID, so there is no reference. "Success"
+    // with an error status code is contradictory: unknown.
+    return ok ? {result: "accepted", providerRef: null} :
+      {result: "unknown", code: `http_${status}`, detail: "success body"};
+  }
+  // The failure format is not documented: only a status that plainly says
+  // failure counts as a refusal. Anything else (e.g. "queued") is unknown.
+  if (typeof answer === "string" &&
+      /^(error|failed|failure|fail)$/i.test(answer.trim()) &&
+      status >= 200 && status < 500) {
+    return classifyRefusal(parsed); // an explicit failure answer
+  }
+  return {result: "unknown", code: "unrecognized_response",
+    detail: safeDetail(raw)};
 }
 
 type FetchLike = (url: string, init: {
@@ -157,31 +205,7 @@ export function notifyLkProvider(o: {
       } catch (error) {
         return classifyNetworkError(error);
       }
-      if (status === 429) return {result: "retry", code: "rate_limited"};
-      if (status === 503) {
-        return {result: "retry", code: "provider_unavailable"};
-      }
-      if (status === 401 || status === 403) {
-        return {result: "failed", code: "provider_auth"};
-      }
-      // Other server errors may have happened after the message was queued.
-      if (status >= 500) return {result: "unknown", code: `http_${status}`};
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        return status >= 200 && status < 300 ?
-          {result: "unknown", code: "unreadable_response",
-            detail: safeDetail(raw)} :
-          {result: "failed", code: "provider_rejected",
-            detail: safeDetail(raw)};
-      }
-      if (status >= 200 && status < 300 &&
-          (parsed as {status?: unknown})?.status === "success") {
-        // Notify.lk returns no message ID, so there is no reference.
-        return {result: "accepted", providerRef: null};
-      }
-      return classifyRefusal(parsed);
+      return classifyAnswer(status, raw);
     },
   };
 }

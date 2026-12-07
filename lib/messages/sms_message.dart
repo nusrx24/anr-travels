@@ -52,6 +52,15 @@ class SmsMessage {
 
   bool get simulated => provider == 'simulated';
 
+  /// The text message mode it was created in (older messages: simulated).
+  String get mode => _s(d['mode']) ?? 'simulated';
+  String? get testApprovedByName => _s(d['testApprovedByName']);
+  DateTime? get testApprovedAt => _t(d['testApprovedAt']);
+
+  /// A test-mode message that waits for the owner's explicit approval.
+  bool get awaitingApproval =>
+      status == 'queued' && mode == 'test' && testApprovedAt == null;
+
   /// No longer queued or being sent.
   bool get settled => status != 'queued' && status != 'processing';
 
@@ -59,6 +68,7 @@ class SmsMessage {
       messageKindLabel(kind) + (resendOf != null ? ' (resent copy)' : '');
 
   String get statusLabel => switch (status) {
+        'queued' when awaitingApproval => 'Held for owner approval (test)',
         'queued' => reason == null ? 'Queued' : 'Waiting to retry',
         'processing' => 'Sending',
         'accepted' => simulated ? 'Simulated (not sent)'
@@ -77,6 +87,10 @@ class SmsMessage {
           ? 'Simulated only: no text message was sent to the passenger.'
           : 'The provider accepted it. Notify.lk does not report whether '
               'it reached the phone.';
+    }
+    if (awaitingApproval) {
+      return 'Test mode: nothing is sent to Notify.lk until the owner '
+          'presses "Send this test message" for this message.';
     }
     if (status == 'queued' && reason == null) {
       return 'Waiting to be sent.';
@@ -114,6 +128,9 @@ String explainReason(String? reason) => switch (reason) {
           'this version.',
       'settings_invalid' => 'Not sent: the text message settings on the '
           'server are invalid.',
+      'mode_changed' => 'Not sent: it was created under different text '
+          'message settings (for example before or after test mode). Send '
+          'it again on purpose if it is still needed.',
       'not_test_recipient' => 'Not sent: test mode sends only to approved '
           'test numbers.',
       'test_limit_reached' => "Not sent: today's test sending limit was "
@@ -140,7 +157,8 @@ String explainReason(String? reason) => switch (reason) {
       'not_in_provider_log' => 'The owner found it is not in the Notify.lk '
           'log. It can be resent on purpose.',
       'interrupted' || 'timeout' || 'connection_lost' || 'response_lost' ||
-      'unreadable_response' || 'worker_error' => _unknownOutcome,
+      'unreadable_response' || 'unrecognized_response' ||
+      'worker_error' => _unknownOutcome,
       _ when reason.startsWith('http_') => _unknownOutcome,
       _ => 'See the owner for details.',
     };

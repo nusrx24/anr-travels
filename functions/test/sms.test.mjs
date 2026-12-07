@@ -10,7 +10,8 @@ globalThis.fetch = async () => {
 const text = await import('../lib/sms_text.js');
 const {readSmsConfig, maskedSummary} = await import('../lib/sms_config.js');
 const {simulatedProvider, notifyLkProvider, classifyNetworkError,
-  classifyRefusal, safeDetail, notifyLkAccount, NOTIFY_SEND_URL}
+  classifyRefusal, classifyAnswer, safeDetail, notifyLkAccount,
+  NOTIFY_SEND_URL}
   = await import('../lib/sms_provider.js');
 
 const departure = Date.parse('2026-12-08T16:30:00Z'); // 10:00 PM in Sri Lanka
@@ -199,7 +200,15 @@ test('Notify.lk outcomes: accepted is never "delivered"; lost answers are ' +
     [() => reply(200, {status: 'error', message: 'Sender ID not approved'}),
       'failed', 'sender_id_rejected'],
     [() => reply(429, 'slow down'), 'retry', 'rate_limited'],
-    [() => reply(503, 'maintenance'), 'retry', 'provider_unavailable'],
+    // Not established as "not taken": never retried automatically.
+    [() => reply(503, 'maintenance'), 'unknown', 'http_503'],
+    [() => reply(200, {status: 'error', message: 'Too many requests'}),
+      'failed', 'provider_rejected'],
+    [() => reply(400, 'Bad request'), 'unknown', 'unreadable_response'],
+    [() => reply(200, {}), 'unknown', 'unrecognized_response'],
+    [() => reply(200, {status: 'queued'}), 'unknown', 'unrecognized_response'],
+    [() => reply(200, ['Sent']), 'unknown', 'unrecognized_response'],
+    [() => reply(400, {status: 'success'}), 'unknown', 'http_400'],
     [() => reply(401, {status: 'error'}), 'failed', 'provider_auth'],
     [() => reply(500, 'oops'), 'unknown', 'http_500'],
     [() => reply(504, 'gateway'), 'unknown', 'http_504'],
@@ -227,11 +236,38 @@ test('Notify.lk outcomes: accepted is never "delivered"; lost answers are ' +
   }
 });
 
+test('Only HTTP 429 or a connection that was never made can retry', () => {
+  const bodies = ['', 'x', '{}', '{"status":"success"}', '{"status":"error"}',
+    '{"status":"error","message":"Too many requests, try again"}',
+    '{"status":"queued"}', '[]', 'null'];
+  for (let status = 100; status < 600; status++) {
+    for (const body of bodies) {
+      const outcome = classifyAnswer(status, body);
+      if (outcome.result === 'retry') {
+        assert.equal(status, 429, `${status} ${body}`);
+      }
+      if (outcome.result === 'accepted') {
+        assert.ok(status >= 200 && status < 300, `${status} ${body}`);
+        assert.equal(body, '{"status":"success"}');
+      }
+    }
+  }
+  for (const code of ['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET',
+    'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', undefined]) {
+    assert.equal(classifyNetworkError(Object.assign(new TypeError('f'),
+      {cause: {code}})).result, 'unknown', String(code));
+  }
+});
+
 test('Provider details for logs hide numbers and keys', () => {
   assert.equal(safeDetail('to 94771234567 failed'), 'to ##### failed');
   assert.match(safeDetail('key abcdefghijklmnopqrstuvwxyz123'), /\[hidden\]/);
-  assert.equal(classifyRefusal({message: 'Too many requests'}).result,
-    'retry');
+  // Refusal wording only picks the explanation; it never causes a retry.
+  for (const words of ['Too many requests', 'Insufficient balance',
+    'Invalid number', 'try again later', 'unknown problem']) {
+    assert.equal(classifyRefusal({status: 'error', message: words}).result,
+      'failed', words);
+  }
   assert.equal(classifyNetworkError({name: 'AbortError'}).result, 'unknown');
 });
 

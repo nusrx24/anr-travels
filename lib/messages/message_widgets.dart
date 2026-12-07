@@ -70,6 +70,11 @@ class MessageDetailsDialog extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         Text('To ${m.recipient}\n${m.timeLabel}'),
+        if (m.mode != 'simulated') Text('Created in ${m.mode} mode'),
+        if (m.testApprovedAt != null)
+          Text('Test send approved by '
+              '${m.testApprovedByName ?? 'name not recorded'} on '
+              '${formatFriendlyTime(m.testApprovedAt)}'),
         if (m.providerRef != null) Text('Provider reference: ${m.providerRef}'),
         if (m.provider == 'notifylk' && m.status == 'accepted')
           const Text('Notify.lk gives no message reference; find it in its '
@@ -113,6 +118,11 @@ class MessageDetailsDialog extends StatelessWidget {
           ),
       ]))),
       actions: [
+        if (m.awaitingApproval && access.isOwner)
+          FilledButton.tonal(
+            onPressed: () => _approve(context, m),
+            child: const Text('Send this test message…'),
+          ),
         if (m.status == 'unknown' && access.isOwner)
           TextButton(
             onPressed: () => _review(context, m),
@@ -149,6 +159,36 @@ class MessageDetailsDialog extends StatelessWidget {
     } catch (_) {
       messenger.showSnackBar(const SnackBar(content: Text('Result unknown. '
           'Refresh and check the list before trying again.')));
+    }
+  }
+
+  Future<void> _approve(BuildContext context, SmsMessage m) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final ok = await showDialog<bool>(context: context,
+        builder: (_) => _ApproveDialog(message: m));
+    if (ok != true) return;
+    try {
+      final result = await _fn('approveTestMessage').call({
+        'messageId': m.id, 'confirmRealSms': true});
+      final state = '${(result.data as Map)['state']}';
+      navigator.pop();
+      messenger.showSnackBar(SnackBar(content: Text(switch (state) {
+        'accepted' => 'Notify.lk accepted it. Check your phone and the '
+            'Notify.lk log.',
+        'unknown' => 'No clear answer from Notify.lk. Do NOT send again; '
+            'check the Notify.lk log first.',
+        'waiting' => 'Approved. It waits for an earlier message for this '
+            'booking.',
+        _ => 'Result: $state. Open the message for the explanation.',
+      })));
+    } on FirebaseFunctionsException catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('Not sent: ${e.message ?? e.code}')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Result unknown. '
+          'Do not try again: refresh and check the message and the '
+          'Notify.lk log.')));
     }
   }
 
@@ -213,6 +253,53 @@ class _ResendDialogState extends State<_ResendDialog> {
         FilledButton(onPressed: understood
             ? () => Navigator.pop(context, true) : null,
             child: const Text('Send again')),
+      ],
+    );
+  }
+}
+
+class _ApproveDialog extends StatefulWidget {
+  const _ApproveDialog({required this.message});
+  final SmsMessage message;
+
+  @override
+  State<_ApproveDialog> createState() => _ApproveDialogState();
+}
+
+class _ApproveDialogState extends State<_ApproveDialog> {
+  bool understood = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.message;
+    return AlertDialog(
+      title: const Text('Send ONE real test SMS?'),
+      content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('This sends exactly this text through Notify.lk to '
+            '${m.recipient} and uses Notify.lk credits:'),
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.all(10),
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: Text(m.text),
+        ),
+        Text(m.lengthLabel),
+        const Text('The server only sends to approved test numbers and '
+            "within today's test limit. An unclear result is never sent "
+            'again automatically.'),
+        CheckboxListTile(contentPadding: EdgeInsets.zero, value: understood,
+            onChanged: (v) => setState(() => understood = v ?? false),
+            title: const Text('I authorise sending this one test SMS.')),
+      ]))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false),
+            child: const Text('Go back')),
+        FilledButton(onPressed: understood
+            ? () => Navigator.pop(context, true) : null,
+            child: const Text('Send one SMS')),
       ],
     );
   }

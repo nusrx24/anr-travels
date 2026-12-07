@@ -13,6 +13,10 @@
 // 4. If a worker stops after claiming (crash, timeout), the lease expires and
 //    the message becomes "unknown": it may have been sent, so it is never
 //    retried automatically. The owner reviews it against the provider log.
+// 5. Each message records the mode it was created in and is only sent in
+//    that mode. In test mode a message reaches Notify.lk only if it was
+//    created in test mode, its number is an approved test number, the owner
+//    approved that message, and the daily limit allows it.
 import {randomUUID} from "node:crypto";
 import {DocumentSnapshot, FieldValue, Firestore, getFirestore, Timestamp,
   Transaction} from "firebase-admin/firestore";
@@ -137,9 +141,21 @@ function newMessage(tripId: string, bookingId: string, m: QueueInput,
     finishedAt: mobile ? null : now,
     createdBy: m.actorUid,
     createdByName: typeof m.staff.name === "string" ? m.staff.name : null,
+    // The settings it was created under. A message is only ever sent under
+    // the same mode, so switching to test mode cannot send older messages.
+    mode: currentMode(),
+    testApprovedAt: null, testApprovedBy: null, testApprovedByName: null,
     resendOf: null, review: null, testOnly: true,
     ...resend,
   };
+}
+
+/**
+ * The mode set on the server now (environment only; no secrets needed).
+ * @return {string} "simulated", "test", "production" or "invalid".
+ */
+function currentMode(): string {
+  return readSmsConfig(process.env, {}).mode;
 }
 
 /**
@@ -200,6 +216,7 @@ function isEarlier(other: DocumentSnapshot, mine: number, id: string):
 
 type Decision =
   | {stop: "skipped" | "failed"; reason: string}
+  | {hold: "awaiting_approval"}
   | {send: string};
 
 /**
@@ -238,9 +255,17 @@ function decide(m: Record<string, unknown>,
   if (c.mode === "invalid") {
     return {stop: "skipped", reason: "settings_invalid"};
   }
+  // Older messages (no mode recorded) were all created in simulated mode.
+  if ((typeof m.mode === "string" ? m.mode : "simulated") !== c.mode) {
+    return {stop: "skipped", reason: "mode_changed"};
+  }
   if (c.mode === "test") {
     if (!c.allowlist.includes(to)) {
       return {stop: "skipped", reason: "not_test_recipient"};
+    }
+    // Nothing reaches Notify.lk until the owner approves this message.
+    if (!(m.testApprovedAt instanceof Timestamp)) {
+      return {hold: "awaiting_approval"};
     }
     if (sentToday >= c.dailyLimit) {
       return {stop: "skipped", reason: "test_limit_reached"};
@@ -297,6 +322,9 @@ export async function claimMessage(db: Firestore, id: string,
       tx.update(ref, {status: decision.stop, statusReason: decision.reason,
         finishedAt: at, updatedAt: FieldValue.serverTimestamp()});
       return {claimed: false, state: decision.stop, bookingKey};
+    }
+    if ("hold" in decision) {
+      return {claimed: false, state: decision.hold, bookingKey};
     }
     const attemptId = randomUUID();
     tx.update(ref, {status: "processing", statusReason: null, attemptId,
@@ -658,6 +686,58 @@ export const reviewMessageOutcome = onCall({
     return {messageId: id, alreadyRecorded: false};
   });
 });
+
+/**
+ * Owner, test mode only: approve ONE waiting test-mode message, which is
+ * then sent to Notify.lk (if its number is approved and the daily limit
+ * allows). Approving again never sends a second copy.
+ */
+export const approveTestMessage = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
+  secrets: SECRETS,
+}, async (request) => {
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
+  return approveAndSend(getFirestore(), uid, request.data || {},
+    runtimeDeps());
+});
+
+/**
+ * The approval itself (separate so tests can use a fake provider).
+ * @param {Firestore} db Firestore.
+ * @param {string} uid Caller.
+ * @param {Object} d Request data.
+ * @param {WorkerDeps} deps Settings and provider.
+ * @return {Promise<Object>} Message ID and resulting state.
+ */
+export async function approveAndSend(db: Firestore, uid: string,
+  d: Record<string, unknown>, deps: WorkerDeps):
+  Promise<{messageId: string; state: string}> {
+  const id = validMessageId(d.messageId);
+  if (d.confirmRealSms !== true) {
+    throw new HttpsError("invalid-argument",
+      "Confirm that one real SMS will be sent.");
+  }
+  const ref = db.collection(OUTBOX).doc(id);
+  await db.runTransaction(async (tx) => {
+    const staff = await requireActiveOwner(tx, db, uid);
+    if (deps.config.mode !== "test") {
+      throw new HttpsError("failed-precondition",
+        "Test mode is not switched on for text messages.");
+    }
+    const m = (await tx.get(ref)).data();
+    if (!m) throw new HttpsError("not-found", "Message not found.");
+    if (m.testApprovedAt instanceof Timestamp) return; // already approved
+    if (m.status !== "queued" || m.mode !== "test") {
+      throw new HttpsError("failed-precondition",
+        "Only a waiting message created in test mode can be approved.");
+    }
+    tx.update(ref, {testApprovedAt: Timestamp.now(), testApprovedBy: uid,
+      testApprovedByName: typeof staff.name === "string" ? staff.name : null,
+      updatedAt: FieldValue.serverTimestamp()});
+  });
+  return {messageId: id, state: await processMessage(db, id, deps)};
+}
 
 /**
  * Owner: retry due messages and recover interrupted ones now (the emulator
