@@ -173,7 +173,7 @@ Order of commits: (1) refund backend + tests, (2) refund UI + search
 filter, (3) provisioning + server/rules permissions + tests, (4) coworker UI +
 end-to-end checks.
 
-## Before Phase D — activity history and easy password setup (in progress)
+## Before Phase D — activity history and easy password setup (DONE 2026-12-07)
 
 ### Booking activity history
 - Source of truth stays `trips/{t}/bookings/{b}/events/{id}` (already written

@@ -312,3 +312,71 @@ Still unverified / limitations:
 - Firestore indexes for search and staff history must be deployed before
   real use (`firestore.indexes.json`, 13 indexes).
 - Android not tested.
+
+### Before Phase D: activity history and easy password setup (2026-12-07)
+
+**Status: complete for the local emulator; server, rules, HTTP and browser
+tests pass (desktop and phone).** Two commits: activity history, then
+password setup.
+
+**Booking activity history.**
+- Booking details → **Activity history** (anyone allowed to view
+  bookings): plain-language entries, newest first, e.g. "Kamal cancelled
+  this booking · Reason: Passenger changed plans · Seats 01 and 02 released
+  · Refund owed: Rs. 3,200.00", "Nusair recorded a cash refund of
+  Rs. 1,000.00 · Refund remaining: Rs. 2,200.00", with Sri Lankan time,
+  staff name and staff ID. "Recorded a refund" means staff recorded money
+  returned outside the app; the app moves no money.
+- More → **Activity history** (owners only): all booking activity, 25 per
+  page, filtered by Sri Lankan date range, staff member (including staff
+  whose access is off) and action; a booking reference shows that
+  booking's full history; each entry opens its booking.
+- The existing booking `events` remain the single history. Each new event
+  stores, from the server only, the actor's UID **and their name at the
+  time**, the booking reference and passenger, and the amounts, seats,
+  reason, reference and before/after values. It is written in the same
+  transaction as the change under a fixed ID, so retries and double clicks
+  never duplicate it and failed actions never appear. Clients cannot write
+  history; a coworker can read a booking's history only with "View trips
+  and bookings", and only owners see company-wide history.
+- **Older records** (your 30 existing events have a staff ID and time but
+  no name) are shown as recorded, completed from payment/refund receipts;
+  missing names read "Name not recorded". Nothing is guessed. No
+  migration needed.
+
+**Easy coworker password setup.**
+- The setup link now opens an ANR **Set your password** page (new and
+  confirm password, show/hide, requirements: 8+ characters with a letter
+  and a number, clear messages for invalid / expired / used / turned-off
+  links, then **Go to sign in**). It uses Firebase's supported password
+  action flow, so it works the same on the emulator and in production.
+- The one-time code is removed from the address bar immediately and is
+  never stored, logged or written to history.
+- Staff page → **New password setup link**: owner only, for any active
+  coworker (lost link or forgotten password); creates no account and
+  changes no permissions. Setting a password never turns access back on.
+  The staff change history records who issued a link, not the link.
+
+Tests (final runs, 2026-12-07):
+
+| Suite | Result |
+|---|---|
+| `npm run lint`, `npm run build` | Pass |
+| Unit tests | 55 / 55 |
+| Emulator handler + rules tests | 95 / 95 |
+| `flutter analyze` / `flutter test` | No issues / 40 / 40 |
+| `flutter build web` | Builds |
+| HTTP with real sign-in tokens | 5 / 5 |
+| Real app in Chrome (desktop + phone) | 30 / 30 (one earlier run failed on a network timeout loading a font; rerun passed) |
+
+Found and fixed by tests: a coworker asking for their own setup link got
+"use your own sign-in" instead of "permission denied" (owner check now
+runs first).
+
+Staging checks still needed (cannot be proven on the emulator):
+- The setup link on the real hosting address: opens the page, code
+  expiry (Firebase default for password links), and Firebase's password
+  policy set to at least the app's rules (8+, letter, number).
+- Optionally point Firebase's email action URL at the app's address, for
+  any password emails sent by Firebase itself.
+- Firestore indexes deployed (16 composite + 1 field override).

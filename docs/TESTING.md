@@ -13,7 +13,7 @@ This builds the Functions, runs the pure validation tests, then starts a
 **separate, temporary** Firestore emulator (port 8185) and Auth emulator
 (port 9399) and runs the transaction, permission and security-rule tests
 against them. It never touches your working emulators (8085 / 9099), so it
-is safe to run while the app is running. Expect about 55 unit and 85
+is safe to run while the app is running. Expect about 55 unit and 95
 emulator tests, all `pass`, and `Script exited successfully`.
 
 Flutter checks:
@@ -46,7 +46,7 @@ npm run build
 cd ..\e2e
 npm run http        # server actions over HTTP with real sign-in tokens
 npm run build-app   # builds a test copy of the app (about 1 minute)
-npm run ui          # drives the app in Chrome: expect "24 UI checks passed"
+npm run ui          # drives the app in Chrome: expect "30 UI checks passed"
 ```
 
 Screenshots of every step are saved in `e2e\screenshots\`. If a step fails,
@@ -181,11 +181,16 @@ Use a fully paid booking (e.g. Rs. 3,200), then cancel it.
 - [ ] More → **Staff & Permissions** → **Add coworker** (name + an email
       that is not used yet). A "Setup link" dialog appears; no email is sent.
       Copy the link.
-- [ ] Set the coworker's password. **Local test only:** the emulator has no
-      password page. Paste the link into a browser address bar, add
-      `&newPassword=Test12345` to the very end, and press Enter; the page
-      replies that the password was changed. (On the real system the link
-      opens Firebase's own password page; check that on staging.)
+- [ ] Open the link in a **private** browser window. The ANR "Set your
+      password" page shows the coworker's email. The address bar no longer
+      shows the code. Type a password twice that does not match → "The two
+      passwords do not match." Then a valid one (8+ characters, a letter and
+      a number) → "Password set" → **Go to sign in**.
+- [ ] Open the same link again → "This setup link is not valid or has
+      already been used."
+- [ ] As owner, open the coworker → **New password setup link** → a new
+      link works; the coworker's permissions are unchanged. With access
+      turned off, the button is disabled ("Turn access on before …").
 - [ ] Sign in as the coworker in that private window: the Home page says
       "You can: nothing yet". Trips and Bookings tabs say "No access".
 - [ ] As owner, open the coworker, tick **Create bookings** (View is ticked
@@ -203,3 +208,21 @@ Use a fully paid booking (e.g. Rs. 3,200), then cancel it.
 - [ ] Your own staff entry says "This is you" and cannot be changed.
 - [ ] The staff change history lists each change with who made it and
       Sri Lankan time.
+
+## 7. Manual checklist: activity history
+
+- [ ] Book, take a payment, cancel and record two refund instalments
+      (ideally as different staff). Booking details → **Activity history**
+      lists each step newest first, in plain words, with Sri Lankan time,
+      the staff name and "Staff ID: …".
+- [ ] Rename or turn off a staff member: their earlier entries keep the
+      name they had at the time.
+- [ ] An older booking (made before this update) shows its steps with
+      "Name not recorded" instead of a name, and nothing is listed twice.
+- [ ] More → **Activity history** (owner): last 7 days by default. Change
+      the dates, pick a staff member, pick "Refund recorded": the list
+      changes accordingly; "Load 25 more" appears when there are more.
+      **Open booking** opens the booking details.
+- [ ] Type a booking reference → that booking's full history opens.
+- [ ] Sign in as a coworker with "View trips and bookings": booking
+      **Activity history** works; More has no Activity history.
