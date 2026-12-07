@@ -5,6 +5,7 @@ import {validateLayout, validateTrip, conflicts,
   TURNAROUND_MINUTES} from "./validation";
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
+import {maintenanceConflict} from "./maintenance";
 
 initializeApp();
 const db = getFirestore();
@@ -117,6 +118,10 @@ export const openTrip = onCall({
           "30 minutes between trips. Choose another time or bus.");
       }
     }
+    // Maintenance availability (separate from the scheduling checks above).
+    const unavailable = await maintenanceConflict(tx, db, draft.busId,
+      proposed.departureMs, proposed.arrivalMs);
+    if (unavailable) throw new HttpsError("failed-precondition", unavailable);
     // All reads precede these writes. Admin SDK bypasses client security rules,
     // so ownership and every business check are enforced above.
     const now = FieldValue.serverTimestamp();
@@ -164,5 +169,7 @@ export {recordPayment} from "./record_payment";
 export {recordRefund} from "./record_refund";
 export {backfillBookingSearch} from "./backfill_booking_search";
 export {cashReport, tripReport} from "./reports";
+export {setBusMaintenance, changeBusMaintenanceEnd, resolveBusMaintenance}
+  from "./maintenance";
 export {createStaffAccount, updateStaffAccess, issueStaffSetupLink}
   from "./staff_admin";

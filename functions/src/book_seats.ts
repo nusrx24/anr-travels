@@ -3,6 +3,7 @@ import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateBooking} from "./booking_validation";
 import {bookingSearchFields} from "./booking_search";
 import {eventBase} from "./events";
+import {maintenanceHold} from "./maintenance";
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 
@@ -46,6 +47,8 @@ export const bookSeats = onCall({
       throw new HttpsError("failed-precondition",
         "Choose an open test trip with a future departure.");
     }
+    const paused = await maintenanceHold(tx, db, trip);
+    if (paused) throw new HttpsError("failed-precondition", paused);
     const numbers = trip.seatNumbers;
     if (!Array.isArray(numbers) ||
         numbers.some((n: unknown) => !Number.isInteger(n)) ||

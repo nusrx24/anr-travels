@@ -187,6 +187,12 @@ service cloud.firestore {
       allow read: if isOwner();
       allow write: if false;
     }
+    // Bus maintenance periods: visible to anyone who can see trips (trip
+    // screens explain paused bookings); written only by Cloud Functions.
+    match /bus_maintenance/{blockId} {
+      allow read: if canSeeTrips();
+      allow write: if false;
+    }
     match /bus_assignment_locks/{busId} {
       allow read, write: if false;
     }

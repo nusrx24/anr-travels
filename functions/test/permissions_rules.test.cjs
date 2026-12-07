@@ -209,6 +209,26 @@ test('Receipts across all bookings are only available through reports',
     }
   });
 
+test('Maintenance periods: readable with trip access; never client-written',
+  async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'bus_maintenance/pr_block'),
+        {busId: 'PRBUS', status: 'active'});
+    });
+    for (const name of ['owner', 'viewer', 'fleet']) {
+      await assertSucceeds(getDoc(doc(db(name), 'bus_maintenance/pr_block')));
+    }
+    for (const name of ['none', 'disabled', 'anon']) {
+      await assertFails(getDoc(doc(db(name), 'bus_maintenance/pr_block')));
+    }
+    for (const name of ['owner', 'fleet']) {
+      await assertFails(updateDoc(doc(db(name), 'bus_maintenance/pr_block'),
+        {status: 'resolved'}));
+      await assertFails(setDoc(doc(db(name), 'bus_maintenance/pr_new'),
+        {busId: 'PRBUS', status: 'active'}));
+    }
+  });
+
 test('Only fleet managers (and owners) can add buses', async () => {
   const bus = (name, id) => setDoc(doc(db(name), 'buses/' + id), {
     registration: id, name: 'Bus', isAc: true, seatCount: 40,
