@@ -1,6 +1,7 @@
 import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateBooking} from "./booking_validation";
+import {bookingSearchFields} from "./booking_search";
 import {assertLocalDemo, requireActiveOwner, requireSignedIn}
   from "./guards";
 
@@ -73,6 +74,8 @@ export const bookSeats = onCall({
       fareMinor: trip.fareMinor, status: "confirmed",
       paymentStatus: "unpaid", paidMinor: 0,
       createdBy: uid, createdAt: now, testOnly: true, fingerprint,
+      ...bookingSearchFields(requestId, passengerName, phone,
+        trip.departureAt, trip.departureAt.toMillis()),
     });
     seatRefs.forEach((ref, i) => tx.create(ref, {
       seatNumber: seats[i], bookingId: requestId,

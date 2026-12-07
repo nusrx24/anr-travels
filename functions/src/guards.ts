@@ -34,6 +34,23 @@ export function requireSignedIn(
 }
 
 /**
+ * Require an active owner for work that is not a single transaction
+ * (e.g. batched maintenance). Checked at the start of every call.
+ * @param {Firestore} db Firestore instance.
+ * @param {string} uid Caller's Auth UID.
+ * @return {Promise<void>} Throws when access is denied.
+ */
+export async function assertActiveOwner(
+  db: Firestore, uid: string,
+): Promise<void> {
+  const staff = await db.collection("staff").doc(uid).get();
+  if (!staff.exists || staff.get("active") !== true ||
+      staff.get("role") !== "owner") {
+    throw new HttpsError("permission-denied", "An active owner is required.");
+  }
+}
+
+/**
  * Re-read the caller's staff profile inside the transaction, so a retried
  * transaction always sees the latest access, and require an active owner.
  * @param {Transaction} tx Current transaction (before any write).

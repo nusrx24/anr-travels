@@ -114,6 +114,17 @@ service cloud.firestore {
       allow read: if isOwner();
       allow write: if false;
     }
+    // Cross-trip booking search (collection-group queries from the Bookings
+    // tab). Read-only; bookings and their search fields are written only by
+    // Cloud Functions.
+    match /{path=**}/bookings/{bookingId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+    match /app_meta/{docId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
     match /activity_logs/{logId} {
       allow read: if isOwner();
       allow write: if false;

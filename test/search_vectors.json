@@ -1,0 +1,70 @@
+{
+  "_comment": "Shared by functions/test/booking_search.test.mjs (stored tokens) and test/booking_search_test.dart (query tokens). A query token in 'matches' must be stored for that name; one in 'misses' must not.",
+  "names": [
+    {
+      "name": "  Mohamed   ALI Fathima ",
+      "matches": {
+        "mo": "n:mo",
+        "ALI": "n:ali",
+        "Fath": "n:fath",
+        "mohamed  ali": "n:mohamed ali",
+        "Mohamed Ali Fat": "n:mohamed ali fat"
+      },
+      "misses": {
+        "ali fathima": "n:ali fathima",
+        "hamed": "n:hamed"
+      }
+    },
+    {
+      "name": "A.R.M. Rizwan",
+      "matches": {
+        "riz": "n:riz",
+        "a.r.m": "n:a.r.m"
+      },
+      "misses": {
+        "arm": "n:arm"
+      }
+    },
+    {
+      "name": "சுரேஷ் குமார்",
+      "matches": {
+        "குமா": "n:குமா"
+      },
+      "misses": {}
+    },
+    {
+      "name": "Abdulrahmankareemnizam Silva",
+      "matches": {
+        "abdulrahmankareemnizamxyz": "n:abdulrahmankareemniz",
+        "silva": "n:silva"
+      },
+      "misses": {}
+    }
+  ],
+  "invalidNameQueries": ["", " ", "m"],
+  "phones": {
+    "077 123-4567": "+94771234567",
+    "+94771234567": "+94771234567",
+    "94771234567": "+94771234567",
+    "771234567": "+94771234567",
+    "(077) 1234567": "+94771234567",
+    "12345": null,
+    "0771234": null,
+    "+9477123456789": null
+  },
+  "references": {
+    "xyz123": "r:XYZ123",
+    " XYZ123 ": "r:XYZ123",
+    "AbCdEfGhIjKlMnOpQrSt": "id:AbCdEfGhIjKlMnOpQrSt",
+    "ab": null,
+    "abc/def": null
+  },
+  "shortRefs": {
+    "AbCdEfGhIjKlMnOpQrSt": "OPQRST"
+  },
+  "days": [
+    {"utc": "2026-12-07T18:45:00Z", "day": "2026-12-08"},
+    {"utc": "2026-12-07T18:29:00Z", "day": "2026-12-07"},
+    {"utc": "2026-12-31T18:30:00Z", "day": "2027-01-01"}
+  ]
+}
