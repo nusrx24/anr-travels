@@ -146,6 +146,18 @@ service cloud.firestore {
       allow read: if can('viewBookings');
       allow write: if false;
     }
+    // Booking activity history. A booking's own history follows booking
+    // access; the company-wide view (collection-group queries across all
+    // bookings) is for owners only. Events are written only by Cloud
+    // Functions, in the same transaction as the change they describe.
+    match /trips/{tripId}/bookings/{bookingId}/events/{eventId} {
+      allow read: if can('viewBookings');
+      allow write: if false;
+    }
+    match /{path=**}/events/{eventId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
     match /app_meta/{docId} {
       allow read: if can('viewBookings');
       allow write: if false;

@@ -73,9 +73,11 @@ class Booking {
 
   /// The last 6 characters of the document ID, uppercased, for reading
   /// out over the phone. The full ID remains the real reference.
-  String get shortRef =>
-      id.length <= 6 ? id.toUpperCase() : id.substring(id.length - 6)
-          .toUpperCase();
+  String get shortRef => shortRefOf(id);
+
+  static String shortRefOf(String bookingId) => bookingId.length <= 6
+      ? bookingId.toUpperCase()
+      : bookingId.substring(bookingId.length - 6).toUpperCase();
 
   /// Throws [FormatException] when a required field is missing or invalid,
   /// so a damaged record is reported instead of shown with wrong money.

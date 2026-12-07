@@ -141,6 +141,39 @@ test('Money, bookings and seats cannot be written directly by anyone',
     }
   });
 
+test('Booking history: per booking with viewBookings; company-wide owner only',
+  async () => {
+    const eventPath = `trips/${trip}/bookings/b1/events/created`;
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), eventPath), {action: 'booking_created',
+        actorUid: 'x', at: new Date()});
+    });
+    for (const name of ['owner', 'viewer', 'cashier']) {
+      await assertSucceeds(getDoc(doc(db(name), eventPath)));
+      await assertSucceeds(getDocs(collection(db(name),
+        `trips/${trip}/bookings/b1/events`)));
+    }
+    for (const name of ['fleet', 'none', 'disabled', 'anon']) {
+      await assertFails(getDoc(doc(db(name), eventPath)));
+    }
+    const companyWide = (name) => getDocs(query(collectionGroup(db(name),
+      'events'), orderBy('at', 'desc'), limit(25)));
+    await assertSucceeds(companyWide('owner'));
+    for (const name of ['viewer', 'cashier', 'fleet', 'none', 'anon']) {
+      await assertFails(companyWide(name));
+    }
+  });
+
+test('Nobody can write, edit or delete history', async () => {
+  const eventPath = `trips/${trip}/bookings/b1/events/forged`;
+  for (const name of ['owner', 'cashier']) {
+    await assertFails(setDoc(doc(db(name), eventPath),
+      {action: 'refund_recorded', actorName: 'Boss'}));
+    await assertFails(updateDoc(doc(db(name),
+      `trips/${trip}/bookings/b1/events/created`), {actorName: 'Boss'}));
+  }
+});
+
 test('Only fleet managers (and owners) can add buses', async () => {
   const bus = (name, id) => setDoc(doc(db(name), 'buses/' + id), {
     registration: id, name: 'Bus', isAc: true, seatCount: 40,

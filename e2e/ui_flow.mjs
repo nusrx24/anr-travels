@@ -280,6 +280,28 @@ try {
     await see(/7 of 8 seats available/);
   });
 
+  await check("booking-activity-history", async () => {
+    // Fathima's cancelled booking: open its details, then its history.
+    await page.getByRole("button", {name: "Payments & refund", exact: true})
+      .last().click();
+    await see("Fathima Rizna");
+    await click("Activity history");
+    await see("E2E Owner recorded a cash refund of Rs. 2,200.00");
+    await see("Refund complete: nothing more owed");
+    await see("E2E Owner recorded a cash refund of Rs. 1,000.00");
+    await see("Refund remaining: Rs. 2,200.00");
+    await see("E2E Owner cancelled this booking");
+    await see("Reason: Passenger changed plans");
+    await see("Seats 01 and 55 released");
+    await see("Refund owed: Rs. 3,200.00 (everything received, no fee)");
+    await see("E2E Owner recorded a cash payment of Rs. 3,200.00");
+    await see("E2E Owner created this booking");
+    await see("(Sri Lankan time)");
+    await see(/Staff ID: \w+/);
+    await page.goBack();
+    await page.goBack();
+  });
+
   await check("bookings-tab-search", async () => {
     // Go back only until the main navigation is showing again.
     for (let i = 0; i < 4 && await navTab("Bookings").count() === 0; i++) {
@@ -426,6 +448,20 @@ try {
     await see("turned access OFF for Ravi Coworker");
   });
 
+  await check("owner-activity-history", async () => {
+    await page.goBack(); // Staff list → main screen
+    await navTab("More").click();
+    await chip("Activity History");
+    await see("Booking activity by all staff");
+    // The disabled coworker's earlier action is still listed, by name.
+    await see("Ravi Coworker created this booking");
+    await see("Booking: Coworker Passenger");
+    await see("E2E Owner recorded a cash refund of Rs. 1,000.00");
+    await click("Open booking");
+    await see("Booking details & payments");
+    await page.goBack();
+  });
+
   // ---- Phone-sized screen (390 x 844) ----
   // A fresh session at phone size (resizing a running page leaves Flutter's
   // accessibility positions stale, which only affects automation).
@@ -466,6 +502,13 @@ try {
     await see("Refunds returned (2)");
     await snap("phone-refund-history");
     await page.goBack();
+    await page.goBack();
+  });
+
+  await check("phone-activity-history", async () => {
+    await navTab("More").click();
+    await chip("Activity History");
+    await see(/Showing \d+ events/);
     await page.goBack();
   });
 

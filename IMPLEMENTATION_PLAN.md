@@ -173,6 +173,40 @@ Order of commits: (1) refund backend + tests, (2) refund UI + search
 filter, (3) provisioning + server/rules permissions + tests, (4) coworker UI +
 end-to-end checks.
 
+## Before Phase D — activity history and easy password setup (in progress)
+
+### Booking activity history
+- Source of truth stays `trips/{t}/bookings/{b}/events/{id}` (already written
+  in the same transaction as each change, with deterministic IDs so retries
+  never duplicate). No second history collection.
+- New events also store, resolved on the server: `actorName` (name at the
+  time) with the stable `actorUid`, booking context (`tripId`, `bookingId`,
+  `shortRef`, `passengerName`) and the relevant amounts, seats, reason,
+  reference and before/after values. Nothing comes from the client.
+- Old events (actor UID + time only) and receipts without events are shown
+  as recorded; missing names/times read "Not recorded". No migration.
+- Booking details → **Activity history** (anyone with `viewBookings`):
+  events merged with payment/refund receipts, newest first.
+- More → **Activity history** (owners only): collection-group query on
+  `events`, newest first, 25 per page; filters: Sri Lankan date range,
+  staff member, action; a booking reference shows that booking's full
+  history. Indexes: `events.at` collection-group override + 3 composites.
+- Rules: per-booking events readable with `viewBookings`; company-wide
+  (collection-group) reads owner-only; no client writes.
+
+### Easy coworker password setup
+- `createStaffAccount` and a new owner-only `issueStaffSetupLink` return a
+  one-time setup code (from Firebase's password-reset action code). The
+  owner's app turns it into a link to this app:
+  `<app>/?mode=resetPassword&oobCode=…`.
+- The app opens an ANR **Set your password** page (Firebase's supported
+  custom action handler: `verifyPasswordResetCode` + `confirmPasswordReset`),
+  clears the code from the address bar, never stores it, handles invalid /
+  expired / used links, and offers **Go to sign in**.
+- Setting a password never changes permissions or re-enables staff; links
+  are only issued for active staff. Audit records who issued a link, never
+  the link itself.
+
 ## Phase D — booking confirmation / ticket
 
 - In-app confirmation view, printable and shareable as a PDF

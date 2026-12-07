@@ -3,6 +3,7 @@ import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validatePayment, paymentTotals} from "./payment_validation";
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
+import {eventBase} from "./events";
 
 export const recordPayment = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
@@ -31,7 +32,7 @@ export const recordPayment = onCall({
   const paymentRef = bookingRef.collection("payments").doc(paymentId);
   const fingerprint = JSON.stringify({uid, ...input});
   return db.runTransaction(async (tx) => {
-    await requirePermission(tx, db, uid, "recordPayments");
+    const staff = await requirePermission(tx, db, uid, "recordPayments");
     const previous = await tx.get(paymentRef);
     if (previous.exists) {
       if (previous.get("fingerprint") !== fingerprint) {
@@ -68,8 +69,14 @@ export const recordPayment = onCall({
       paymentUpdatedAt: now,
     });
     tx.create(bookingRef.collection("events").doc(paymentId), {
-      action: "payment_recorded", paymentId, actorUid: uid, at: now,
+      ...eventBase({actorUid: uid, staff, tripId: input.tripId,
+        bookingId: input.bookingId, passengerName: booking.passengerName}),
+      action: "payment_recorded", paymentId,
       amountMinor: input.amountMinor, method: input.method,
+      reference: input.reference, totalMinor: booking.totalMinor,
+      paidMinorBefore: input.expectedPaidMinor,
+      paidMinorAfter: totals.paidMinor, balanceMinorAfter: totals.balanceMinor,
+      paymentStatusAfter: totals.paymentStatus,
     });
     return {paymentId, alreadyRecorded: false};
   });

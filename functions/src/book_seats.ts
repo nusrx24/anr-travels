@@ -2,6 +2,7 @@ import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateBooking} from "./booking_validation";
 import {bookingSearchFields} from "./booking_search";
+import {eventBase} from "./events";
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 
@@ -24,7 +25,7 @@ export const bookSeats = onCall({
   const bookingRef = tripRef.collection("bookings").doc(requestId);
   const fingerprint = JSON.stringify({uid, passengerName, phone, seats});
   return db.runTransaction(async (tx) => {
-    await requirePermission(tx, db, uid, "createBookings");
+    const staff = await requirePermission(tx, db, uid, "createBookings");
     const existing = await tx.get(bookingRef);
     if (existing.exists) {
       if (existing.get("fingerprint") !== fingerprint) {
@@ -82,7 +83,10 @@ export const bookSeats = onCall({
       createdAt: now, testOnly: true,
     }));
     tx.create(bookingRef.collection("events").doc("created"), {
-      action: "booking_created", actorUid: uid, at: now,
+      ...eventBase({actorUid: uid, staff, tripId, bookingId: requestId,
+        passengerName}),
+      action: "booking_created", seats, totalMinor,
+      fareMinor: trip.fareMinor,
     });
     return {bookingId: requestId, totalMinor, alreadyBooked: false};
   });

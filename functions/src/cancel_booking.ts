@@ -4,6 +4,7 @@ import {cancellationSeats, checkReservationOwners, receivedAmount}
   from "./cancellation_validation";
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
+import {eventBase} from "./events";
 
 export const cancelBooking = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
@@ -25,7 +26,7 @@ export const cancelBooking = onCall({
   const tripRef = db.collection("trips").doc(data.tripId);
   const bookingRef = tripRef.collection("bookings").doc(data.bookingId);
   return db.runTransaction(async (tx) => {
-    await requirePermission(tx, db, uid, "cancelBookings");
+    const staff = await requirePermission(tx, db, uid, "cancelBookings");
     const booking = (await tx.get(bookingRef)).data();
     if (!booking || booking.testOnly !== true ||
         booking.tripId !== data.tripId) {
@@ -77,8 +78,12 @@ export const cancelBooking = onCall({
       refundStatus: refundDueMinor > 0 ? "pending" : "not_required",
     });
     tx.create(bookingRef.collection("events").doc("cancelled"), {
-      action: "booking_cancelled", actorUid: uid, at: now,
-      reason: data.reason.trim(), seats, refundDueMinor,
+      ...eventBase({actorUid: uid, staff, tripId: data.tripId,
+        bookingId: data.bookingId, passengerName: booking.passengerName}),
+      action: "booking_cancelled", reason: data.reason.trim(), seats,
+      totalMinor: booking.totalMinor, paidMinor: booking.paidMinor,
+      refundDueMinor,
+      refundStatus: refundDueMinor > 0 ? "pending" : "not_required",
     });
     return {bookingId: data.bookingId, status: "cancelled",
       alreadyCancelled: false, refundDueMinor};

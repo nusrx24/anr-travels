@@ -3,6 +3,7 @@ import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateRefund, refundTotals} from "./refund_validation";
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
+import {eventBase} from "./events";
 
 /**
  * Records money already returned to a passenger for a cancelled booking.
@@ -71,10 +72,16 @@ export const recordRefund = onCall({
     });
     tx.create(bookingRef.collection("events").doc("refund_" + input.requestId),
       {
+        ...eventBase({actorUid: uid, staff, tripId: input.tripId,
+          bookingId: input.bookingId, passengerName: booking.passengerName}),
         action: "refund_recorded", refundId: input.requestId,
         amountMinor: totals.amountMinor, method: input.method,
+        reference: input.reference, kind: input.kind,
+        refundDueMinor: booking.refundDueMinor,
+        refundedMinorBefore: input.expectedRefundedMinor,
         refundedMinorAfter: totals.refundedMinorAfter,
-        refundStatus: totals.refundStatus, actorUid: uid, at: now,
+        remainingMinorAfter: totals.remainingMinorAfter,
+        refundStatus: totals.refundStatus,
       });
     return {refundId: input.requestId, alreadyRecorded: false,
       amountMinor: totals.amountMinor,

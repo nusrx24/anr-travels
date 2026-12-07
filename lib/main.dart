@@ -9,6 +9,7 @@ import 'login_screen.dart';
 import 'staff_gate.dart';
 import 'staff/staff_access.dart';
 import 'staff/staff_screen.dart';
+import 'history/history_screens.dart';
 import 'buses_screen.dart';
 import 'routes_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -310,6 +311,10 @@ class _MainScreenState extends State<MainScreen> {
 
           if (feature.name == 'Staff & Permissions') {
             return const StaffScreen();
+          }
+
+          if (feature.name == 'Activity History') {
+            return const ActivityScreen();
           }
 
           return FeatureScreen(
