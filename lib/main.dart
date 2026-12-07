@@ -11,6 +11,7 @@ import 'staff/staff_access.dart';
 import 'staff/staff_screen.dart';
 import 'history/history_screens.dart';
 import 'ticket/company_screen.dart';
+import 'reports/reports_screen.dart';
 import 'common/browser_url.dart';
 import 'staff/set_password_screen.dart';
 import 'buses_screen.dart';
@@ -331,6 +332,10 @@ class _MainScreenState extends State<MainScreen> {
 
           if (feature.name == 'Settings') {
             return const CompanyScreen();
+          }
+
+          if (feature.name == 'Reports') {
+            return const ReportsScreen();
           }
 
           return FeatureScreen(

@@ -496,9 +496,45 @@ try {
     await page.goBack();
   });
 
+  // ---- Phase E: reports ----
+  await check("owner-cash-report", async () => {
+    await page.goBack(); // Activity history → main screen
+    await navTab("More").click();
+    await chip("Reports");
+    await see("Basis: PAYMENT AND REFUND DATES");
+    // Today: Fathima paid Rs. 3,200 and was refunded 1,000 + 2,200.
+    await see("Received (1 payments)");
+    await see("Returned (2 refunds)");
+    await see("Net collected (received − returned)");
+    await see("This is not profit");
+    const text = await page.evaluate(() => document.body.innerText);
+    if (!/Received \(1 payments\)\s*Rs\. 3,200\.00/.test(text) ||
+        !/Returned \(2 refunds\)\s*Rs\. 3,200\.00/.test(text) ||
+        !/Net collected \(received − returned\)\s*Rs\. 0\.00/.test(text)) {
+      throw new Error("Unexpected cash totals:\n" + text.slice(0, 800));
+    }
+  });
+
+  await check("owner-trip-report", async () => {
+    await chip("Trips");
+    await see("Basis: TRIP DEPARTURE DATES");
+    await see("Totals for all 2 trips");
+    const text = await page.evaluate(() => document.body.innerText);
+    for (const pattern of [/Confirmed bookings\s*3/,
+      /Cancelled bookings \(shown separately\)\s*1/,
+      /Refunds returned\s*Rs\. 3,200\.00/,
+      /Refunds still owed to customers\s*Rs\. 0\.00/,
+      // Next + Coworker (Rs. 1,600 each, unpaid) + Legacy (Rs. 1,500).
+      /Customers still owe \(confirmed only\)\s*Rs\. 4,700\.00/]) {
+      if (!pattern.test(text)) {
+        throw new Error(`Missing ${pattern}:\n` + text.slice(0, 1200));
+      }
+    }
+    await page.goBack();
+  });
+
   // ---- Phase D: booking confirmation ----
   await check("owner-sets-company-details", async () => {
-    await page.goBack(); // Activity history → main screen
     await navTab("More").click();
     await chip("Settings");
     await see("Printed on booking confirmations");
@@ -604,6 +640,18 @@ try {
     await navTab("More").click();
     await chip("Activity History");
     await see(/Showing \d+ events/);
+    await page.goBack();
+  });
+
+  await check("phone-reports", async () => {
+    await navTab("More").click();
+    await chip("Reports");
+    await see("Basis: PAYMENT AND REFUND DATES");
+    await see("Net collected (received − returned)");
+    await chip("Trips");
+    await see("Basis: TRIP DEPARTURE DATES");
+    await see(/Totals for all \d+ trips/);
+    await snap("phone-trip-report");
     await page.goBack();
   });
 
