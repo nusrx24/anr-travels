@@ -22,8 +22,9 @@ Status words used below:
   and `lib/` contain the refund code, and its tests pass (see section 3).
 - `functions/lib/` contained six stray `.ts` files identical to `functions/src`
   (copied into the build-output folder by mistake). Removed in the cleanup commit.
-- `supabase_flutter` (pubspec) and `@supabase/*` (root `package.json`) are
-  installed but not used by any app code. Left in place; removal needs owner OK.
+- `supabase_flutter` (pubspec) and `@supabase/*` (root `package.json`) were
+  installed but not used by any code, initialization or configuration.
+  Removed with owner approval (separate cleanup commit).
 - `functions` lint failed (6 line-length errors). Lint runs before every
   `firebase deploy`, so deploys would fail. Fixed in Phase A.
 - `test/widget_test.dart` was the unmodified Flutter template and did not compile.
