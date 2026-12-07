@@ -11,13 +11,22 @@ export const DEMO_PROJECT_ID = "demo-anr-travels";
  * @return {void} Throws outside the emulator.
  */
 export function assertLocalDemo(): void {
-  const projectId = getApp().options.projectId || process.env.GCLOUD_PROJECT;
-  if (process.env.FUNCTIONS_EMULATOR !== "true" ||
-      projectId !== DEMO_PROJECT_ID ||
-      !process.env.FIRESTORE_EMULATOR_HOST ||
-      !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+  if (!isLocalDemo()) {
     throw new HttpsError("failed-precondition", "Local demo testing only.");
   }
+}
+
+/**
+ * Whether this is the local demo emulator (for background work, which
+ * must quietly do nothing elsewhere).
+ * @return {boolean} True on the local demo emulator.
+ */
+export function isLocalDemo(): boolean {
+  const projectId = getApp().options.projectId || process.env.GCLOUD_PROJECT;
+  return process.env.FUNCTIONS_EMULATOR === "true" &&
+    projectId === DEMO_PROJECT_ID &&
+    !!process.env.FIRESTORE_EMULATOR_HOST &&
+    !!process.env.FIREBASE_AUTH_EMULATOR_HOST;
 }
 
 /**

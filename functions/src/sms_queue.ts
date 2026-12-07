@@ -1,0 +1,716 @@
+// Customer text messages (SMS): durable queue and sending.
+//
+// 1. A business change (booking, cancellation, refund) writes ONE message to
+//    `message_outbox/{tripId}~{bookingId}~{event}` in its own transaction.
+//    The ID is deterministic, so a retried request never queues a second
+//    message, and a message can never undo or block the business change.
+// 2. After the commit, a worker claims the message in a transaction (lease),
+//    then calls the provider OUTSIDE any transaction, then records the result
+//    in another transaction. Concurrent workers cannot both claim it.
+// 3. Messages for one booking go out in the order they were created. A
+//    confirmation whose booking was cancelled meanwhile is not sent, nor is
+//    anything older than MAX_AGE_MS (it is marked, and staff may resend).
+// 4. If a worker stops after claiming (crash, timeout), the lease expires and
+//    the message becomes "unknown": it may have been sent, so it is never
+//    retried automatically. The owner reviews it against the provider log.
+import {randomUUID} from "node:crypto";
+import {DocumentSnapshot, FieldValue, Firestore, getFirestore, Timestamp,
+  Transaction} from "firebase-admin/firestore";
+import {logger} from "firebase-functions/v2";
+import {defineSecret} from "firebase-functions/params";
+import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {onDocumentCreated} from "firebase-functions/v2/firestore";
+import {onSchedule} from "firebase-functions/v2/scheduler";
+import {shortRef} from "./booking_search";
+import {eventBase} from "./events";
+import {assertLocalDemo, isLocalDemo, requireActiveOwner, requirePermission,
+  requireSignedIn} from "./guards";
+import {maskedSummary, readSmsConfig, SmsConfig} from "./sms_config";
+import {notifyLkAccount, notifyLkProvider, SendOutcome, simulatedProvider,
+  SmsProvider} from "./sms_provider";
+import {isSriLankanMobile, maskPhone, providerNumber, SmsKind, smsLength}
+  from "./sms_text";
+
+export const OUTBOX = "message_outbox";
+export const LEASE_MS = 60000;
+export const MAX_ATTEMPTS = 3;
+export const RETRY_DELAYS_MS = [60000, 300000];
+export const MAX_AGE_MS = 6 * 3600000;
+const ACTIVE = ["queued", "processing"];
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+const MESSAGE_ID = /^[A-Za-z0-9_~-]{1,450}$/;
+
+// Server-side secrets (Secret Manager when deployed; functions/.secret.local
+// on the local emulator). Never sent to the app or written to logs.
+export const NOTIFYLK_USER_ID = defineSecret("NOTIFYLK_USER_ID");
+export const NOTIFYLK_API_KEY = defineSecret("NOTIFYLK_API_KEY");
+export const SMS_TEST_RECIPIENTS = defineSecret("SMS_TEST_RECIPIENTS");
+const SECRETS = [NOTIFYLK_USER_ID, NOTIFYLK_API_KEY, SMS_TEST_RECIPIENTS];
+
+export type WorkerDeps = {
+  config: SmsConfig;
+  /** Null when the settings do not allow sending. */
+  provider: SmsProvider | null;
+  now: () => number;
+  /** Runs on the local demo emulator (nothing is sent elsewhere). */
+  local: boolean;
+};
+
+/**
+ * The deterministic message ID for one business event.
+ * @param {string} tripId Trip.
+ * @param {string} bookingId Booking.
+ * @param {string} event "confirmed", "cancelled" or "refund_{requestId}".
+ * @return {string} Message ID.
+ */
+export function messageId(tripId: string, bookingId: string, event: string):
+  string {
+  return `${tripId}~${bookingId}~${event}`;
+}
+
+export type QueueInput = {
+  kind: SmsKind;
+  eventId: string;
+  phone: unknown;
+  text: string;
+  actorUid: string;
+  staff: Record<string, unknown>;
+  departureMs: number | null;
+};
+
+/**
+ * Inside a business transaction, BEFORE its first write: reads the company
+ * name and whether this event's message already exists. Call `queue` in the
+ * write phase. It never throws for an existing message, so a messaging
+ * problem cannot undo the business change.
+ * @param {Transaction} tx Business transaction.
+ * @param {Firestore} db Firestore.
+ * @param {string} tripId Trip.
+ * @param {string} bookingId Booking.
+ * @param {string} event Event part of the message ID.
+ * @return {Promise<Object>} Company name and the queue function.
+ */
+export async function prepareMessage(tx: Transaction, db: Firestore,
+  tripId: string, bookingId: string, event: string):
+  Promise<{company: string; queue: (m: QueueInput) => void}> {
+  const ref = db.collection(OUTBOX).doc(messageId(tripId, bookingId, event));
+  const [existing, settings] = await tx.getAll(ref,
+    db.collection("settings").doc("company"));
+  const name = settings.get("businessName");
+  return {
+    company: typeof name === "string" && name.trim() ? name.trim() :
+      "ANR Travels",
+    queue(m) {
+      if (existing.exists) return;
+      tx.create(ref, newMessage(tripId, bookingId, m, null));
+    },
+  };
+}
+
+/**
+ * A new queued message (or one marked as not sendable to a non-mobile).
+ * @param {string} tripId Trip.
+ * @param {string} bookingId Booking.
+ * @param {QueueInput} m Message details.
+ * @param {Object|null} resend Link to the original, for a resend.
+ * @return {Object} Document data.
+ */
+function newMessage(tripId: string, bookingId: string, m: QueueInput,
+  resend: Record<string, unknown> | null): Record<string, unknown> {
+  const mobile = isSriLankanMobile(providerNumber(m.phone));
+  const length = smsLength(m.text);
+  const now = FieldValue.serverTimestamp();
+  return {
+    kind: m.kind, tripId, bookingId, bookingKey: `${tripId}/${bookingId}`,
+    shortRef: shortRef(bookingId), eventId: m.eventId,
+    recipientMasked: maskPhone(m.phone),
+    text: m.text, encoding: length.encoding, units: length.units,
+    segments: length.segments,
+    status: mobile ? "queued" : "skipped",
+    statusReason: mobile ? null : "not_mobile",
+    attempts: 0, maxAttempts: MAX_ATTEMPTS, nextAttemptAt: Timestamp.now(),
+    leaseExpiresAt: null, attemptId: null, attemptLog: [],
+    provider: null, providerRef: null,
+    departureAt: m.departureMs === null ? null :
+      Timestamp.fromMillis(m.departureMs),
+    createdAt: now, updatedAt: now,
+    finishedAt: mobile ? null : now,
+    createdBy: m.actorUid,
+    createdByName: typeof m.staff.name === "string" ? m.staff.name : null,
+    resendOf: null, review: null, testOnly: true,
+    ...resend,
+  };
+}
+
+/**
+ * The provider these settings allow, or null.
+ * @param {SmsConfig} config Settings.
+ * @return {SmsProvider|null} Provider.
+ */
+export function providerFor(config: SmsConfig): SmsProvider | null {
+  if (config.mode === "simulated") return simulatedProvider();
+  if (config.mode === "test" && config.credentials && config.senderIdValid) {
+    return notifyLkProvider({...config.credentials,
+      senderId: config.senderId});
+  }
+  return null;
+}
+
+/**
+ * Settings and provider for this function run (secrets must be bound).
+ * @return {WorkerDeps} Dependencies.
+ */
+function runtimeDeps(): WorkerDeps {
+  const config = readSmsConfig(process.env, {
+    userId: NOTIFYLK_USER_ID.value(), apiKey: NOTIFYLK_API_KEY.value(),
+    recipients: SMS_TEST_RECIPIENTS.value()});
+  return {config, provider: providerFor(config), now: Date.now,
+    local: isLocalDemo()};
+}
+
+/**
+ * "2026-12-08" for the Sri Lankan calendar day of an instant.
+ * @param {number} ms Instant.
+ * @return {string} Day key.
+ */
+function sriLankaDay(ms: number): string {
+  return new Date(ms + 330 * 60000).toISOString().slice(0, 10);
+}
+
+/**
+ * @param {Object} m Message data.
+ * @return {number} Creation time, or 0.
+ */
+function createdMs(m: Record<string, unknown>): number {
+  return m.createdAt instanceof Timestamp ? m.createdAt.toMillis() : 0;
+}
+
+/**
+ * Whether [other] was created before the message [mine] / [id].
+ * @param {DocumentSnapshot} other Other message.
+ * @param {number} mine Creation time of this message.
+ * @param {string} id This message's ID.
+ * @return {boolean} True when [other] comes first.
+ */
+function isEarlier(other: DocumentSnapshot, mine: number, id: string):
+  boolean {
+  const theirs = createdMs(other.data() ?? {});
+  return theirs < mine || (theirs === mine && other.id < id);
+}
+
+type Decision =
+  | {stop: "skipped" | "failed"; reason: string}
+  | {send: string};
+
+/**
+ * Whether this message may be sent now, and to which number.
+ * @param {Object} m Message.
+ * @param {Object|undefined} booking Booking now.
+ * @param {WorkerDeps} deps Settings.
+ * @param {number} sentToday Test sends today.
+ * @param {number} now Now.
+ * @return {Decision} Decision.
+ */
+function decide(m: Record<string, unknown>,
+  booking: Record<string, unknown> | undefined, deps: WorkerDeps,
+  sentToday: number, now: number): Decision {
+  if (!booking) return {stop: "skipped", reason: "booking_missing"};
+  if (m.kind === "booking_confirmed") {
+    if (booking.status === "cancelled") {
+      return {stop: "skipped", reason: "superseded_cancelled"};
+    }
+    if (m.departureAt instanceof Timestamp &&
+        m.departureAt.toMillis() <= now) {
+      return {stop: "skipped", reason: "departed"};
+    }
+  }
+  if (now - createdMs(m) > MAX_AGE_MS) {
+    return {stop: "skipped", reason: "expired"};
+  }
+  const to = providerNumber(booking.phone);
+  if (!to || !isSriLankanMobile(to)) {
+    return {stop: "skipped", reason: "not_mobile"};
+  }
+  const c = deps.config;
+  if (!deps.local || c.mode === "production") {
+    return {stop: "skipped", reason: "production_disabled"};
+  }
+  if (c.mode === "invalid") {
+    return {stop: "skipped", reason: "settings_invalid"};
+  }
+  if (c.mode === "test") {
+    if (!c.allowlist.includes(to)) {
+      return {stop: "skipped", reason: "not_test_recipient"};
+    }
+    if (sentToday >= c.dailyLimit) {
+      return {stop: "skipped", reason: "test_limit_reached"};
+    }
+  }
+  if (!deps.provider) return {stop: "failed", reason: "not_configured"};
+  return {send: to};
+}
+
+export type Claim =
+  | {claimed: false; state: string; bookingKey?: string}
+  | {claimed: true; attemptId: string; bookingKey: string;
+      request: {to: string; text: string; unicode: boolean}};
+
+/**
+ * Claim a due message for one send attempt (or settle it without sending).
+ * @param {Firestore} db Firestore.
+ * @param {string} id Message ID.
+ * @param {WorkerDeps} deps Settings and clock.
+ * @return {Promise<Claim>} Claim.
+ */
+export async function claimMessage(db: Firestore, id: string,
+  deps: WorkerDeps): Promise<Claim> {
+  const ref = db.collection(OUTBOX).doc(id);
+  return db.runTransaction(async (tx): Promise<Claim> => {
+    const snap = await tx.get(ref);
+    const m = snap.data();
+    if (!m) return {claimed: false, state: "missing"};
+    const bookingKey = String(m.bookingKey);
+    if (m.status !== "queued") {
+      return {claimed: false, state: String(m.status), bookingKey};
+    }
+    const now = deps.now();
+    if (m.nextAttemptAt instanceof Timestamp &&
+        m.nextAttemptAt.toMillis() > now) {
+      return {claimed: false, state: "not_due", bookingKey};
+    }
+    const siblings = await tx.get(db.collection(OUTBOX)
+      .where("bookingKey", "==", bookingKey));
+    const mine = createdMs(m);
+    if (siblings.docs.some((d) => d.id !== id &&
+        ACTIVE.includes(d.get("status")) && isEarlier(d, mine, id))) {
+      return {claimed: false, state: "waiting", bookingKey};
+    }
+    const booking = (await tx.get(db.collection("trips").doc(m.tripId)
+      .collection("bookings").doc(m.bookingId))).data();
+    const counterRef = db.collection("sms_counters")
+      .doc("test_" + sriLankaDay(now));
+    const sentToday = deps.config.mode === "test" ?
+      Number((await tx.get(counterRef)).get("count") ?? 0) : 0;
+    const decision = decide(m, booking, deps, sentToday, now);
+    const at = Timestamp.fromMillis(now);
+    if ("stop" in decision) {
+      tx.update(ref, {status: decision.stop, statusReason: decision.reason,
+        finishedAt: at, updatedAt: FieldValue.serverTimestamp()});
+      return {claimed: false, state: decision.stop, bookingKey};
+    }
+    const attemptId = randomUUID();
+    tx.update(ref, {status: "processing", statusReason: null, attemptId,
+      attempts: Number(m.attempts ?? 0) + 1, lastAttemptAt: at,
+      leaseExpiresAt: Timestamp.fromMillis(now + LEASE_MS),
+      provider: deps.provider?.name ?? null,
+      updatedAt: FieldValue.serverTimestamp()});
+    if (deps.config.mode === "test") {
+      // Counted when claimed, so the limit holds even if a send times out.
+      tx.set(counterRef, {count: sentToday + 1, day: sriLankaDay(now),
+        updatedAt: FieldValue.serverTimestamp()}, {merge: true});
+    }
+    return {claimed: true, attemptId, bookingKey, request: {
+      to: decision.send, text: String(m.text),
+      unicode: m.encoding === "unicode"}};
+  });
+}
+
+/**
+ * Record the provider's answer for the attempt that holds the claim.
+ * @param {Firestore} db Firestore.
+ * @param {string} id Message ID.
+ * @param {string} attemptId Attempt.
+ * @param {SendOutcome} outcome Provider outcome.
+ * @param {WorkerDeps} deps Clock.
+ * @return {Promise<string>} New status, or "stale".
+ */
+export async function finishAttempt(db: Firestore, id: string,
+  attemptId: string, outcome: SendOutcome, deps: WorkerDeps):
+  Promise<string> {
+  const ref = db.collection(OUTBOX).doc(id);
+  return db.runTransaction(async (tx) => {
+    const m = (await tx.get(ref)).data();
+    if (!m || m.attemptId !== attemptId) return "stale";
+    // A real answer that arrives after the lease ran out still wins over
+    // "interrupted" (it is better information), but never over a review.
+    const interrupted = m.status === "unknown" &&
+      m.statusReason === "interrupted" && !m.review;
+    if (m.status !== "processing" && !interrupted) return "stale";
+    const now = deps.now();
+    const at = Timestamp.fromMillis(now);
+    const attempts = Number(m.attempts ?? 1);
+    let update: Record<string, unknown>;
+    if (outcome.result === "accepted") {
+      update = {status: "accepted", statusReason: null, acceptedAt: at,
+        providerRef: outcome.providerRef, finishedAt: at};
+    } else if (outcome.result === "retry" && attempts < MAX_ATTEMPTS) {
+      update = {status: "queued", statusReason: outcome.code,
+        nextAttemptAt: Timestamp.fromMillis(now + RETRY_DELAYS_MS[
+          Math.min(attempts - 1, RETRY_DELAYS_MS.length - 1)])};
+    } else if (outcome.result === "retry") {
+      update = {status: "failed", statusReason: "retries_exhausted",
+        lastProblem: outcome.code, finishedAt: at};
+    } else {
+      update = {status: outcome.result, statusReason: outcome.code,
+        finishedAt: at};
+    }
+    tx.update(ref, {...update, leaseExpiresAt: null,
+      updatedAt: FieldValue.serverTimestamp(),
+      attemptLog: FieldValue.arrayUnion({attempt: attempts, attemptId, at,
+        outcome: outcome.result,
+        code: outcome.result === "accepted" ? null : outcome.code})});
+    return String(update.status);
+  });
+}
+
+/**
+ * Send one message if it is due (and then the next one for its booking).
+ * @param {Firestore} db Firestore.
+ * @param {string} id Message ID.
+ * @param {WorkerDeps} deps Settings, provider and clock.
+ * @param {number} depth Chain depth (bounded).
+ * @return {Promise<string>} Resulting state.
+ */
+export async function processMessage(db: Firestore, id: string,
+  deps: WorkerDeps, depth = 0): Promise<string> {
+  const claim = await claimMessage(db, id, deps);
+  let state: string;
+  if (!claim.claimed) {
+    state = claim.state;
+    if (!["skipped", "failed"].includes(state)) return state;
+  } else {
+    let outcome: SendOutcome;
+    try {
+      outcome = await deps.provider!.send(claim.request);
+    } catch {
+      outcome = {result: "unknown", code: "worker_error"};
+    }
+    if (outcome.result !== "accepted") {
+      // No phone number or message text in logs.
+      logger.warn("SMS not accepted", {messageId: id, result: outcome.result,
+        code: outcome.code, detail: outcome.detail ?? null});
+    }
+    state = await finishAttempt(db, id, claim.attemptId, outcome, deps);
+    if (state === "queued" || state === "stale") return state;
+  }
+  if (depth < 10 && claim.bookingKey) {
+    await processNextFor(db, claim.bookingKey, id, deps, depth + 1);
+  }
+  return state;
+}
+
+/**
+ * After a message settles, send the booking's next waiting message.
+ * @param {Firestore} db Firestore.
+ * @param {string} bookingKey Booking.
+ * @param {string} doneId Message that just settled.
+ * @param {WorkerDeps} deps Dependencies.
+ * @param {number} depth Chain depth.
+ * @return {Promise<void>} Done.
+ */
+async function processNextFor(db: Firestore, bookingKey: string,
+  doneId: string, deps: WorkerDeps, depth: number): Promise<void> {
+  const snap = await db.collection(OUTBOX)
+    .where("bookingKey", "==", bookingKey).get();
+  const next = snap.docs.filter((d) => d.id !== doneId &&
+    d.get("status") === "queued")
+    .sort((a, b) => createdMs(a.data()) - createdMs(b.data()) ||
+      (a.id < b.id ? -1 : 1))[0];
+  if (next) await processMessage(db, next.id, deps, depth);
+}
+
+/**
+ * Mark messages whose worker stopped mid-attempt as "unknown" (never
+ * retried automatically: the provider may already have them).
+ * @param {Firestore} db Firestore.
+ * @param {WorkerDeps} deps Clock.
+ * @return {Promise<number>} How many were marked.
+ */
+export async function recoverInterrupted(db: Firestore, deps: WorkerDeps):
+  Promise<number> {
+  const now = deps.now();
+  const snap = await db.collection(OUTBOX).where("status", "==", "processing")
+    .where("leaseExpiresAt", "<=", Timestamp.fromMillis(now)).limit(50).get();
+  let count = 0;
+  for (const doc of snap.docs) {
+    const marked = await db.runTransaction(async (tx) => {
+      const m = (await tx.get(doc.ref)).data();
+      if (!m || m.status !== "processing" ||
+          !(m.leaseExpiresAt instanceof Timestamp) ||
+          m.leaseExpiresAt.toMillis() > now) return false;
+      const at = Timestamp.fromMillis(now);
+      tx.update(doc.ref, {status: "unknown", statusReason: "interrupted",
+        leaseExpiresAt: null, finishedAt: at,
+        updatedAt: FieldValue.serverTimestamp(),
+        attemptLog: FieldValue.arrayUnion({attempt: m.attempts,
+          attemptId: m.attemptId, at, outcome: "unknown",
+          code: "interrupted"})});
+      return true;
+    });
+    if (marked) count++;
+  }
+  return count;
+}
+
+/**
+ * Recover interrupted attempts, then send due messages (retries, and any
+ * whose trigger did not run).
+ * @param {Firestore} db Firestore.
+ * @param {WorkerDeps} deps Dependencies.
+ * @param {number} limit Most messages to try.
+ * @return {Promise<Object>} Counts.
+ */
+export async function processDueMessages(db: Firestore, deps: WorkerDeps,
+  limit = 25): Promise<{interrupted: number; tried: number;
+    results: Record<string, number>}> {
+  const interrupted = await recoverInterrupted(db, deps);
+  const due = await db.collection(OUTBOX).where("status", "==", "queued")
+    .where("nextAttemptAt", "<=", Timestamp.fromMillis(deps.now()))
+    .orderBy("nextAttemptAt").limit(limit).get();
+  const results: Record<string, number> = {};
+  for (const doc of due.docs) {
+    const state = await processMessage(db, doc.id, deps);
+    results[state] = (results[state] ?? 0) + 1;
+  }
+  return {interrupted, tried: due.size, results};
+}
+
+// Sends each new message right after its business transaction committed.
+export const sendQueuedMessage = onDocumentCreated({
+  document: `${OUTBOX}/{messageId}`, region: "us-central1",
+  secrets: SECRETS, timeoutSeconds: 60, maxInstances: 1,
+}, async (event) => {
+  if (!isLocalDemo()) return; // production sending is not enabled
+  await processMessage(getFirestore(), event.params.messageId,
+    runtimeDeps());
+});
+
+// Retries and recovery. (The emulator does not run schedules: the owner's
+// "Process due messages now" button does the same.)
+export const sweepMessageQueue = onSchedule({
+  schedule: "every 5 minutes", region: "us-central1", secrets: SECRETS,
+  timeoutSeconds: 120, maxInstances: 1,
+}, async () => {
+  if (!isLocalDemo()) return;
+  await processDueMessages(getFirestore(), runtimeDeps());
+});
+
+/**
+ * Validate a message ID from the app.
+ * @param {unknown} v Value.
+ * @return {string} ID.
+ */
+function validMessageId(v: unknown): string {
+  if (typeof v !== "string" || !MESSAGE_ID.test(v)) {
+    throw new HttpsError("invalid-argument", "Choose a message.");
+  }
+  return v;
+}
+
+/**
+ * Send a message again, on purpose. Needs "resend customer text messages".
+ * Creates a NEW message linked to the original (never re-opens it), records
+ * who asked and when, and checks the booking as it is now.
+ */
+export const resendMessage = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
+}, async (request) => {
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
+  const d = request.data || {};
+  const originalId = validMessageId(d.messageId);
+  if (typeof d.requestId !== "string" || !ID.test(d.requestId) ||
+      d.confirmDuplicate !== true) {
+    throw new HttpsError("invalid-argument",
+      "Confirm that the passenger may receive another copy.");
+  }
+  const db = getFirestore();
+  const originalRef = db.collection(OUTBOX).doc(originalId);
+  return db.runTransaction(async (tx) => {
+    const staff = await requirePermission(tx, db, uid, "resendMessages");
+    const original = (await tx.get(originalRef)).data();
+    if (!original) throw new HttpsError("not-found", "Message not found.");
+    const rootId = typeof original.resendOf === "string" ?
+      original.resendOf : originalId;
+    const ref = db.collection(OUTBOX).doc(`${rootId}~r~${d.requestId}`);
+    const previous = await tx.get(ref);
+    if (previous.exists) {
+      if (previous.get("requestedBy") !== uid ||
+          previous.get("resendOf") !== rootId) {
+        throw new HttpsError("already-exists",
+          "This request was already used. Refresh and try again.");
+      }
+      return {messageId: ref.id, alreadyRequested: true};
+    }
+    if (ACTIVE.includes(original.status)) {
+      throw new HttpsError("failed-precondition",
+        "This message is still being sent. Wait for its result.");
+    }
+    const bookingRef = db.collection("trips").doc(original.tripId)
+      .collection("bookings").doc(original.bookingId);
+    const booking = (await tx.get(bookingRef)).data();
+    if (!booking) throw new HttpsError("not-found", "Booking not found.");
+    if (original.kind === "booking_confirmed") {
+      if (booking.status === "cancelled") {
+        throw new HttpsError("failed-precondition", "This booking is " +
+          "cancelled. Its confirmation cannot be sent again.");
+      }
+      if (original.departureAt instanceof Timestamp &&
+          original.departureAt.toMillis() <= Date.now()) {
+        throw new HttpsError("failed-precondition",
+          "This trip has departed. The confirmation is no longer useful.");
+      }
+    }
+    const siblings = await tx.get(db.collection(OUTBOX)
+      .where("bookingKey", "==", original.bookingKey));
+    if (siblings.docs.some((s) => ACTIVE.includes(s.get("status")))) {
+      throw new HttpsError("failed-precondition", "Another message for " +
+        "this booking is waiting to be sent. Wait for its result first.");
+    }
+    const root = siblings.docs.find((s) => s.id === rootId)?.data() ??
+      original;
+    if (siblings.docs.some((s) => s.get("resendOf") === null &&
+        s.id !== rootId && createdMs(s.data()) > createdMs(root))) {
+      throw new HttpsError("failed-precondition", "A newer message about " +
+        "this booking exists, so this one may be out of date. Resend the " +
+        "newest message instead.");
+    }
+    if (!isSriLankanMobile(providerNumber(booking.phone))) {
+      throw new HttpsError("failed-precondition",
+        "The booking's phone number is not a Sri Lankan mobile number.");
+    }
+    const at = Timestamp.now();
+    const eventRef = bookingRef.collection("events")
+      .doc("sms_resend_" + d.requestId);
+    tx.create(ref, newMessage(original.tripId, original.bookingId, {
+      kind: original.kind, eventId: eventRef.id, phone: booking.phone,
+      text: String(original.text), actorUid: uid, staff,
+      departureMs: original.departureAt instanceof Timestamp ?
+        original.departureAt.toMillis() : null,
+    }, {resendOf: rootId, requestedBy: uid, requestedAt: at,
+      requestedByName: typeof staff.name === "string" ? staff.name : null}));
+    tx.create(eventRef, {
+      ...eventBase({actorUid: uid, staff, tripId: original.tripId,
+        bookingId: original.bookingId, passengerName: booking.passengerName}),
+      action: "sms_resend_requested", messageKind: original.kind,
+      messageId: ref.id, originalMessageId: rootId,
+      recipientMasked: maskPhone(booking.phone),
+    });
+    return {messageId: ref.id, alreadyRequested: false};
+  });
+});
+
+/**
+ * Owner's review of an "unknown" message after checking the Notify.lk
+ * dashboard log: found there (counts as accepted) or not found (failed, and
+ * may then be resent on purpose). Recorded with who reviewed it and when.
+ */
+export const reviewMessageOutcome = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
+}, async (request) => {
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
+  const d = request.data || {};
+  const id = validMessageId(d.messageId);
+  if (typeof d.requestId !== "string" || !ID.test(d.requestId) ||
+      (d.outcome !== "sent" && d.outcome !== "not_sent") ||
+      typeof d.note !== "string" || d.note.trim().length > 200) {
+    throw new HttpsError("invalid-argument",
+      "Choose what the provider log shows; the note can be up to 200 " +
+      "characters.");
+  }
+  const db = getFirestore();
+  const ref = db.collection(OUTBOX).doc(id);
+  return db.runTransaction(async (tx) => {
+    const staff = await requireActiveOwner(tx, db, uid);
+    const m = (await tx.get(ref)).data();
+    if (!m) throw new HttpsError("not-found", "Message not found.");
+    const bookingRef = db.collection("trips").doc(m.tripId)
+      .collection("bookings").doc(m.bookingId);
+    const eventRef = bookingRef.collection("events")
+      .doc("sms_review_" + d.requestId);
+    const [previous, bookingSnap] = await tx.getAll(eventRef, bookingRef);
+    if (previous.exists) {
+      return {messageId: id, alreadyRecorded: true};
+    }
+    if (m.status !== "unknown") {
+      throw new HttpsError("failed-precondition",
+        "Only messages with an unknown outcome can be reviewed.");
+    }
+    const at = Timestamp.now();
+    const note = d.note.trim();
+    const name = typeof staff.name === "string" ? staff.name : null;
+    tx.update(ref, {
+      status: d.outcome === "sent" ? "accepted" : "failed",
+      statusReason: d.outcome === "sent" ? "confirmed_in_provider_log" :
+        "not_in_provider_log",
+      review: {outcome: d.outcome, note, by: uid, byName: name, at,
+        previousReason: m.statusReason ?? null},
+      finishedAt: at, updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.create(eventRef, {
+      ...eventBase({actorUid: uid, staff, tripId: m.tripId,
+        bookingId: m.bookingId,
+        passengerName: bookingSnap.get("passengerName")}),
+      action: "sms_outcome_reviewed", messageKind: m.kind, messageId: id,
+      outcome: d.outcome, note,
+    });
+    return {messageId: id, alreadyRecorded: false};
+  });
+});
+
+/**
+ * Owner: retry due messages and recover interrupted ones now (the emulator
+ * does not run the 5-minute schedule).
+ */
+export const processMessageQueue = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 120,
+  secrets: SECRETS,
+}, async (request) => {
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
+  const db = getFirestore();
+  await db.runTransaction((tx) => requireActiveOwner(tx, db, uid));
+  return processDueMessages(db, runtimeDeps());
+});
+
+/**
+ * Owner: the text message settings, masked (no credentials, no full
+ * numbers), and today's test sends.
+ */
+export const smsSettingsStatus = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 30,
+  secrets: SECRETS,
+}, async (request) => {
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
+  const db = getFirestore();
+  await db.runTransaction((tx) => requireActiveOwner(tx, db, uid));
+  const deps = runtimeDeps();
+  const counter = await db.collection("sms_counters")
+    .doc("test_" + sriLankaDay(Date.now())).get();
+  return {...maskedSummary(deps.config),
+    testSentToday: Number(counter.get("count") ?? 0),
+    provider: deps.config.mode === "simulated" ? "simulated" : "notifylk",
+    deliveryReports: false};
+});
+
+/**
+ * Owner, test mode only: ask Notify.lk whether the account is active and
+ * its balance. Sends no message.
+ */
+export const checkSmsAccount = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 30,
+  secrets: SECRETS,
+}, async (request) => {
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
+  const db = getFirestore();
+  await db.runTransaction((tx) => requireActiveOwner(tx, db, uid));
+  const {config} = runtimeDeps();
+  if (config.mode !== "test" || !config.credentials) {
+    throw new HttpsError("failed-precondition", "Available in test mode " +
+      "with Notify.lk credentials set on the server.");
+  }
+  return notifyLkAccount(config.credentials);
+});

@@ -6,7 +6,7 @@
 
 export const PERMISSIONS = [
   "viewBookings", "createBookings", "cancelBookings", "recordPayments",
-  "recordRefunds", "manageFleet", "viewReports",
+  "recordRefunds", "manageFleet", "viewReports", "resendMessages",
 ] as const;
 
 export type Permission = typeof PERMISSIONS[number];
@@ -25,6 +25,7 @@ export const REQUIRES: Record<Permission, Permission[]> = {
   recordRefunds: ["viewBookings"],
   manageFleet: [],
   viewReports: ["viewBookings"],
+  resendMessages: ["viewBookings"],
 };
 
 export const LABELS: Record<Permission, string> = {
@@ -35,6 +36,7 @@ export const LABELS: Record<Permission, string> = {
   recordRefunds: "record refunds",
   manageFleet: "manage buses, routes and trips",
   viewReports: "view reports",
+  resendMessages: "resend customer text messages (SMS)",
 };
 
 /** @return {PermissionSet} Every permission off. */

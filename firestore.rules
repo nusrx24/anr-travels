@@ -193,6 +193,13 @@ service cloud.firestore {
       allow read: if canSeeTrips();
       allow write: if false;
     }
+    // Customer text messages: the queue and each message's status. Anyone
+    // who can view bookings sees a booking's messages (masked number);
+    // written only by Cloud Functions (queue, worker, resend, review).
+    match /message_outbox/{messageId} {
+      allow read: if can('viewBookings');
+      allow write: if false;
+    }
     match /bus_assignment_locks/{busId} {
       allow read, write: if false;
     }

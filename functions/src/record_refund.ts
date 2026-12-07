@@ -4,6 +4,9 @@ import {validateRefund, refundTotals} from "./refund_validation";
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 import {eventBase} from "./events";
+import {shortRef} from "./booking_search";
+import {prepareMessage} from "./sms_queue";
+import {refundText} from "./sms_text";
 
 /**
  * Records money already returned to a passenger for a cancelled booking.
@@ -52,6 +55,8 @@ export const recordRefund = onCall({
       throw new HttpsError("failed-precondition",
         e instanceof Error ? e.message : "Review refund details.");
     }
+    const sms = await prepareMessage(tx, db, input.tripId, input.bookingId,
+      "refund_" + input.requestId);
     const now = FieldValue.serverTimestamp();
     tx.create(refundRef, {
       amountMinor: totals.amountMinor, method: input.method,
@@ -83,6 +88,12 @@ export const recordRefund = onCall({
         remainingMinorAfter: totals.remainingMinorAfter,
         refundStatus: totals.refundStatus,
       });
+    sms.queue({kind: "refund_recorded", eventId: "refund_" + input.requestId,
+      phone: booking.phone, actorUid: uid, staff, departureMs: null,
+      text: refundText({company: sms.company,
+        ref: shortRef(input.bookingId), amountMinor: totals.amountMinor,
+        method: input.method, recordedAtMs: Date.now(),
+        remainingMinor: totals.remainingMinorAfter})});
     return {refundId: input.requestId, alreadyRecorded: false,
       amountMinor: totals.amountMinor,
       refundedMinor: totals.refundedMinorAfter,

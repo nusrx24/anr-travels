@@ -5,6 +5,9 @@ import {cancellationSeats, checkReservationOwners, receivedAmount}
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 import {eventBase} from "./events";
+import {shortRef} from "./booking_search";
+import {prepareMessage} from "./sms_queue";
+import {cancelledText} from "./sms_text";
 
 export const cancelBooking = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
@@ -69,6 +72,8 @@ export const cancelBooking = onCall({
     // Full amount received is owed back; no cancellation fee.
     // Never reduce paidMinor or modify existing payment receipts.
     const refundDueMinor = receivedAmount(booking);
+    const sms = await prepareMessage(tx, db, data.tripId, data.bookingId,
+      "cancelled");
     const now = FieldValue.serverTimestamp();
     refs.forEach((ref) => tx.delete(ref));
     tx.update(bookingRef, {
@@ -85,6 +90,13 @@ export const cancelBooking = onCall({
       refundDueMinor,
       refundStatus: refundDueMinor > 0 ? "pending" : "not_required",
     });
+    sms.queue({kind: "booking_cancelled", eventId: "cancelled",
+      phone: booking.phone, actorUid: uid, staff, departureMs: null,
+      text: cancelledText({company: sms.company,
+        ref: shortRef(data.bookingId),
+        routeName: String(trip.route?.name ?? ""),
+        departureMs: trip.departureAt.toMillis(), seats,
+        refundOwedMinor: refundDueMinor})});
     return {bookingId: data.bookingId, status: "cancelled",
       alreadyCancelled: false, refundDueMinor};
   });

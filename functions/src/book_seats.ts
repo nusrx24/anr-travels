@@ -1,9 +1,11 @@
 import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateBooking} from "./booking_validation";
-import {bookingSearchFields} from "./booking_search";
+import {bookingSearchFields, shortRef} from "./booking_search";
 import {eventBase} from "./events";
 import {maintenanceHold} from "./maintenance";
+import {prepareMessage} from "./sms_queue";
+import {confirmedText} from "./sms_text";
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 
@@ -70,6 +72,8 @@ export const bookSeats = onCall({
         "One or more selected seats are already booked. Reload the seat map.");
     }
     const totalMinor = trip.fareMinor * seats.length;
+    // One confirmation text message for the whole booking (all seats).
+    const sms = await prepareMessage(tx, db, tripId, requestId, "confirmed");
     const now = FieldValue.serverTimestamp();
     // Every seat is read above and created in the SAME transaction.
     // Concurrent bookings contend on the same deterministic seat documents.
@@ -91,6 +95,12 @@ export const bookSeats = onCall({
       action: "booking_created", seats, totalMinor,
       fareMinor: trip.fareMinor,
     });
+    sms.queue({kind: "booking_confirmed", eventId: "created", phone,
+      actorUid: uid, staff, departureMs: trip.departureAt.toMillis(),
+      text: confirmedText({company: sms.company, ref: shortRef(requestId),
+        routeName: String(trip.route?.name ?? ""),
+        departureMs: trip.departureAt.toMillis(), seats, passengerName,
+        totalMinor, paidMinor: 0})});
     return {bookingId: requestId, totalMinor, alreadyBooked: false};
   });
 });

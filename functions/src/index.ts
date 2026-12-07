@@ -20,7 +20,8 @@ function validId(value: unknown): value is string {
 }
 
 // This first implementation is deliberately restricted to the demo emulator.
-// Booking, cancellation, payment and refund records follow; SMS is pending.
+// Booking, cancellation, payment and refund records follow, then the customer
+// text message queue (sms_queue.ts).
 export const openTrip = onCall({
   region: "us-central1",
   maxInstances: 1,
@@ -173,3 +174,6 @@ export {setBusMaintenance, changeBusMaintenanceEnd, resolveBusMaintenance}
   from "./maintenance";
 export {createStaffAccount, updateStaffAccess, issueStaffSetupLink}
   from "./staff_admin";
+export {sendQueuedMessage, sweepMessageQueue, resendMessage,
+  reviewMessageOutcome, processMessageQueue, smsSettingsStatus,
+  checkSmsAccount} from "./sms_queue";
