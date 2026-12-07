@@ -8,6 +8,7 @@
     "ui": "firebase --config ../firebase.e2e.json emulators:exec --project demo-anr-travels --only auth,firestore,functions \"node ui_flow.mjs\""
   },
   "devDependencies": {
+    "pdfjs-dist": "6.5.438",
     "playwright-core": "1.65.2"
   }
 }

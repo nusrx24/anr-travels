@@ -14,7 +14,8 @@ import {readFile, mkdir, writeFile} from "node:fs/promises";
 import {extname, join, normalize} from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright-core";
-import {db, auth, createStaff, seedTripDraft, newPassword, Timestamp}
+import {db, auth, createStaff, seedTripDraft, newPassword, Timestamp,
+  searchFields}
   from "./common.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -26,9 +27,44 @@ const types = {".html": "text/html", ".js": "text/javascript",
   ".wasm": "application/wasm", ".css": "text/css", ".png": "image/png",
   ".otf": "font/otf", ".ttf": "font/ttf", ".ico": "image/x-icon"};
 
+const pdfjsRoot = join(here, "node_modules", "pdfjs-dist", "build");
+const pdfDir = join(here, "screenshots", "pdf");
+// Draws page 1 of /__pdf/<file> with pdf.js so it can be screenshotted.
+const pdfViewer = (file) => `<!doctype html><meta charset="utf-8">
+<body style="margin:0;background:#888">
+<canvas id="c" style="display:block;margin:10px auto;background:#fff"></canvas>
+<script type="module">
+import * as pdfjs from "/__pdfjs/pdf.min.mjs";
+pdfjs.GlobalWorkerOptions.workerSrc = "/__pdfjs/pdf.worker.min.mjs";
+const doc = await pdfjs.getDocument({url: "/__pdf/${file}"}).promise;
+const page = await doc.getPage(1);
+const viewport = page.getViewport({scale: 1.6});
+const canvas = document.getElementById("c");
+canvas.width = viewport.width; canvas.height = viewport.height;
+await page.render({canvasContext: canvas.getContext("2d"), viewport}).promise;
+window.pdfInfo = {pages: doc.numPages, width: viewport.width,
+  height: viewport.height};
+</script></body>`;
+
 const server = http.createServer(async (req, res) => {
   const path = normalize(decodeURIComponent(req.url.split("?")[0]))
     .replace(/^([/\\])+/, "");
+  const extra = /^__pdfview\.html$/.test(path) ? "view" :
+    path.startsWith("__pdfjs") ? join(pdfjsRoot, path.slice(8)) :
+      path.startsWith("__pdf") ? join(pdfDir, path.slice(6)) : null;
+  if (extra === "view") {
+    const file = new URL(req.url, "http://x").searchParams.get("f");
+    return res.writeHead(200, {"Content-Type": "text/html"})
+      .end(pdfViewer(encodeURIComponent(file)));
+  }
+  if (extra) {
+    try {
+      return res.writeHead(200, {"Content-Type": types[extname(extra)] ||
+        "application/pdf"}).end(await readFile(extra));
+    } catch {
+      return res.writeHead(404).end();
+    }
+  }
   const file = join(webRoot, path === "" ? "index.html" : path);
   if (!file.startsWith(webRoot)) return res.writeHead(403).end();
   try {
@@ -42,6 +78,7 @@ const server = http.createServer(async (req, res) => {
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 await mkdir(shots, {recursive: true});
+await mkdir(pdfDir, {recursive: true});
 
 const tag = Date.now().toString(36);
 const email = `ui-owner-${tag}@e2e.test`;
@@ -749,6 +786,88 @@ try {
     await see("Staff change history");
     await see("turned access OFF for Ravi Coworker");
   });
+
+  // ---- Booking confirmation PDFs: rendered and inspected visually ----
+  const pdfTrip = db.collection("trips").doc("e2e_pdf_" + tag);
+  const pdfDeparture = Timestamp.fromMillis(Date.now() + 72 * 3600000);
+  await pdfTrip.set({status: "open", testOnly: true, fareMinor: 150000,
+    seatCount: 40, departureAt: pdfDeparture,
+    seatNumbers: Array.from({length: 40}, (_, i) => i + 1),
+    route: {name: "Eravur → Colombo Fort (via Batticaloa, Polonnaruwa, " +
+      "Dambulla and Kurunegala)", stops: ["Eravur", "Batticaloa",
+      "Polonnaruwa", "Dambulla", "Kurunegala", "Colombo Fort"]},
+    bus: {registration: "NC-4521", name: "ANR Express", isAc: true}});
+  const pdfCases = [
+    {id: "pdfTamilManySeats", name: "சுரேஷ் குமார் செல்வராஜா",
+      seats: Array.from({length: 20}, (_, i) => i + 1), paid: 1000000,
+      status: "confirmed"},
+    {id: "pdfSinhalaLongName",
+      name: "නිමල් ප්‍රසන්න ජයසූරිය මුදියන්සේලාගේ පෙරේරා", seats: [33],
+      paid: 150000, status: "confirmed"},
+    {id: "pdfLongLatinCancelled", name: "Mohamed Abdul Rahman Kareem " +
+      "Nizamudeen Fathima Rizna Ismail Lebbe Marikar", seats: [38, 39],
+    paid: 300000, status: "cancelled", refunded: 100000},
+  ];
+  await mkdir(pdfDir, {recursive: true});
+  for (const c of pdfCases) {
+    const total = c.seats.length * 150000;
+    await pdfTrip.collection("bookings").doc(c.id).set({
+      tripId: pdfTrip.id, passengerName: c.name, phone: "+94771234567",
+      seats: c.seats, status: c.status, totalMinor: total, paidMinor: c.paid,
+      paymentStatus: c.paid === total ? "paid" : "partial", testOnly: true,
+      ...(c.status === "cancelled" ? {refundDueMinor: c.paid,
+        refundedMinor: c.refunded, refundStatus: "partially_refunded",
+        cancellationReason: "INTERNAL NOTE: do not print",
+        cancelledAt: Timestamp.now()} : {}),
+      ...searchFields(c.id, c.name, "+94771234567", pdfDeparture),
+    });
+  }
+  page = ownerPage;
+  for (const c of pdfCases) {
+    await check("pdf-" + c.id, async () => {
+      await navTab("Bookings").click();
+      await chip("All (active first)");
+      await chip("Reference");
+      await type("Booking reference", c.id);
+      await click("Search");
+      await see(/Showing 1 booking/);
+      // "Details & record refund" when a refund is still owed.
+      await page.waitForTimeout(500);
+      await page.getByRole("button",
+        {name: /^Details & (payments|record refund)$/}).first().click();
+      await click("Booking confirmation");
+      await see("Reference:");
+      await page.waitForTimeout(2000); // fallback fonts for Tamil/Sinhala
+      await snap("ticket-screen-" + c.id);
+      const [download] = await Promise.all([
+        page.waitForEvent("download", {timeout: 30000}),
+        click("Download PDF"),
+      ]);
+      await download.saveAs(join(pdfDir, c.id + ".pdf"));
+      const viewer = await browser.newPage(
+        {viewport: {width: 760, height: 1100}});
+      const viewerErrors = [];
+      viewer.on("pageerror", (e) => viewerErrors.push(e.message));
+      viewer.on("console", (m) => {
+        if (m.type() === "error") viewerErrors.push(m.text());
+      });
+      await viewer.goto(`http://127.0.0.1:${PORT}/__pdfview.html?f=` +
+        `${c.id}.pdf`);
+      await viewer.waitForFunction(() => window.pdfInfo, null,
+        {timeout: 30000}).catch((e) => {
+        throw new Error("PDF viewer failed: " + viewerErrors.join(" | ") +
+          " " + e.message);
+      });
+      const info = await viewer.evaluate(() => window.pdfInfo);
+      await viewer.screenshot({path: join(shots, `pdf-${c.id}.png`)});
+      await viewer.close();
+      if (info.pages !== 1) {
+        throw new Error(`Expected one A5 page, got ${info.pages}.`);
+      }
+      await page.goBack();
+      await page.goBack();
+    });
+  }
 } catch {
   exitCode = 1;
 } finally {

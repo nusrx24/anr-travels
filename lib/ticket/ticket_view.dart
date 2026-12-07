@@ -91,8 +91,9 @@ class TicketView extends StatelessWidget {
             Text(d.company.footer, style: s(11, c: muted)),
           ],
           const SizedBox(height: 6),
-          Text('Seats are held for the whole trip. Times are Sri Lankan time.',
-              style: s(10, c: muted)),
+          Text(d.cancelled ? 'Times are Sri Lankan time.'
+              : 'Seats are held for the whole trip. Times are Sri Lankan '
+                  'time.', style: s(10, c: muted)),
         ]),
       ),
     );

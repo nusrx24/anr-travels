@@ -11,6 +11,20 @@ import '../staff/staff_access.dart';
 import 'ticket.dart';
 import 'ticket_view.dart';
 
+/// A short, non-sensitive description of a PDF failure for support: the
+/// kind of problem only, never booking or passenger data.
+String pdfProblem(Object e) {
+  final text = e.toString();
+  if (text.contains('MissingPluginException')) {
+    return 'printing plugin not loaded; restart the app after updating';
+  }
+  if (text.contains('toImage') || text.contains('RenderRepaintBoundary')) {
+    return 'could not capture the ticket image';
+  }
+  if (text.contains('PlatformException')) return 'browser or device refused';
+  return 'unexpected error';
+}
+
 /// Booking confirmation preview with Print and Download PDF.
 class TicketScreen extends StatefulWidget {
   const TicketScreen({super.key, required this.tripId,
@@ -95,7 +109,8 @@ class _TicketScreenState extends State<TicketScreen> {
     } catch (e) {
       debugPrint('Booking confirmation PDF failed: $e');
       if (mounted) {
-        setState(() => error = 'Could not create the PDF. Try again.');
+        setState(() => error = 'Could not create the PDF. Try again. '
+            '(Details for support: ${pdfProblem(e)})');
       }
     } finally {
       if (mounted) setState(() => busy = false);

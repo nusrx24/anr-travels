@@ -133,14 +133,17 @@ TicketData buildTicket({required Booking booking,
     paymentNote: cancelled
         ? 'This booking was cancelled and is not valid for travel.'
         : fullyPaid
-            ? 'FULLY PAID. The full fare has been received.'
+            // Still a confirmation, never a receipt, even when fully paid.
+            ? 'FULLY PAID. This is a booking confirmation, not a payment '
+                'receipt.'
             : 'This is a booking confirmation, not a payment receipt. '
                 'Balance due: ${formatMoney(booking.balanceMinor)}.',
     refundLine: !cancelled ? null : switch (booking.refundStatus) {
       'pending' => 'Refund due to passenger: '
           '${formatMoney(booking.refundOutstandingMinor)}',
+      // One amount per line, so an amount never wraps after "Rs.".
       'partially_refunded' => 'Refunded so far: '
-          '${formatMoney(booking.refundedMinor)} · Still due: '
+          '${formatMoney(booking.refundedMinor)}\nStill due: '
           '${formatMoney(booking.refundOutstandingMinor)}',
       'refunded' => 'Refunded in full: ${formatMoney(booking.refundedMinor)}',
       _ => 'No refund due (nothing was paid).',

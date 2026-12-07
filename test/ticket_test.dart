@@ -45,7 +45,8 @@ void main() {
     final paid = buildTicket(booking: booking({'paidMinor': 320000,
       'paymentStatus': 'paid'}), trip: trip, company: company);
     expect(paid.fullyPaid, isTrue);
-    expect(paid.paymentNote, startsWith('FULLY PAID'));
+    expect(paid.paymentNote, 'FULLY PAID. This is a booking confirmation, '
+        'not a payment receipt.');
   });
 
   test('A cancelled booking says so, with its refund state, never the '
@@ -58,7 +59,7 @@ void main() {
     expect(t.statusLabel, 'CANCELLED');
     expect(t.fullyPaid, isFalse);
     expect(t.paymentNote, contains('not valid for travel'));
-    expect(t.refundLine, 'Refunded so far: Rs. 1,000.00 · Still due: '
+    expect(t.refundLine, 'Refunded so far: Rs. 1,000.00\nStill due: '
         'Rs. 2,200.00');
     final printed = [t.passengerName, t.route, t.stops, t.departure,
       t.busLabel, t.seats, t.paymentNote, t.refundLine, t.phoneMasked];

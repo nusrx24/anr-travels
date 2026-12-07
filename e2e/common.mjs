@@ -25,6 +25,12 @@ export const db = getFirestore();
 export const auth = getAuth();
 export {Timestamp};
 
+const {bookingSearchFields} = require("./lib/booking_search.js");
+
+/** Booking search fields exactly as the server writes them. */
+export const searchFields = (id, name, phone, departureAt) =>
+  bookingSearchFields(id, name, phone, departureAt, departureAt.toMillis());
+
 /** A random throwaway password; never written to disk or logs. */
 export const newPassword = () => randomBytes(12).toString("hex");
 
