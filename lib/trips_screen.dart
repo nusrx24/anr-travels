@@ -11,7 +11,10 @@ String formatSriLankaTime(Timestamp timestamp) =>
     formatSriLankaDateTime(timestamp.toDate());
 
 class TripsScreen extends StatefulWidget {
-  const TripsScreen({super.key});
+  /// [visit] increases each time the Trips tab is opened; the list (and each
+  /// trip's seat count and maintenance status) then reloads.
+  const TripsScreen({super.key, this.visit = 0});
+  final int visit;
 
   @override
   State<TripsScreen> createState() => _TripsScreenState();
@@ -25,16 +28,26 @@ class _TripsScreenState extends State<TripsScreen> {
   Map<String, Map<String, dynamic>> buses = {};
   Map<String, Map<String, dynamic>> routes = {};
 
+  /// Changes on every load so seat counts and holds are fetched again.
+  int loadCount = 0;
+
   @override
   void initState() {
     super.initState();
     load();
   }
 
+  @override
+  void didUpdateWidget(TripsScreen old) {
+    super.didUpdateWidget(old);
+    if (widget.visit != old.visit) load();
+  }
+
   Future<void> load() async {
     setState(() {
       loading = true;
       error = null;
+      loadCount++;
     });
 
     try {
@@ -174,7 +187,9 @@ class _TripsScreenState extends State<TripsScreen> {
                   'Per seat: ${formatMoney(trip['fareMinor'] as int)}',
                 ),
                 if (trip['status'] == 'open')
-                  SeatAvailability(tripId: trips[index].id),
+                  SeatAvailability(
+                      key: ValueKey('${trips[index].id}-$loadCount'),
+                      tripId: trips[index].id),
                 const SizedBox(height: 8),
                 const Text('All times are Sri Lankan time.'),
                 const SizedBox(height: 12),

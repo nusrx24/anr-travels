@@ -8,6 +8,7 @@ import 'common/format.dart';
 import 'models/booking.dart';
 import 'payment_screen.dart';
 import 'staff/staff_access.dart';
+import 'fleet/maintenance_screen.dart';
 
 class BookingScreen extends StatefulWidget {
   const BookingScreen({super.key, required this.tripId});
@@ -36,6 +37,9 @@ class _BookingScreenState extends State<BookingScreen> {
   bool storageReady = false;
   bool canBook = false;
   String closedReason = '';
+
+  /// Maintenance pauses NEW bookings only; cancelling and refunds continue.
+  String? bookingPause;
   String? loadError;
   String? error;
   String? receipt;
@@ -144,9 +148,11 @@ class _BookingScreenState extends State<BookingScreen> {
                   ? 'This trip has departed. New bookings and '
                       'cancellations are closed.'
                   : '';
+      final pause = await maintenanceHoldReason(t);
       if (!mounted) return;
       setState(() {
         loadError = null;
+        bookingPause = pause;
         trip = t;
         cells = grid;
         fareMinor = t['fareMinor'] as int;
@@ -352,8 +358,8 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   /// Booking is open for this trip AND this person may create bookings.
-  bool canCreate(BuildContext context) =>
-      canBook && StaffAccess.of(context).can(StaffAccess.createBookings);
+  bool canCreate(BuildContext context) => canBook && bookingPause == null &&
+      StaffAccess.of(context).can(StaffAccess.createBookings);
 
   @override
   Widget build(BuildContext context) {
@@ -422,6 +428,10 @@ class _BookingScreenState extends State<BookingScreen> {
                         Text(closedReason,
                             style: const TextStyle(
                                 fontWeight: FontWeight.w600)),
+                      if (bookingPause != null)
+                        Semantics(liveRegion: true, child: Text(bookingPause!,
+                            style: TextStyle(fontWeight: FontWeight.w600,
+                                color: colors.error))),
                       if (canBook && createDenied != null && pending == null)
                         Text('New bookings: $createDenied',
                             style: const TextStyle(

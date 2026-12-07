@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../fleet/maintenance_screen.dart';
 
 /// "X of Y seats available" for an opened trip, using a server-side count of
 /// its seat reservations (one aggregation read, no documents downloaded).
@@ -12,7 +13,7 @@ class SeatAvailability extends StatefulWidget {
 }
 
 class _SeatAvailabilityState extends State<SeatAvailability> {
-  late Future<(int, int)> counts = load();
+  late Future<(int, int, String?)> counts = load();
 
   @override
   void didUpdateWidget(SeatAvailability old) {
@@ -20,7 +21,7 @@ class _SeatAvailabilityState extends State<SeatAvailability> {
     if (old.tripId != widget.tripId) counts = load();
   }
 
-  Future<(int, int)> load() async {
+  Future<(int, int, String?)> load() async {
     final trip = FirebaseFirestore.instance.collection('trips')
         .doc(widget.tripId);
     final results = await Future.wait([
@@ -31,21 +32,30 @@ class _SeatAvailabilityState extends State<SeatAvailability> {
         ((results[0] as DocumentSnapshot<Map<String, dynamic>>)
             .data()?['seatCount'] as int?) ?? 0;
     final booked = (results[1] as AggregateQuerySnapshot).count ?? 0;
-    return (seatCount - booked, seatCount);
+    final hold = await maintenanceHoldReason(
+        (results[0] as DocumentSnapshot<Map<String, dynamic>>).data() ??
+            const {});
+    return (seatCount - booked, seatCount, hold);
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<(int, int)>(
+    return FutureBuilder<(int, int, String?)>(
       future: counts,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return const Text('Seat availability could not be loaded.');
         }
         if (!snapshot.hasData) return const Text('Counting seats…');
-        final (available, total) = snapshot.data!;
-        return Text('$available of $total seats available',
-            style: const TextStyle(fontWeight: FontWeight.w600));
+        final (available, total, hold) = snapshot.data!;
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('$available of $total seats available',
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+          if (hold != null)
+            Text('NEEDS ATTENTION: $hold', style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: Theme.of(context).colorScheme.error)),
+        ]);
       },
     );
   }

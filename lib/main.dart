@@ -150,6 +150,7 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int selectedIndex = 0;
   int bookingsVisit = 0;
+  int tripsVisit = 0;
   bool moreOpen = false;
 
   final List<BusProfile> buses = [];
@@ -223,6 +224,7 @@ class _MainScreenState extends State<MainScreen> {
 
     setState(() {
       selectedIndex = index;
+      if (index == 1) tripsVisit++;
       if (index == 2) bookingsVisit++;
     });
   }
@@ -416,7 +418,7 @@ class _MainScreenState extends State<MainScreen> {
                   onOpenMore: openMore,
                 ),
                 access.canSeeTrips
-                    ? const TripsScreen()
+                    ? TripsScreen(visit: tripsVisit)
                     : const EmptyPage(
                         icon: Icons.lock_outline,
                         title: 'No access to trips',

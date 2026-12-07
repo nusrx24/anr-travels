@@ -593,6 +593,61 @@ try {
     await page.goBack();
   });
 
+  // ---- Phase E: bus maintenance ----
+  await check("owner-marks-bus-unavailable-with-acknowledgement", async () => {
+    await page.goBack(); // Activity history → main screen
+    await navTab("More").click();
+    await chip("Buses & Seats");
+    await click("Maintenance & availability");
+    await see("Maintenance: available now");
+    await see("This records maintenance availability only.");
+    await click("Mark unavailable");
+    await chip(/^Until returned to service/);
+    await type("Reason", "Brake repair");
+    await click("Record");
+    // The open trip with 2 confirmed bookings must be acknowledged first.
+    await see("1 open trip(s) affected");
+    await see("2 confirmed booking(s)");
+    await see(/NOT cancelled, refunded or moved/);
+    await chip(/^I understand and want to record this/);
+    await click("Record and flag trips");
+    await see("Maintenance: UNAVAILABLE now — Brake repair.");
+    await see("1 trip(s) need attention: new bookings paused.");
+  });
+
+  await check("held-trip-pauses-new-bookings-only", async () => {
+    await page.goBack();
+    await page.goBack();
+    await navTab("Trips").click();
+    await see(/NEEDS ATTENTION: Bus marked unavailable \(maintenance\)/);
+    await click("View opened trip");
+    await click("Passenger bookings");
+    await see(/Bus marked unavailable \(maintenance\): Brake repair\. New bookings are paused/);
+    if (await button("Confirm booking").count()) {
+      throw new Error("The booking form is still offered during maintenance.");
+    }
+    // Cancelling existing bookings is still possible.
+    if (!await button("Cancel booking").isEnabled()) {
+      throw new Error("Cancellation should stay available.");
+    }
+    await page.goBack();
+    await page.goBack();
+  });
+
+  await check("bus-returned-to-service", async () => {
+    await navTab("More").click();
+    await chip("Buses & Seats");
+    await click("Maintenance & availability");
+    await click("Return to service now");
+    await type("Note (optional)", "Brakes replaced");
+    await click("Return to service");
+    await see("Maintenance: available now");
+    await see(/returned the bus to service .*Note: Brakes replaced/);
+    await see(/E2E Owner recorded it/);
+    await page.goBack();
+    await page.goBack();
+  });
+
   // ---- Phone-sized screen (390 x 844) ----
   // A fresh session at phone size (resizing a running page leaves Flutter's
   // accessibility positions stale, which only affects automation).
@@ -652,6 +707,17 @@ try {
     await see("Basis: TRIP DEPARTURE DATES");
     await see(/Totals for all \d+ trips/);
     await snap("phone-trip-report");
+    await page.goBack();
+  });
+
+  await check("phone-maintenance", async () => {
+    await navTab("More").click();
+    await chip("Buses & Seats");
+    await click("Maintenance & availability");
+    await see("Maintenance: available now");
+    await see("Brake repair · resolved");
+    await snap("phone-maintenance-history");
+    await page.goBack();
     await page.goBack();
   });
 

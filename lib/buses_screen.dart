@@ -1,3 +1,4 @@
+import 'fleet/maintenance_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -304,9 +305,11 @@ class _BusesScreenState extends State<BusesScreen> {
       itemBuilder: (context, index) {
         final bus = widget.buses[index];
 
+        final busId = bus.registration.toUpperCase()
+            .replaceAll(RegExp(r'[^A-Z0-9]'), '');
         return Card(
           elevation: 0,
-          child: ListTile(
+          child: Column(children: [ListTile(
             contentPadding: const EdgeInsets.all(16),
             leading: CircleAvatar(
               child: Icon(
@@ -329,6 +332,20 @@ class _BusesScreenState extends State<BusesScreen> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showBus(bus),
           ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: TextButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => MaintenanceScreen(busId: busId,
+                        registration: bus.registration))),
+                icon: const Icon(Icons.build_outlined),
+                label: const Text('Maintenance & availability'),
+              ),
+            ),
+          ),
+          ]),
         );
       },
     );
