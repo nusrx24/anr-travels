@@ -42,7 +42,13 @@ overlap/turnaround rejection.
 **Done when:** all automated suites pass, lint and `flutter analyze` are clean,
 and the manual checklist in `docs/TESTING.md` has been walked through in Chrome.
 
-## Phase B — daily operations: Bookings tab
+## Phase B: daily operations / Bookings tab (DONE 2026-12-07; see PROJECT_STATUS.md)
+
+The design below was implemented as planned, with these differences:
+search uses one `searchTokens` array (name prefixes, phone, short reference,
+full ID) instead of separate fields; the owner runs the backfill from the
+Bookings tab ("Update search"); the "All" view pages through active bookings
+before cancelled history.
 
 - Bookings tab lists bookings across trips with **bounded, paginated**
   collection-group queries (`limit 25` + "Load more"). No client-side download
@@ -152,9 +158,16 @@ and the manual checklist in `docs/TESTING.md` has been walked through in Chrome.
 5. Real bus seat layouts and daily workflow must be verified with ANR staff.
 6. Company branding/contact details for tickets (Phase D).
 7. SMS provider and credentials, or an explicit decision to launch without SMS.
-8. No HTTP/Auth-token integration tests yet (handler tests bypass transport).
+8. Forged/expired sign-in tokens must be shown to be rejected on a staging
+   project: the Functions emulator skips token signature checks. (HTTP
+   transport with real emulator tokens is tested by `e2e/`.)
+11. Deploy `firestore.indexes.json` and wait for the indexes to finish
+    building before staff use the Bookings tab; then run "Update search"
+    once if any bookings existed before search.
+12. Payment-after-departure policy is provisional until ANR confirms it.
 9. No backup/restore procedure for production data yet.
-10. Flutter UI flows not covered by automated tests; manual checklist only.
+10. Browser tests cover the main desktop flow only; phone-sized layouts
+    and Android still need manual checks.
 
 ## Dependencies between phases
 

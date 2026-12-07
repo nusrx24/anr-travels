@@ -311,7 +311,9 @@ class _RefundScreenState extends State<RefundScreen> {
                   ),
                 ],
                 if (message != null) ...[
-                  const SizedBox(height: 12), Text(message!),
+                  const SizedBox(height: 12),
+                  Semantics(liveRegion: true, child: Text(message!,
+                      style: const TextStyle(fontWeight: FontWeight.w600))),
                 ],
                 if (error != null) ...[
                   const SizedBox(height: 12),

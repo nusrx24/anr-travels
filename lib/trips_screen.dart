@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'common/format.dart';
+import 'common/seat_availability.dart';
 import 'trip_review_screen.dart';
 
 // All business times are Sri Lankan time; see common/format.dart.
@@ -171,6 +172,8 @@ class _TripsScreenState extends State<TripsScreen> {
                 Text(
                   'Per seat: ${formatMoney(trip['fareMinor'] as int)}',
                 ),
+                if (trip['status'] == 'open')
+                  SeatAvailability(tripId: trips[index].id),
                 const SizedBox(height: 8),
                 const Text('All times are Sri Lankan time.'),
                 const SizedBox(height: 12),

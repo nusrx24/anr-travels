@@ -44,7 +44,9 @@ Status words used below:
 | Unpaid / paid cancellation (`cancelBooking`) | Integrated, tested | Entire booking only; before departure only |
 | Payment recording (`recordPayment`) | Integrated, tested | Cash/bank, advance/full, overpayment rejected |
 | Refund recording (`recordRefund`) | Integrated, tested | One full refund per cancelled booking |
-| Bookings tab (search, filters) | **Missing** | Tab shows a placeholder (Phase B) |
+| Bookings tab (search, filters) | Integrated, tested (server, rules, browser) | Phase B |
+| Search update for older bookings (`backfillBookingSearch`) | Integrated, tested | Owner-only, repeatable |
+| Seats available on trip cards | Integrated | Server-side count |
 | Coworker permissions | **Missing** | All callables and rules require `role == owner` (Phase C) |
 | Ticket / confirmation | **Missing** | Phase D |
 | Reports / daily totals | **Missing** | Phase E |
@@ -68,8 +70,8 @@ Run on 2026-12-07 against the installed project (not historical results).
 | `flutter analyze` | **1 error** (template widget test), 4 info — fixed in Phase A |
 
 Handler tests call each callable's `.run()` with a supplied auth context, using
-real Firestore transactions. They do **not** test HTTP transport or Auth-token
-verification. Flutter UI flows have not been tested automatically.
+real Firestore transactions. They did **not** test HTTP transport or Auth
+tokens at audit time. Phase B added HTTP and browser tests (see below).
 
 ## 4. Phase log
 
@@ -119,9 +121,96 @@ inactive/coworker/no-profile/signed-out callers, `openTrip` idempotency,
 layout snapshot after editing the draft, overnight overlap, 15-minute vs
 36-minute turnaround, and coworker trip opening.
 
-Still unverified:
-- The Flutter screens have not been clicked through. Walk through
-  `docs/TESTING.md` section 3 in Chrome.
-- HTTP/Auth-token transport (tests call handlers directly).
-- Payments are allowed after departure while the trip is open (for balances
-  collected at boarding). Confirm this matches ANR's practice.
+Still unverified at the end of Phase A (since covered in Phase B):
+- The Flutter screens had not been clicked through → now covered by the
+  browser test (`e2e/ui_flow.mjs`).
+- HTTP/Auth-token transport → now covered by `e2e/http_flow.test.mjs`,
+  except forged-token rejection (see Phase B).
+- Payment after departure → kept, provisional (see Phase B).
+
+### Phase B: daily operations / Bookings tab (2026-12-07)
+
+**Status: complete for the local emulator. Automated server, rules, HTTP
+and browser tests pass.**
+
+Cleanup (separate commit): Supabase was removed after confirming no imports,
+initialization, configuration or features used it.
+
+What changed:
+- **Bookings tab** (`lib/bookings_screen.dart`): search by passenger name,
+  phone or booking reference; filters for departure date (Sri Lankan day),
+  trip, and Active / Refund pending / Cancelled / All. "All" lists active
+  bookings first, then cancelled history. Each result opens booking details
+  and payments (with refund recording) or the trip's seat map (where
+  cancelling happens). Results load 25 at a time with "Load 25 more"; the
+  screen explains what each search matches. The tab reloads every time it
+  is opened.
+- **Search fields** on each booking (`functions/src/booking_search.ts`):
+  `searchTokens`, `departureAt`, `departureDay`, `searchVersion`. They are
+  derived only from values that never change (passenger name, phone, booking
+  ID, the opened trip's departure). The source of truth is the booking
+  itself; status filters use its live `status` / `refundStatus`. `bookSeats`
+  writes them for every new booking.
+- **Search update** (`backfillBookingSearch`): an owner-only, repeatable
+  backfill for bookings made before search existed. It works through trips in
+  pages of 10 and updates **only** search fields, never status, money, seats
+  or history. A booking that is already current is not written. The owner
+  runs it once from the Bookings tab ("Update search").
+- **Indexes**: 12 collection-group composite indexes
+  (`firestore.indexes.json`, now referenced by `firebase.json`). A Dart test
+  fails if any query the tab can send lacks an index.
+- **Rules**: owners may read bookings across trips (collection-group) and
+  `app_meta`; every client write is still denied.
+- Trip cards and the Bookings trip filter show "X of Y seats available".
+- **Payment after departure** kept as a provisional policy: allowed for
+  confirmed bookings on an open trip; cancelled bookings are rejected. A
+  test locks this in. Waiting for ANR's confirmation.
+- Hardening: a malformed sign-in token now gets "Please sign in again"
+  instead of an internal error.
+- Accessibility: confirmation messages and result counts are now exposed to
+  screen readers (they were invisible to assistive technology).
+
+What was tested (2026-12-07):
+
+| Suite | Result |
+|---|---|
+| `npm run lint`, `npm run build` | Pass |
+| Unit tests (incl. shared search vectors) | 44 / 44 |
+| Emulator handler + rules tests | 38 / 38 |
+| `flutter analyze` / `flutter test` | No issues / 18 / 18 |
+| `flutter build web` | Builds |
+| HTTP + real Auth-emulator tokens (`e2e`, `npm run http`) | 4 / 4 |
+| Browser, real app in Chrome (`e2e`, `npm run ui`) | 13 / 13, passed twice in a row |
+
+The browser test signs in, opens a trip through the review screen, books
+seats 01 and 55, records the full payment, cancels it, rebooks the released
+seat for another passenger, records the refund, then uses the Bookings tab:
+the search update makes an old-format booking searchable, phone search, name
+search, the "All" view with cancelled history, the Refund pending filter,
+and opening details from a result.
+
+Bugs found and fixed by the browser test:
+- The Bookings tab kept results from app start-up, so new bookings did not
+  appear until Refresh.
+- The search-update confirmation disappeared together with its banner.
+- Booking/payment confirmations were invisible to screen readers.
+
+Still unverified / limitations:
+- **Forged sign-in tokens.** The Functions *emulator* skips token signature
+  checks, so an unsigned token naming a real UID is accepted locally.
+  Production verifies signatures. This must be checked on a staging project
+  before release (Phase G).
+- **Indexes** are not enforced by the emulator. They are checked by a test
+  against `firestore.indexes.json`, but must be deployed (and finish
+  building) before searches work on a real project.
+- Name search matches the start of the full name or of any one word, not
+  text in the middle of a word. Phone search needs the full number.
+- Two bookings can share a 6-character reference (about 1 in 2 billion
+  chance with random IDs). The tab lists every match, and the full ID is
+  shown on the details screen.
+- The trip filter lists the latest 50 trips; older trips are found with the
+  date filter.
+- Manual check still recommended on a phone-sized browser window.
+
+**Your working emulator data:** the 9 existing bookings appear in the
+Bookings tab after you press **Update search** once (owner login).

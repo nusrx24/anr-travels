@@ -318,7 +318,7 @@ class _BookingScreenState extends State<BookingScreen> {
             : 'Booking for ${booking.passengerName} cancelled. Its seats are '
                 'available again. ${due > 0
                     ? 'Refund pending: return ${formatMoney(due)}, then '
-                        'record it under "Payments & refund".'
+                        'press "Payments & record refund" on its card.'
                     : 'No refund needed.'}');
       }
     } on FirebaseFunctionsException catch (e) {
@@ -452,13 +452,22 @@ class _BookingScreenState extends State<BookingScreen> {
                       for (final message in [loadError, error])
                         if (message != null) ...[
                           const SizedBox(height: 12),
-                          Text(message, style: TextStyle(color: colors.error)),
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(message,
+                                style: TextStyle(color: colors.error)),
+                          ),
                         ],
                       if (receipt != null) ...[
                         const SizedBox(height: 12),
-                        SelectableText(receipt!,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w600)),
+                        // Live region: announced by screen readers and
+                        // visible to browser automation (SelectableText is not).
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(receipt!,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w600)),
+                        ),
                       ],
                       const SizedBox(height: 24),
                       Text('Bookings on this trip: $active active, '

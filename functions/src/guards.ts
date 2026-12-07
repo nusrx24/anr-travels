@@ -27,10 +27,13 @@ export function assertLocalDemo(): void {
 export function requireSignedIn(
   request: {auth?: {uid: string}},
 ): string {
-  if (!request.auth) {
+  // A malformed token can yield an auth object without a usable UID (seen on
+  // the emulator). Reject it cleanly instead of failing later.
+  const uid = request.auth?.uid;
+  if (typeof uid !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(uid)) {
     throw new HttpsError("unauthenticated", "Please sign in again.");
   }
-  return request.auth.uid;
+  return uid;
 }
 
 /**

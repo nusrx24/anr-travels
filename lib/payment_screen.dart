@@ -257,7 +257,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
       canPop: !busy,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Payments & refund'),
+          title: const Text('Booking details & payments'),
           actions: [IconButton(
             onPressed: busy || loading ? null :
                 storageReady ? load : initialize,
@@ -368,7 +368,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   ),
                 ],
                 if (message != null) ...[
-                  const SizedBox(height: 12), SelectableText(message!),
+                  const SizedBox(height: 12),
+                  Semantics(liveRegion: true, child: Text(message!,
+                      style: const TextStyle(fontWeight: FontWeight.w600))),
                 ],
                 if (error != null) ...[
                   const SizedBox(height: 12),

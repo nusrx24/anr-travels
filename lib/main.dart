@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'bookings_screen.dart';
 import 'trips_screen.dart';
 import 'firebase_options.dart';
 import 'login_screen.dart';
@@ -13,9 +15,20 @@ import 'package:cloud_functions/cloud_functions.dart';
 const useFirebaseEmulators = bool.fromEnvironment(
   'USE_FIREBASE_EMULATORS', defaultValue: false,
 );
+// Overridable only so automated browser tests can use an isolated emulator
+// suite; normal local testing uses the defaults.
+const authEmulatorPort = int.fromEnvironment(
+  'AUTH_EMULATOR_PORT', defaultValue: 9099);
+const firestoreEmulatorPort = int.fromEnvironment(
+  'FIRESTORE_EMULATOR_PORT', defaultValue: 8085);
+const functionsEmulatorPort = int.fromEnvironment(
+  'FUNCTIONS_EMULATOR_PORT', defaultValue: 5001);
+// Exposes the accessibility tree so browser automation can find controls.
+const enableSemantics = bool.fromEnvironment('ENABLE_SEMANTICS');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (enableSemantics) SemanticsBinding.instance.ensureSemantics();
   if (useFirebaseEmulators) {
     await Firebase.initializeApp(options: const FirebaseOptions(
       apiKey: 'demo-api-key',
@@ -24,11 +37,12 @@ Future<void> main() async {
       projectId: 'demo-anr-travels',
       authDomain: 'demo-anr-travels.firebaseapp.com',
     ));
-    await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
+    await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', authEmulatorPort);
     FirebaseFirestore.instance.settings = const Settings(persistenceEnabled: false);
-    FirebaseFirestore.instance.useFirestoreEmulator('127.0.0.1', 8085);
+    FirebaseFirestore.instance.useFirestoreEmulator(
+        '127.0.0.1', firestoreEmulatorPort);
     FirebaseFunctions.instanceFor(region: 'us-central1')
-        .useFunctionsEmulator('127.0.0.1', 5001);
+        .useFunctionsEmulator('127.0.0.1', functionsEmulatorPort);
   } else {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   }
@@ -112,6 +126,7 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int selectedIndex = 0;
+  int bookingsVisit = 0;
   bool moreOpen = false;
 
   final List<BusProfile> buses = [];
@@ -161,7 +176,10 @@ class _MainScreenState extends State<MainScreen> {
       return;
     }
 
-    setState(() => selectedIndex = index);
+    setState(() {
+      selectedIndex = index;
+      if (index == 2) bookingsVisit++;
+    });
   }
 
   Future<void> openMore() async {
@@ -317,15 +335,7 @@ class _MainScreenState extends State<MainScreen> {
                   onOpenMore: openMore,
                 ),
                 const TripsScreen(),
-               
-                const EmptyPage(
-                  icon: Icons.confirmation_number_outlined,
-                  title: 'Booking search is coming next',
-                  description:
-                      'To book, cancel or record payments now, open the '
-                      'Trips tab, choose an opened trip, then press '
-                      '"Passenger bookings".',
-                ),
+                BookingsScreen(visit: bookingsVisit),
               ],
             ),
           ),
@@ -429,9 +439,9 @@ class HomePage extends StatelessWidget {
         const SizedBox(height: 24),
         const Text(
           'Local test version: buses, layouts, routes, trips, bookings, '
-          'payments, cancellations and refunds work on the local emulator. '
-          'The Bookings search tab, coworker permissions, tickets, reports '
-          'and SMS are not implemented yet.',
+          'booking search, payments, cancellations and refunds work on the '
+          'local emulator. Coworker permissions, tickets, reports and SMS '
+          'are not implemented yet.',
           style: TextStyle(color: Colors.black54),
         ),
       ],
