@@ -279,20 +279,66 @@ end-to-end checks.
   seats, cancelled/refund); image-based PDF accessibility limitation
   documented; PDF errors show a short, non-sensitive diagnostic.
 
-## Phase F — SMS
+## Phase F — SMS (DONE 2026-12-08 for the local emulator, simulated provider)
 
-- Durable `message_outbox/{eventId}` record written **in the same transaction**
-  as the booking/cancellation (document ID = event ID, so duplicates are
-  impossible). Sending happens later in a separate trigger, outside any
-  transaction. Status: `queued → sending → sent | failed`, attempt count,
-  capped retries with backoff.
-- Provider adapter interface; a fake provider for the emulator.
-  A failed SMS never undoes a booking and the UI never says "sent" unless the
-  provider call succeeded.
-- **Needs from ANR:** provider choice (e.g. Notify.lk, Dialog eSMS, text.lk),
-  sender ID approval, API credentials (stored in Secret Manager only).
-- **Business decision:** launch the pilot without SMS (staff phone customers
-  manually) or wait for the provider. SMS is still in scope either way.
+Provider chosen by ANR: **Notify.lk** (simulated sending for automated
+tests; free credits for a controlled manual test; paid account and an
+approved ANR sender ID before real customers).
+
+What Notify.lk's official API documents (developer.notify.lk, checked
+2026-12-08): `send` (`user_id`, `api_key`, `sender_id`, `to` as
+`9471XXXXXXX`, `message`, optional `type=unicode`; GET or POST) answering
+`{"status":"success","data":"Sent"}`, and `status` (account active flag
+and balance; GET). **Not documented:** message IDs, delivery reports or
+callbacks (so nothing to authenticate), idempotency keys, the error format,
+rate limits. FAQ: 160 characters per SMS (70 Unicode), up to 621 (268
+Unicode); "NotifyDEMO" is the test sender and must not be used for
+production messages.
+
+Design (functions/src/sms_*.ts):
+- One message per business event, written to
+  `message_outbox/{tripId}~{bookingId}~{event}` **in the same transaction**
+  (booking → `confirmed`, cancellation → `cancelled`, refund →
+  `refund_{requestId}`). Retries add none; failed operations add none; an
+  existing message never blocks the business change. No messages for
+  existing bookings.
+- Templates render at queue time: concise, Sri Lankan time, `Rs. 3,200.00`,
+  no links; confirmation ≠ payment; refund owed ≠ refund returned. Unicode
+  detected; SMS-part estimate stored and shown.
+- Worker (Firestore trigger after commit, plus a 5-minute schedule and the
+  owner's "Process due messages now"): claim with a 60 s lease in a
+  transaction → provider call outside any transaction → result in another
+  transaction. Per-booking order; a confirmation is skipped once the
+  booking is cancelled or the trip departed; messages older than 6 hours
+  are not sent automatically.
+- Statuses: queued, processing, accepted (by provider), delivered (never
+  set for Notify.lk), failed, unknown, skipped (not sent, with reason).
+  Timeouts, lost answers, 5xx and interrupted attempts → **unknown**, never
+  retried automatically; the owner checks the Notify.lk log and records
+  the result. Only clear "not processed" failures (429, 503, connection
+  refused/DNS) retry, 3 attempts in total. Invalid number, insufficient
+  credit, refused sender or credentials → failed at once.
+- Modes (server env `SMS_MODE`): `simulated` (default; no network),
+  `test` (Notify.lk; only numbers in the `SMS_TEST_RECIPIENTS` secret;
+  `SMS_TEST_DAILY_LIMIT`, default 5, max 20), `production` (refused in this
+  version). Credentials only in secrets (`NOTIFYLK_USER_ID`,
+  `NOTIFYLK_API_KEY`); sent in the POST body, never in a URL; logs hold
+  only message ID, outcome code and a masked detail.
+- Resend needs the new permission "Resend customer text messages" (off by
+  default), creates a linked message plus a booking history event, and
+  checks the booking as it is now (no confirmation after cancellation or
+  departure; nothing older than the newest message about the booking).
+
+Remaining (needs ANR / staging):
+- Controlled Notify.lk test with free credits to an approved phone
+  (docs/TESTING.md §12). It also checks the things the docs leave open:
+  that the POST body is accepted, what the failure answers look like
+  (balance, invalid number, unapproved sender), and how Unicode is charged.
+- Paid account and an approved ANR sender ID before any customer message.
+- Production sending stays refused in code; enabling it is a reviewed
+  change (Phase G) with explicit authorization.
+- Deploy the 3 new `message_outbox` indexes; the 5-minute schedule needs
+  Cloud Scheduler (Blaze plan).
 
 ## Phase G — pilot preparation
 
@@ -319,7 +365,9 @@ end-to-end checks.
    be checked; a region near Sri Lanka (e.g. `asia-south1`) would be faster.
 5. Real bus seat layouts and daily workflow must be verified with ANR staff.
 6. Company branding/contact details for tickets (Phase D).
-7. SMS provider and credentials, or an explicit decision to launch without SMS.
+7. SMS (Notify.lk): controlled test with free credits not done yet; paid
+   account and approved ANR sender ID needed before customer messages;
+   production sending is refused in code until authorised (Phase G).
 8. Forged/expired sign-in tokens must be shown to be rejected on a staging
    project: the Functions emulator skips token signature checks. (HTTP
    transport with real emulator tokens is tested by `e2e/`.)

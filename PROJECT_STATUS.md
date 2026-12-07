@@ -53,7 +53,7 @@ Status words used below:
 | Company details for tickets | Integrated | Owner: More → Settings |
 | Reports: cash movement and trips | Integrated, tested (server, rules, browser) | Phase E; "View reports" |
 | Bus maintenance / availability | Integrated, tested (server, rules, browser) | Phase E; "Manage buses, routes and trips" |
-| SMS | **Missing** | Needs provider + credentials (Phase F) |
+| Text messages (SMS) | Integrated, tested with the SIMULATED provider (server, rules, HTTP, browser); real Notify.lk sending not yet tested | Phase F; resend needs "Resend customer text messages" |
 | Production configuration | **Missing** | Callables refuse non-emulator execution (Phase G) |
 
 Phase-by-phase progress is recorded in section 4.
@@ -508,3 +508,84 @@ Limitations:
 - Maintenance does not track where a bus is. A period whose end has
   passed stops applying automatically but stays listed as active until
   someone returns the bus to service.
+
+### Phase F: text messages (SMS) with Notify.lk (2026-12-08)
+
+**Status: complete for the local emulator with the SIMULATED provider.
+No real SMS has been sent. Real Notify.lk sending and delivery are NOT
+verified** (needs the controlled test in docs/TESTING.md §12).
+
+**What happens now:**
+- Each booking, cancellation and refund queues exactly one text message
+  in the same transaction as the change (one message per booking, with all
+  seats; never per seat; nothing for failed operations; nothing for
+  bookings made before this version).
+- Wording: confirmation says what is paid ("No payment received yet");
+  cancellation says the refund **owed** "(not yet returned)"; refund says
+  the amount **recorded as returned** and what is still owed. Sri Lankan
+  time, `Rs. 3,200.00`, no links. A typical confirmation is one SMS; Tamil
+  or Sinhala names use Unicode and take more parts. The app shows an
+  estimate, not a promise.
+- Sending happens after the change is saved. With the default settings
+  the simulated provider answers and the app shows "Simulated (not sent)".
+- Booking details → **Text messages**: type, masked number, status, times,
+  explanation, provider reference; details show the exact text, the SMS-part
+  estimate and each attempt.
+- Owner: More → **Text Messages**: masked settings, filters, pagination,
+  "Process due messages now" and, in test mode, "Check Notify.lk account"
+  (no message sent). The owner records what the Notify.lk log shows for
+  "Outcome unknown" messages.
+- "Send again…" needs the new permission **Resend customer text messages**
+  (off for coworkers by default). It warns that the passenger may get
+  another copy, creates a new linked message, and records who and when.
+
+**Notify.lk limitations (from its official docs):** no message ID, no
+delivery reports or callbacks, no idempotency key, no documented error
+format or rate limits. So "Accepted by provider" is the strongest status;
+"Delivered" is never shown; a timeout or lost answer is "Outcome unknown"
+and is not retried automatically (it might duplicate). Failure answers are
+recognised by wording, which must be confirmed in the controlled test.
+
+**Found and fixed while testing:** the resend dialog overflowed on a phone
+screen (now scrolls).
+
+**Phase E follow-up:** maintenance periods now read "Scheduled",
+"Currently unavailable", "Period ended" (end passed; no longer blocks
+anything; record can be closed) or "Returned to service". Reports clear the
+previous totals when a new range is requested, so a refused range (over 62
+days or 400 trips) shows only the "choose a shorter range" message.
+
+Tests (final run, 2026-12-08). All automated tests use the simulated
+provider or fakes; the network is blocked in the server tests.
+
+| Suite | Result |
+|---|---|
+| `npm run lint`, `npm run build`, `flutter analyze` | Pass / no issues |
+| Unit tests | 72 / 72 |
+| Emulator handler + rules tests | 131 / 131 |
+| `flutter test` | 59 / 59 |
+| HTTP with real sign-in tokens | 6 / 6 |
+| Real app in Chrome (desktop, phone, PDF) | 47 / 47 |
+
+Covered: one message per booking/cancellation/part and full refund;
+repeated calls; failed bookings; five concurrent workers (one send); worker
+crash after claiming (→ unknown, never resent; a late real answer still
+recorded; stale answers ignored); accepted-but-answer-lost (unknown, no
+retry, owner review recorded); invalid number and missing credit (no
+retry); rate limit (retried once, then accepted); downtime (3 attempts,
+then failed); a throwing provider never undoes the booking; cancellation
+before the confirmation is sent (skipped, cancellation sent in order); old
+messages; landlines; test-mode allowlist and daily limit; production and
+invalid settings send nothing; resend permission missing, disabled,
+revoked, unacknowledged, cancelled booking, newer message; rules (no
+client writes, e.g. forging "delivered"); no delivery-callback endpoint
+exists; Notify.lk request format, credentials never in a URL, and every
+documented/likely answer classified (fake fetch, no network); simulated
+trigger after commit over HTTP; desktop and phone screens.
+
+Limitations:
+- Real Notify.lk sending, charging and delivery are unverified.
+- Delivery cannot be confirmed by the app (Notify.lk does not report it).
+- The emulator does not run the 5-minute retry schedule; use "Process due
+  messages now".
+- Production needs the 3 new indexes deployed (21 composite and 3 field overrides in total).

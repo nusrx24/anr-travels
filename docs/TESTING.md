@@ -13,7 +13,7 @@ This builds the Functions, runs the pure validation tests, then starts a
 **separate, temporary** Firestore emulator (port 8185) and Auth emulator
 (port 9399) and runs the transaction, permission and security-rule tests
 against them. It never touches your working emulators (8085 / 9099), so it
-is safe to run while the app is running. Expect about 58 unit and 111
+is safe to run while the app is running. Expect about 72 unit and 131
 emulator tests, all `pass`, and `Script exited successfully`.
 
 Flutter checks:
@@ -46,7 +46,7 @@ npm run build
 cd ..\e2e
 npm run http        # server actions over HTTP with real sign-in tokens
 npm run build-app   # builds a test copy of the app (about 1 minute)
-npm run ui          # drives the app in Chrome: expect "43 UI checks passed"
+npm run ui          # drives the app in Chrome: expect "47 UI checks passed"
 ```
 
 Screenshots of every step are saved in `e2e\screenshots\`. If a step fails,
@@ -273,6 +273,72 @@ Use a fully paid booking (e.g. Rs. 3,200), then cancel it.
       asked to acknowledge the new trip.
 - [ ] **Return to service now** with a note: the pause is lifted; History
       shows who recorded, changed and resolved it, with times.
+
+## 11. Manual checklist: text messages (Phase F, simulated)
+
+Default settings: nothing is sent to anyone.
+
+- [ ] Book a seat. The confirmation says "A confirmation text message was
+      queued". Open **Payments & refund** (booking details), scroll to
+      **Text messages (1)**: "Booking confirmation · Simulated (not sent)".
+- [ ] Tap it: the exact text (all seats, "No payment received yet"), the
+      SMS-part estimate and "Attempt 1 … accepted".
+- [ ] Cancel the booking: a **Cancellation notice** with the refund owed
+      "(not yet returned)". Record a refund: **Refund recorded** with the
+      amount returned and what is still owed.
+- [ ] Book with a number ending **0001**: the simulated provider refuses it
+      ("Failed: the provider refused the phone number"). Ending **0004**:
+      "Outcome unknown"; as owner, tap it → **Record what the log shows**.
+- [ ] **Send again…** asks you to tick "I understand the passenger may get
+      another copy", then shows "(resent copy)". A coworker without
+      "Resend customer text messages" sees why they cannot.
+- [ ] More → **Text Messages** (owner): "Mode: Simulated", filters, and
+      **Process due messages now**.
+
+## 12. Controlled Notify.lk test (only with the owner's approval)
+
+Sends at most a few real SMS from your Notify.lk free credits to YOUR
+approved phone. Customer numbers are refused by the server in test mode.
+Never paste the user ID or API key into chat, code, Git or screenshots.
+
+0. **Preview first (simulated).** With the normal settings, book one seat
+   on a test trip using your own phone number. Open its message and read
+   the text and the SMS-part estimate. Try a Tamil name too if you want to
+   check Unicode.
+1. Notify.lk dashboard → **Settings**: note your **User ID** and **API key**.
+2. Stop the emulators (`Ctrl+C`, wait for the export).
+3. Edit `functions\.secret.local` (git-ignored) and replace the values:
+   ```
+   NOTIFYLK_USER_ID=your-user-id
+   NOTIFYLK_API_KEY=your-api-key
+   SMS_TEST_RECIPIENTS=07XXXXXXXX
+   ```
+   (your approved number; separate several with commas)
+4. Create `functions\.env.local` (git-ignored) containing:
+   ```
+   SMS_MODE=test
+   SMS_SENDER_ID=NotifyDEMO
+   SMS_TEST_DAILY_LIMIT=3
+   ```
+   `NotifyDEMO` is Notify.lk's test sender name (case sensitive). Do not
+   use it for OTPs or real customer messages.
+5. Rebuild and start the emulators (section 2 commands).
+6. App → More → **Text Messages**: expect "Mode: Test", account details
+   "set", your number masked, "Test sends today: 0 of 3". Press **Check
+   Notify.lk account**: "account active, balance …" (no SMS is sent).
+7. Book ONE seat for your approved number. Within seconds the message
+   should read **Accepted by provider**. Check: your phone receives it; the
+   Notify.lk log shows it as "Sent"; the text matches the preview; how many
+   credits it used.
+8. Optional: cancel it (second SMS). Stop when "Test sends today" reaches
+   the limit; further messages show "Not sent: today's test sending limit".
+9. If a message shows **Failed** or **Outcome unknown**, do not resend.
+   Note the time and the line "SMS not accepted" in the emulator window
+   (it shows only a code and a masked detail), check the Notify.lk log, and
+   report both.
+10. **Switch back:** delete `functions\.env.local` (or set
+    `SMS_MODE=simulated`) and put `not-set` back in all three lines of
+    `functions\.secret.local`. Restart and confirm "Mode: Simulated".
 
 ## Troubleshooting: "Could not create the PDF"
 
