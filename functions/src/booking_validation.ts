@@ -28,7 +28,8 @@ export function validateBooking(input: unknown): BookingInput {
   const phone = typeof d.phone === "string" ?
     d.phone.replace(/[\s()-]/g, "") : "";
   if (!/^(?:0[0-9]{9}|\+94[0-9]{9})$/.test(phone)) {
-    throw new Error("Use a Sri Lankan phone number: 0XXXXXXXXX or +94XXXXXXXXX.");
+    throw new Error(
+      "Use a Sri Lankan phone number: 0XXXXXXXXX or +94XXXXXXXXX.");
   }
   if (!Array.isArray(d.seats) || d.seats.length < 1 ||
       d.seats.length > 100 ||

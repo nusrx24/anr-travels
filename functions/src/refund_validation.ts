@@ -23,7 +23,8 @@ export function validateRefund(input: unknown): RefundInput {
       Number(d.expectedRefundMinor) <= 0 ||
       Number(d.expectedRefundMinor) > 10000000000 ||
       d.confirmedReturned !== true) {
-    throw new Error("Confirm that you returned the full refund to the passenger.");
+    throw new Error(
+      "Confirm that you returned the full refund to the passenger.");
   }
   if (d.method !== "cash" && d.method !== "bank") {
     throw new Error("Choose cash or bank.");
@@ -57,7 +58,8 @@ export function refundAmount(
       Number(due) > 10000000000 || due !== paid ||
       !Number.isSafeInteger(total) || Number(total) < Number(paid) ||
       Number(total) > 10000000000 || due !== expected) {
-    throw new Error("The refund state changed or is invalid. Refresh and review.");
+    throw new Error(
+      "The refund state changed or is invalid. Refresh and review.");
   }
   return Number(due);
 }

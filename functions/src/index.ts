@@ -1,8 +1,10 @@
-import {initializeApp, getApp} from "firebase-admin/app";
+import {initializeApp} from "firebase-admin/app";
 import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateLayout, validateTrip, conflicts,
   TURNAROUND_MINUTES} from "./validation";
+import {assertLocalDemo, requireActiveOwner, requireSignedIn}
+  from "./guards";
 
 initializeApp();
 const db = getFirestore();
@@ -23,17 +25,8 @@ export const openTrip = onCall({
   maxInstances: 1,
   timeoutSeconds: 60,
 }, async (request) => {
-  const projectId = getApp().options.projectId || process.env.GCLOUD_PROJECT;
-  if (process.env.FUNCTIONS_EMULATOR !== "true" ||
-      projectId !== "demo-anr-travels" ||
-      !process.env.FIRESTORE_EMULATOR_HOST ||
-      !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
-    throw new HttpsError("failed-precondition", "Local demo testing only.");
-  }
-  if (!request.auth) {
-    throw new HttpsError("unauthenticated", "Please sign in again.");
-  }
-  const uid = request.auth.uid;
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
   const payload = request.data || {};
   if (!validId(payload.tripId) ||
       !Number.isInteger(payload.layoutRevision) ||
@@ -50,11 +43,7 @@ export const openTrip = onCall({
 
   return db.runTransaction(async (tx) => {
     // Re-read authorization within the transaction, including on retries.
-    const staff = await tx.get(db.collection("staff").doc(uid));
-    if (!staff.exists || staff.get("active") !== true ||
-        staff.get("role") !== "owner") {
-      throw new HttpsError("permission-denied", "An active owner is required.");
-    }
+    await requireActiveOwner(tx, db, uid);
     const existing = await tx.get(tripRef);
     if (existing.exists) {
       // Same draft ID is the idempotency key. Never allocate a second trip.

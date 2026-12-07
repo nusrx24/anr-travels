@@ -1,21 +1,14 @@
-import {getApp} from "firebase-admin/app";
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validatePayment, paymentTotals} from "./payment_validation";
+import {assertLocalDemo, requireActiveOwner, requireSignedIn}
+  from "./guards";
 
 export const recordPayment = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  const projectId = getApp().options.projectId || process.env.GCLOUD_PROJECT;
-  if (process.env.FUNCTIONS_EMULATOR !== "true" ||
-      projectId !== "demo-anr-travels" ||
-      !process.env.FIRESTORE_EMULATOR_HOST ||
-      !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
-    throw new HttpsError("failed-precondition", "Local demo testing only.");
-  }
-  if (!request.auth) {
-    throw new HttpsError("unauthenticated", "Please sign in again.");
-  }
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
   let input;
   try {
     input = validatePayment(request.data);
@@ -23,7 +16,6 @@ export const recordPayment = onCall({
     throw new HttpsError("invalid-argument",
       e instanceof Error ? e.message : "Invalid payment.");
   }
-  const uid = request.auth.uid;
   const db = getFirestore();
   const tripRef = db.collection("trips").doc(input.tripId);
   const bookingRef = tripRef.collection("bookings").doc(input.bookingId);
@@ -35,11 +27,7 @@ export const recordPayment = onCall({
   const paymentRef = bookingRef.collection("payments").doc(paymentId);
   const fingerprint = JSON.stringify({uid, ...input});
   return db.runTransaction(async (tx) => {
-    const staff = await tx.get(db.collection("staff").doc(uid));
-    if (!staff.exists || staff.get("active") !== true ||
-        staff.get("role") !== "owner") {
-      throw new HttpsError("permission-denied", "An active owner is required.");
-    }
+    await requireActiveOwner(tx, db, uid);
     const previous = await tx.get(paymentRef);
     if (previous.exists) {
       if (previous.get("fingerprint") !== fingerprint) {

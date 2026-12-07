@@ -1,22 +1,15 @@
-import {getApp} from "firebase-admin/app";
 import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {cancellationSeats, checkReservationOwners, receivedAmount}
   from "./cancellation_validation";
+import {assertLocalDemo, requireActiveOwner, requireSignedIn}
+  from "./guards";
 
 export const cancelBooking = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  const projectId = getApp().options.projectId || process.env.GCLOUD_PROJECT;
-  if (process.env.FUNCTIONS_EMULATOR !== "true" ||
-      projectId !== "demo-anr-travels" ||
-      !process.env.FIRESTORE_EMULATOR_HOST ||
-      !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
-    throw new HttpsError("failed-precondition", "Local demo testing only.");
-  }
-  if (!request.auth) {
-    throw new HttpsError("unauthenticated", "Please sign in again.");
-  }
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
   const data = request.data || {};
   const id = /^[A-Za-z0-9_-]{1,128}$/;
   if (typeof data.tripId !== "string" || !id.test(data.tripId) ||
@@ -28,16 +21,11 @@ export const cancelBooking = onCall({
     throw new HttpsError("invalid-argument",
       "Select a booking and enter a cancellation reason (1–200 characters).");
   }
-  const uid = request.auth.uid;
   const db = getFirestore();
   const tripRef = db.collection("trips").doc(data.tripId);
   const bookingRef = tripRef.collection("bookings").doc(data.bookingId);
   return db.runTransaction(async (tx) => {
-    const staff = await tx.get(db.collection("staff").doc(uid));
-    if (!staff.exists || staff.get("active") !== true ||
-        staff.get("role") !== "owner") {
-      throw new HttpsError("permission-denied", "An active owner is required.");
-    }
+    await requireActiveOwner(tx, db, uid);
     const booking = (await tx.get(bookingRef)).data();
     if (!booking || booking.testOnly !== true ||
         booking.tripId !== data.tripId) {
@@ -50,7 +38,8 @@ export const cancelBooking = onCall({
     }
     if (booking.paidMinor !== data.expectedPaidMinor) {
       throw new HttpsError("failed-precondition",
-        "A payment changed. Refresh and review the refund amount before cancelling.");
+        "A payment changed. Refresh and review the refund amount " +
+        "before cancelling.");
     }
     const trip = (await tx.get(tripRef)).data();
     if (!trip || trip.testOnly !== true || trip.status !== "open" ||

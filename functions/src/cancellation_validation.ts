@@ -9,7 +9,8 @@ export function receivedAmount(booking: Record<string, unknown>): number {
   if (!Number.isSafeInteger(total) || Number(total) < 1 ||
       Number(total) > 10000000000 || !Number.isSafeInteger(paid) ||
       Number(paid) < 0 || Number(paid) > Number(total)) {
-    throw new Error("Saved payment totals are invalid. No seats were released.");
+    throw new Error(
+      "Saved payment totals are invalid. No seats were released.");
   }
   const status = paid === 0 ? "unpaid" : paid === total ? "paid" : "partial";
   if (booking.paymentStatus !== status) {

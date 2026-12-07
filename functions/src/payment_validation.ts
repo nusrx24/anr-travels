@@ -32,7 +32,8 @@ export function validatePayment(input: unknown): PaymentInput {
   }
   if (typeof d.reference !== "string" || d.reference.trim().length > 100 ||
       (d.method === "bank" && !d.reference.trim())) {
-    throw new Error("Bank payments require a reference (up to 100 characters).");
+    throw new Error(
+      "Bank payments require a reference (up to 100 characters).");
   }
   return {
     tripId: d.tripId, bookingId: d.bookingId,

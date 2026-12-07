@@ -1,22 +1,15 @@
-import {getApp} from "firebase-admin/app";
 import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateBooking} from "./booking_validation";
+import {assertLocalDemo, requireActiveOwner, requireSignedIn}
+  from "./guards";
 
 // getFirestore is called inside the handler, after index.ts initializes Admin.
 export const bookSeats = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  const projectId = getApp().options.projectId || process.env.GCLOUD_PROJECT;
-  if (process.env.FUNCTIONS_EMULATOR !== "true" ||
-      projectId !== "demo-anr-travels" ||
-      !process.env.FIRESTORE_EMULATOR_HOST ||
-      !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
-    throw new HttpsError("failed-precondition", "Local demo testing only.");
-  }
-  if (!request.auth) {
-    throw new HttpsError("unauthenticated", "Please sign in again.");
-  }
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
   let input;
   try {
     input = validateBooking(request.data);
@@ -25,17 +18,12 @@ export const bookSeats = onCall({
       e instanceof Error ? e.message : "Invalid booking.");
   }
   const {tripId, requestId, passengerName, phone, seats} = input;
-  const uid = request.auth.uid;
   const db = getFirestore();
   const tripRef = db.collection("trips").doc(tripId);
   const bookingRef = tripRef.collection("bookings").doc(requestId);
   const fingerprint = JSON.stringify({uid, passengerName, phone, seats});
   return db.runTransaction(async (tx) => {
-    const staff = await tx.get(db.collection("staff").doc(uid));
-    if (!staff.exists || staff.get("active") !== true ||
-        staff.get("role") !== "owner") {
-      throw new HttpsError("permission-denied", "An active owner is required.");
-    }
+    await requireActiveOwner(tx, db, uid);
     const existing = await tx.get(bookingRef);
     if (existing.exists) {
       if (existing.get("fingerprint") !== fingerprint) {
