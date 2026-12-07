@@ -13,7 +13,7 @@ This builds the Functions, runs the pure validation tests, then starts a
 **separate, temporary** Firestore emulator (port 8185) and Auth emulator
 (port 9399) and runs the transaction, permission and security-rule tests
 against them. It never touches your working emulators (8085 / 9099), so it
-is safe to run while the app is running. Expect about 55 unit and 95
+is safe to run while the app is running. Expect about 58 unit and 111
 emulator tests, all `pass`, and `Script exited successfully`.
 
 Flutter checks:
@@ -46,7 +46,7 @@ npm run build
 cd ..\e2e
 npm run http        # server actions over HTTP with real sign-in tokens
 npm run build-app   # builds a test copy of the app (about 1 minute)
-npm run ui          # drives the app in Chrome: expect "33 UI checks passed"
+npm run ui          # drives the app in Chrome: expect "43 UI checks passed"
 ```
 
 Screenshots of every step are saved in `e2e\screenshots\`. If a step fails,
@@ -241,3 +241,43 @@ Use a fully paid booking (e.g. Rs. 3,200), then cancel it.
       is readable when printed on A5/A4. **Print** opens the print dialog.
 - [ ] A Tamil or Sinhala passenger name prints correctly.
 - [ ] On a phone-sized window the ticket scales down and stays readable.
+
+## 9. Manual checklist: reports (Phase E)
+
+- [ ] More → **Reports** (owner, or a coworker with "View reports"). A
+      coworker without it does not see Reports.
+- [ ] **Cash movement**: the blue box says "PAYMENT AND REFUND DATES".
+      Record a payment and a refund today: today's line shows both, and
+      Net collected = received − returned. It says it is not profit.
+- [ ] Cancel a paid booking without recording a refund: "Returned" does
+      not change.
+- [ ] **Trips**: the box says "TRIP DEPARTURE DATES". Pick a trip: confirmed
+      and cancelled counts, seats, what customers still owe (cancelled
+      bookings not included) and refunds still owed.
+- [ ] Choose more than 62 days on Cash movement: a clear message asks for a
+      shorter range.
+
+## 10. Manual checklist: bus maintenance (Phase E)
+
+- [ ] More → **Buses & Seats** → **Maintenance & availability** on a bus
+      that has an opened trip with bookings.
+- [ ] **Mark unavailable** covering that trip: the affected trips appear
+      with booking counts; nothing is recorded until you tick "I
+      understand" and press **Record and flag trips**.
+- [ ] Trips tab: the trip shows **NEEDS ATTENTION**. Its seat map explains
+      that new bookings are paused; **Cancel booking** still works and
+      refunds can still be recorded. No booking was cancelled.
+- [ ] Try to open a new trip for that bus inside the period: refused with
+      the maintenance reason.
+- [ ] **Change end** to a later time that covers another trip: you are
+      asked to acknowledge the new trip.
+- [ ] **Return to service now** with a note: the pause is lifted; History
+      shows who recorded, changed and resolved it, with times.
+
+## Troubleshooting: "Could not create the PDF"
+
+The message ends with "Details for support: …". If it says "printing plugin
+not loaded", stop the app and start it again; after a dependency update a
+stale build cache can cause this (delete `.dart_tool\flutter_build`, then
+run again). For any other detail, note it, try once more, and report it
+together with the steps that caused it.

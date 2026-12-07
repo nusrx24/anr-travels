@@ -51,8 +51,8 @@ Status words used below:
 | Staff change history (audit) | Integrated | Owner only |
 | Booking confirmation (print / PDF) | Integrated, tested (unit, rules, browser) | Phase D; public link deferred |
 | Company details for tickets | Integrated | Owner: More → Settings |
-| Reports / daily totals | **Missing** | Phase E |
-| Bus serviceability control | **Missing** | Manual checkbox only (Phase E) |
+| Reports: cash movement and trips | Integrated, tested (server, rules, browser) | Phase E; "View reports" |
+| Bus maintenance / availability | Integrated, tested (server, rules, browser) | Phase E; "Manage buses, routes and trips" |
 | SMS | **Missing** | Needs provider + credentials (Phase F) |
 | Production configuration | **Missing** | Callables refuse non-emulator execution (Phase G) |
 
@@ -420,3 +420,91 @@ pass.
 logo file (the ticket uses a bus icon until then). Also decide whether a
 public ticket link (customer opens it on their phone) is wanted; it needs
 the hosting address first.
+
+### Phase E: reports and bus maintenance (2026-12-08)
+
+**Status: complete for the local emulator. Server, rules, HTTP and browser
+tests pass (desktop and phone).**
+
+**Reports** (More → Reports; needs "View reports", checked by the server
+on every request):
+- **Cash movement — basis: payment and refund dates.** Money received and
+  money actually returned per Sri Lankan day and for the period, split
+  cash / bank, and **net collected = received − returned**. It is labelled
+  as cash movement, not profit. A cancellation counts as returned money
+  only once a refund is recorded. Up to 62 days; optional trip filter.
+- **Trips — basis: departure dates.** For every trip departing in the
+  range: confirmed and cancelled bookings (separately), occupied seats,
+  active booking value, what customers still owe (confirmed bookings
+  only), money received, refunds returned and refunds still owed. Totals
+  cover every trip in the range (up to 400; otherwise "choose a shorter
+  range"); the screen lists 25 trips at a time.
+- No second money ledger: figures come from the existing payment and
+  refund receipts (including earlier `full_refund` receipts) and booking
+  totals, using exact server-side sum/count queries in integer minor
+  units. Staff cannot query receipts across bookings directly.
+
+**Bus maintenance** (Buses & Seats → Maintenance & availability; editing
+needs "Manage buses, routes and trips"):
+- Record a period (start, end or "until returned to service", reason),
+  change its end, or return the bus to service with a note. Every record
+  keeps who did it and when (server-side); history is never deleted.
+- Opening a trip during maintenance is refused. Maintenance changes and
+  trip opening share the bus's existing lock, so simultaneous requests
+  cannot bypass each other. The overlap and 30-minute turnaround rules
+  are unchanged.
+- If a period overlaps open trips, they are listed with their confirmed
+  bookings and must be acknowledged. Those trips show **NEEDS ATTENTION**
+  and **new bookings are paused** while the bus is unavailable. Nothing is
+  cancelled, refunded, moved or released; cancelling and refunds keep
+  working. Returning to service lifts the pause and never reopens a
+  cancelled trip.
+- This is maintenance availability only. The bus's location and
+  repositioning time remain manual checks.
+
+**Phase D follow-up:** a fully paid confirmation says "FULLY PAID. This
+is a booking confirmation, not a payment receipt." PDFs were rendered and
+inspected visually (Tamil name with 20 seats, long Sinhala name, very long
+English name, cancelled with a partial refund): text is shaped correctly
+and each fits one A5 page. Two layout faults found this way were fixed
+(an amount wrapping after "Rs."; "seats are held" on cancelled tickets).
+PDF errors now show a short, non-sensitive diagnostic.
+
+**Accessibility limitation:** the PDF holds the ticket as an image (needed
+for correct Tamil/Sinhala shaping), so its text cannot be selected,
+searched or read aloud by screen readers. The on-screen confirmation in
+the app stays readable by assistive technology.
+
+**Found and fixed while testing:** the Trips tab showed seat counts and
+maintenance holds from app start-up; it now reloads each time it opens.
+
+Tests (final run, 2026-12-08):
+
+| Suite | Result |
+|---|---|
+| `npm run lint`, `npm run build`, `flutter build web` | Pass |
+| Unit tests | 58 / 58 |
+| Emulator handler + rules tests | 111 / 111 |
+| `flutter analyze` / `flutter test` | No issues / 51 / 51 |
+| HTTP with real sign-in tokens | 5 / 5 |
+| Real app in Chrome (desktop, phone, PDF rendering) | 43 / 43 |
+
+Covered: payments and refunds on different days; partial and earlier
+full-refund receipts; Sri Lankan midnight (23:59:59.999 vs 00:00);
+63 receipts and 30 trips (beyond one page); cancelled then rebooked
+seats; cancellation without refund; permission missing / revoked /
+disabled for reports and maintenance; opening a trip during maintenance;
+acknowledgement of affected trips; paused bookings with cancellation and
+refund still working; resolution without reopening cancelled trips;
+extend / shorten / open-ended periods; concurrent maintenance and trip
+opening (4 races); idempotent retries and actor history; rules for
+maintenance periods and receipts.
+
+Limitations:
+- Report ranges are capped (62 days for cash, 400 trips); longer periods
+  must be run in parts.
+- Production needs the new indexes deployed (18 composite, 3 field
+  overrides).
+- Maintenance does not track where a bus is. A period whose end has
+  passed stops applying automatically but stays listed as active until
+  someone returns the bus to service.

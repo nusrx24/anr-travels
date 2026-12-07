@@ -233,7 +233,7 @@ end-to-end checks.
   random token document in a separate `public_tickets` collection with only
   ticket fields; staff collections stay private.
 
-## Phase E — reports and bus maintenance (in progress)
+## Phase E — reports and bus maintenance (DONE 2026-12-08)
 
 ### Reports (permission `viewReports`; computed by Cloud Functions)
 - No new money ledger: figures come from the existing payment and refund
