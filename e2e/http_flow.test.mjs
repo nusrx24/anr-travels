@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {db, createStaff, signIn, callHttp, seedTripDraft, newPassword,
-  usePasswordSetupLink} from "./common.mjs";
+  usePasswordSetupCode} from "./common.mjs";
 
 const tag = Date.now().toString(36);
 const password = newPassword();
@@ -95,7 +95,7 @@ test("Owner provisions a coworker over HTTP; the coworker sets a password " +
   // No password yet: signing in fails until the link is used.
   const coworkerPassword = newPassword();
   await assert.rejects(signIn(email, coworkerPassword));
-  await usePasswordSetupLink(created.setupLink, coworkerPassword);
+  await usePasswordSetupCode(created.setupCode, coworkerPassword);
   const token = await signIn(email, coworkerPassword);
 
   // New coworker: no permissions at all.
@@ -116,14 +116,25 @@ test("Owner provisions a coworker over HTTP; the coworker sets a password " +
     name: "X", email: `x-${tag}@e2e.test`}, token),
   {status: "PERMISSION_DENIED"});
 
+  // Forgotten password: the owner issues a fresh link for the same login.
+  const fresh = await callHttp("issueStaffSetupLink", {uid: created.uid},
+    ownerToken);
+  const secondPassword = newPassword();
+  await usePasswordSetupCode(fresh.setupCode, secondPassword);
+  await assert.rejects(signIn(email, coworkerPassword));
+  const token2 = await signIn(email, secondPassword);
+  await callHttp("bookSeats", booking("cw2b_" + tag, [4]), token2);
+  await assert.rejects(callHttp("issueStaffSetupLink", {uid: created.uid},
+    token2), {status: "PERMISSION_DENIED"});
+
   const off = await callHttp("updateStaffAccess", {requestId: "off" + tag,
     uid: created.uid, role: "coworker", active: false, expectedRevision: 2,
     permissions: {viewBookings: true, createBookings: true}}, ownerToken);
   assert.equal(off.loginUpdated, true);
   // The token issued before disabling is refused by every protected action.
-  await assert.rejects(callHttp("bookSeats", booking("cw3_" + tag, [4]),
-    token), {status: "PERMISSION_DENIED"});
-  await assert.rejects(signIn(email, coworkerPassword));
+  await assert.rejects(callHttp("bookSeats", booking("cw3_" + tag, [2]),
+    token2), {status: "PERMISSION_DENIED"});
+  await assert.rejects(signIn(email, secondPassword));
 });
 
 test.after(async () => {

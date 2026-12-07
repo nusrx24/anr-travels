@@ -30,7 +30,8 @@ export const newPassword = () => randomBytes(12).toString("hex");
 
 /** Create an Auth user (emulator) and optional staff profile keyed by UID. */
 export async function createStaff(email, password, profile) {
-  const user = await auth.createUser({email, password});
+  // No password: the person sets one with a setup link.
+  const user = await auth.createUser(password ? {email, password} : {email});
   if (profile) await db.collection("staff").doc(user.uid).set(profile);
   return user.uid;
 }
@@ -47,10 +48,8 @@ export async function signIn(email, password) {
   return body.idToken;
 }
 
-/** What a coworker does with the setup link: choose a password. */
-export async function usePasswordSetupLink(link, newPassword) {
-  const oobCode = new URL(link).searchParams.get("oobCode");
-  if (!oobCode) throw new Error("Setup link has no oobCode.");
+/** What the "Set your password" page does with a setup code. */
+export async function usePasswordSetupCode(oobCode, newPassword) {
   const res = await fetch(`http://${AUTH_HOST}/identitytoolkit.googleapis.com` +
     "/v1/accounts:resetPassword?key=demo-api-key", {
     method: "POST", headers: {"Content-Type": "application/json"},

@@ -10,6 +10,21 @@ import {noPermissions, validateEmail, validateName, validatePermissions}
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 /**
+ * A one-time password-setup code (Firebase password-reset action code) for
+ * an existing login. The app turns it into a link to its own "Set your
+ * password" page. The code is a secret: it is returned only to the owner
+ * and never logged or stored.
+ * @param {string} email The login's email.
+ * @return {Promise<string>} Setup code.
+ */
+async function passwordSetupCode(email: string): Promise<string> {
+  const link = await getAuth().generatePasswordResetLink(email);
+  const code = new URL(link).searchParams.get("oobCode");
+  if (!code) throw new HttpsError("internal", "Could not create a setup link.");
+  return code;
+}
+
+/**
  * Error code from the Admin SDK, e.g. "auth/user-not-found".
  * @param {unknown} e Caught error.
  * @return {string} Code or "".
@@ -117,12 +132,67 @@ export const createStaffAccount = onCall({
       completedAt: FieldValue.serverTimestamp()});
   });
 
-  // 4. A one-time link for the coworker to choose their own password.
+  // 4. A one-time code for the coworker to choose their own password.
   // Returned only to the owner; never logged or stored.
-  const setupLink = await auth.generatePasswordResetLink(email);
+  const setupCode = await passwordSetupCode(email);
   logger.info("Staff account provisioned",
     {targetUid: uid, actorUid, alreadyCreated});
-  return {uid, setupLink, alreadyCreated};
+  return {uid, setupCode, alreadyCreated};
+});
+
+/**
+ * Owner issues a fresh password-setup code for an existing, active staff
+ * member (e.g. a lost link or forgotten password). No new account is
+ * created and permissions are untouched. The audit entry records who issued
+ * it, never the code. Earlier codes stay usable until used or expired.
+ */
+export const issueStaffSetupLink = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
+}, async (request) => {
+  assertLocalDemo();
+  const actorUid = requireSignedIn(request);
+  const targetUid = request.data?.uid;
+  if (typeof targetUid !== "string" ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(targetUid)) {
+    throw new HttpsError("invalid-argument", "Choose a staff member.");
+  }
+  const db = getFirestore();
+  const targetRef = db.collection("staff").doc(targetUid);
+  let email = "";
+  await db.runTransaction(async (tx) => {
+    // Owner check first: nobody else learns anything from this function.
+    const actor = await requireActiveOwner(tx, db, actorUid);
+    if (targetUid === actorUid) {
+      throw new HttpsError("failed-precondition",
+        "Use your own sign-in to change your password.");
+    }
+    const target = (await tx.get(targetRef)).data();
+    if (!target) throw new HttpsError("not-found", "Staff member not found.");
+    if (target.active !== true) {
+      throw new HttpsError("failed-precondition",
+        "Turn this person's access on before sending a setup link.");
+    }
+    // The email comes from the login itself, never from the request.
+    let user;
+    try {
+      user = await getAuth().getUser(targetUid);
+    } catch {
+      throw new HttpsError("not-found", "This person has no login.");
+    }
+    if (!user.email) {
+      throw new HttpsError("failed-precondition", "This login has no email.");
+    }
+    email = user.email;
+    tx.create(db.collection("activity_logs").doc(), {
+      category: "staff", action: "staff_setup_link_issued", targetUid,
+      targetName: target.name ?? null, actorUid,
+      actorName: typeof actor.name === "string" ? actor.name : null,
+      at: FieldValue.serverTimestamp(),
+    });
+  });
+  const setupCode = await passwordSetupCode(email);
+  logger.info("Staff setup link issued", {targetUid, actorUid});
+  return {setupCode};
 });
 
 /**

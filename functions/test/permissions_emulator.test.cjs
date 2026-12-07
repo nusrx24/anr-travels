@@ -219,7 +219,9 @@ test('The owner creates a coworker with no password and no permissions',
       '@Example.com ');
     assert.equal(r.uid, 'staff_req1' + suffix);
     assert.equal(r.alreadyCreated, false);
-    assert.match(r.setupLink, /oobCode=/);
+    assert.equal(typeof r.setupCode, "string");
+    assert.ok(r.setupCode.length > 10);
+    assert.equal(r.setupLink, undefined);
     const user = await getAuth().getUser(r.uid);
     assert.equal(user.email, email);
     assert.equal(user.passwordHash, undefined);
@@ -341,6 +343,69 @@ test('An owner cannot change their own access; one active owner remains',
       permissions: {}}, owner);
     assert.equal(await outcome(call(fns.backfillBookingSearch, {}, r.uid)),
       'permission-denied');
+  });
+
+/** What the "Set your password" page does with a code (Auth REST API). */
+async function setPassword(code, newPassword) {
+  const res = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}` +
+    '/identitytoolkit.googleapis.com/v1/accounts:resetPassword?key=k', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({oobCode: code, newPassword})});
+  return {ok: res.ok, body: await res.json()};
+}
+
+test('A fresh setup link sets the password and changes nothing else',
+  async () => {
+    const r = await newStaff('link' + suffix, `link-${suffix}@example.com`);
+    await call(fns.updateStaffAccess, {requestId: 'lperm' + suffix,
+      uid: r.uid, role: 'coworker', active: true, expectedRevision: 1,
+      permissions: {viewBookings: true}}, owner);
+    const before = await staffDoc(r.uid);
+    const issued = await call(fns.issueStaffSetupLink, {uid: r.uid}, owner);
+    assert.ok(issued.setupCode && issued.setupCode !== r.setupCode);
+    assert.equal((await setPassword(issued.setupCode, 'Fresh1234')).ok, true);
+    // Used codes cannot be used again.
+    assert.equal((await setPassword(issued.setupCode, 'Other1234')).ok,
+      false);
+    assert.equal((await setPassword('not-a-real-code', 'Other1234')).ok,
+      false);
+    const after = await staffDoc(r.uid);
+    assert.deepEqual(after, before);
+    assert.equal((await getAuth().getUser(r.uid)).disabled, false);
+    // Audit: who issued it, never the code.
+    const logs = await db.collection('activity_logs')
+      .where('targetUid', '==', r.uid)
+      .where('action', '==', 'staff_setup_link_issued').get();
+    assert.equal(logs.size, 1);
+    assert.equal(logs.docs[0].get('actorUid'), owner);
+    const stored = JSON.stringify(logs.docs.map((d) => d.data()));
+    assert.ok(!stored.includes(issued.setupCode));
+    assert.ok(!stored.includes('oobCode'));
+  });
+
+test('Setup links: owner only, not for yourself, not for turned-off staff',
+  async () => {
+    const r = await newStaff('lk2' + suffix, `lk2-${suffix}@example.com`);
+    const cw = await coworker(PERMS);
+    assert.equal(await outcome(call(fns.issueStaffSetupLink, {uid: r.uid},
+      cw)), 'permission-denied');
+    assert.equal(await outcome(call(fns.issueStaffSetupLink, {uid: cw},
+      cw)), 'permission-denied');
+    assert.equal(await outcome(call(fns.issueStaffSetupLink, {uid: owner},
+      owner)), 'failed-precondition');
+    assert.equal(await outcome(call(fns.issueStaffSetupLink,
+      {uid: 'nobody_' + suffix}, owner)), 'not-found');
+    assert.equal(await outcome(call(fns.issueStaffSetupLink, {uid: 'a/b'},
+      owner)), 'invalid-argument');
+    await call(fns.updateStaffAccess, {requestId: 'lkoff' + suffix,
+      uid: r.uid, role: 'coworker', active: false, expectedRevision: 1,
+      permissions: {}}, owner);
+    assert.equal(await outcome(call(fns.issueStaffSetupLink, {uid: r.uid},
+      owner)), 'failed-precondition');
+    // A code issued earlier cannot turn access back on.
+    await setPassword(r.setupCode, 'Late12345');
+    assert.equal((await staffDoc(r.uid)).active, false);
+    assert.equal((await getAuth().getUser(r.uid)).disabled, true);
   });
 
 test('Staff functions reject signed-out callers', async () => {

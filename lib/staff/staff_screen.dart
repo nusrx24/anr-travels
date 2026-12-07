@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../common/format.dart';
+import 'set_password_screen.dart';
 import 'staff_access.dart';
 
 HttpsCallable _callable(String name) =>
@@ -104,7 +105,7 @@ class StaffScreen extends StatelessWidget {
     );
     if (created == null || !context.mounted) return;
     await showSetupLink(context, created['name'] as String,
-        created['setupLink'] as String);
+        passwordSetupLink(created['setupCode'] as String));
   }
 }
 
@@ -119,10 +120,11 @@ Future<void> showSetupLink(BuildContext context, String name, String link) {
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text('Give this link to $name privately (for example in a '
-                'WhatsApp message to their own number). It lets them choose '
-                'their password, then they sign in with their email. Anyone '
-                'with the link can set the password, so do not post it in a '
-                'group. No email has been sent.'),
+                'WhatsApp message to their own number). It opens the ANR '
+                '"Set your password" page; then they sign in with their '
+                'email. The link works once. Anyone with it can set the '
+                'password, so do not post it in a group. No email has been '
+                'sent.'),
             const SizedBox(height: 12),
             // Plain text (not a read-only field) so screen readers can read
             // it; "Copy link" copies it exactly.
@@ -136,12 +138,6 @@ Future<void> showSetupLink(BuildContext context, String name, String link) {
               ),
               child: Text(link),
             ),
-            if (const bool.fromEnvironment('USE_FIREBASE_EMULATORS')) ...[
-              const SizedBox(height: 8),
-              const Text('Local test only: the emulator has no password '
-                  'page. Add &newPassword=YourPassword to the end of the '
-                  'link and open it in a browser.'),
-            ],
           ]),
         ),
       ),
@@ -375,14 +371,14 @@ class _StaffEditScreenState extends State<StaffEditScreen> {
   Future<void> newSetupLink(Map<String, dynamic> data) async {
     setState(() { busy = true; error = null; });
     try {
-      // Re-running the original request returns a fresh link for the same
-      // account (only for accounts created here by this owner).
-      final result = await _callable('createStaffAccount').call({
-        'requestId': widget.uid.substring('staff_'.length),
-        'name': data['name'], 'email': data['email'],
-      });
-      final link = (result.data as Map)['setupLink'] as String;
-      if (mounted) await showSetupLink(context, '${data['name']}', link);
+      // A fresh one-time code for the same login; no new account.
+      final result = await _callable('issueStaffSetupLink')
+          .call({'uid': widget.uid});
+      final code = (result.data as Map)['setupCode'] as String;
+      if (mounted) {
+        await showSetupLink(context, '${data['name']}',
+            passwordSetupLink(code));
+      }
     } on FirebaseFunctionsException catch (e) {
       if (mounted) {
         setState(() => error = 'Could not create a new link: '
@@ -482,12 +478,19 @@ class _StaffEditScreenState extends State<StaffEditScreen> {
                 label: Text(busy ? 'Saving…' : pendingRequestId != null
                     ? 'Retry save' : 'Save changes'),
               ),
-              if (widget.uid.startsWith('staff_') && !self)
+              if (!self) ...[
                 TextButton.icon(
-                  onPressed: busy ? null : () => newSetupLink(data),
+                  onPressed: busy || data['active'] != true
+                      ? null : () => newSetupLink(data),
                   icon: const Icon(Icons.link),
                   label: const Text('New password setup link'),
                 ),
+                Text(data['active'] == true
+                    ? 'For a lost link or a forgotten password. It does not '
+                        'create another account or change permissions.'
+                    : 'Turn access on before sending a setup link.',
+                    style: Theme.of(context).textTheme.bodySmall),
+              ],
               if (message != null)
                 Semantics(liveRegion: true, child: Text(message!,
                     style: const TextStyle(fontWeight: FontWeight.w600))),
@@ -518,6 +521,8 @@ class StaffHistory extends StatelessWidget {
         return '$actor turned access OFF for $target';
       case 'staff_enabled':
         return '$actor turned access on for $target';
+      case 'staff_setup_link_issued':
+        return '$actor issued a new password setup link for $target';
     }
     final changes = <String>[
       if (before['role'] != after['role'])

@@ -10,6 +10,8 @@ import 'staff_gate.dart';
 import 'staff/staff_access.dart';
 import 'staff/staff_screen.dart';
 import 'history/history_screens.dart';
+import 'common/browser_url.dart';
+import 'staff/set_password_screen.dart';
 import 'buses_screen.dart';
 import 'routes_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -49,11 +51,18 @@ Future<void> main() async {
   } else {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   }
-  runApp(const AnrApp());
+  // Opened from a coworker's password setup link: keep the one-time code
+  // in memory only and remove it from the address bar and history at once.
+  final setupCode = setupCodeFromUrl(Uri.base);
+  if (setupCode != null) clearAddressBarQuery();
+  runApp(AnrApp(setupCode: setupCode));
 }
 
 class AnrApp extends StatelessWidget {
-  const AnrApp({super.key});
+  const AnrApp({super.key, this.setupCode});
+
+  /// Present when the app was opened from a password setup link.
+  final String? setupCode;
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +83,9 @@ class AnrApp extends StatelessWidget {
         builder: (context, access, _) =>
             StaffAccessScope(access: access, child: child!),
       ),
-      home: const AuthGate(),
+      home: setupCode == null
+          ? const AuthGate()
+          : _SetupThenSignIn(code: setupCode!),
     );
   }
 }
@@ -599,4 +610,23 @@ class FeatureScreen extends StatelessWidget {
 }
 extension on String {
   String ifEmpty(String fallback) => isEmpty ? fallback : this;
+}
+
+/// Shows "Set your password" first, then the normal sign-in flow.
+class _SetupThenSignIn extends StatefulWidget {
+  const _SetupThenSignIn({required this.code});
+  final String code;
+
+  @override
+  State<_SetupThenSignIn> createState() => _SetupThenSignInState();
+}
+
+class _SetupThenSignInState extends State<_SetupThenSignIn> {
+  bool finished = false;
+
+  @override
+  Widget build(BuildContext context) => finished
+      ? const AuthGate()
+      : SetPasswordScreen(code: widget.code,
+          onDone: () => setState(() => finished = true));
 }

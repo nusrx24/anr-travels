@@ -14,8 +14,8 @@ import {readFile, mkdir, writeFile} from "node:fs/promises";
 import {extname, join, normalize} from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright-core";
-import {db, createStaff, seedTripDraft, newPassword, Timestamp,
-  usePasswordSetupLink} from "./common.mjs";
+import {db, auth, createStaff, seedTripDraft, newPassword, Timestamp}
+  from "./common.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const webRoot = join(here, "..", "build", "web_e2e");
@@ -84,12 +84,15 @@ let page = ownerPage;
 let step = 0;
 const passed = [];
 
-async function startApp() {
-  await page.goto(`http://127.0.0.1:${PORT}/`);
+async function startApp(url = `http://127.0.0.1:${PORT}/`) {
+  await page.goto(url);
   // ENABLE_SEMANTICS normally exposes the accessibility tree; if Flutter
   // still shows its "Enable accessibility" placeholder, press it.
   for (let i = 0; i < 20; i++) {
-    if (await page.getByRole("textbox", {name: "Email"}).count()) break;
+    if (await page.getByRole("textbox", {name: "Email"}).count() ||
+        await page.getByRole("textbox", {name: "New password"}).count()) {
+      break;
+    }
     const placeholder = page.locator("flt-semantics-placeholder");
     if (await placeholder.count()) {
       await placeholder.first().click({force: true}).catch(() => {});
@@ -361,7 +364,8 @@ try {
 
   // ---- Coworker accounts and permissions ----
   const coworkerEmail = `ravi-${tag}@e2e.test`;
-  const coworkerPassword = newPassword();
+  // Letters and numbers, as the "Set your password" page requires.
+  const coworkerPassword = "Rv" + newPassword() + "7";
   let setupLink = "";
 
   await check("owner-adds-coworker", async () => {
@@ -391,8 +395,38 @@ try {
     await see("added Ravi Coworker (no permissions)");
   });
 
-  await check("coworker-sets-password-with-link", async () => {
-    await usePasswordSetupLink(setupLink, coworkerPassword);
+  // The coworker's own browser (a separate session, like their phone).
+  const coworkerPage = await newSession();
+  await check("coworker-opens-setup-link", async () => {
+    page = coworkerPage;
+    await startApp(setupLink);
+    await see("Set your password");
+    await see(`Choose the password for ${coworkerEmail}.`);
+    // The one-time code is removed from the address bar at once.
+    if (page.url().includes("oobCode")) {
+      throw new Error("Setup code still in the address bar: " + page.url());
+    }
+  });
+
+  await check("coworker-sets-password-on-anr-page", async () => {
+    await type("New password", coworkerPassword);
+    await type("Confirm password", coworkerPassword + "x");
+    await click("Set password");
+    await see("The two passwords do not match.");
+    await type("Confirm password", coworkerPassword);
+    await click("Set password");
+    await see("Password set");
+    await see(`You can now sign in with ${coworkerEmail}`);
+    await click("Go to sign in");
+    await see("Staff sign in");
+  });
+
+  await check("used-setup-link-is-refused", async () => {
+    await startApp(setupLink);
+    await see("This setup link is not valid or has already been used.");
+    await startApp(`http://127.0.0.1:${PORT}/?mode=resetPassword&oobCode=fake`);
+    await see("This setup link is not valid or has already been used.");
+    page = ownerPage;
   });
 
   await check("owner-grants-create-bookings-only", async () => {
@@ -407,7 +441,7 @@ try {
       "+ Create bookings");
   });
 
-  const coworkerPage = await newSession();
+  // (coworkerPage was opened for the setup link above.)
   await check("coworker-signs-in-with-limited-access", async () => {
     page = coworkerPage;
     await startApp();
@@ -510,6 +544,28 @@ try {
     await chip("Activity History");
     await see(/Showing \d+ events/);
     await page.goBack();
+  });
+
+  await check("phone-set-password-page", async () => {
+    // A fresh staff login and setup code (as the owner's app would issue).
+    const phoneEmail = `phone-${tag}@e2e.test`;
+    await createStaff(phoneEmail, undefined,
+      {active: true, role: "coworker", name: "Phone Coworker"});
+    const raw = await auth.generatePasswordResetLink(phoneEmail);
+    const code = new URL(raw).searchParams.get("oobCode");
+    const setupPage = await newSession({width: 390, height: 844});
+    page = setupPage;
+    await startApp(`http://127.0.0.1:${PORT}/?mode=resetPassword&oobCode=` +
+      encodeURIComponent(code));
+    await see("Set your password");
+    await type("New password", "Phone2026x");
+    await type("Confirm password", "Phone2026x");
+    await snap("phone-set-password-form");
+    await click("Set password");
+    await see("Password set");
+    await click("Go to sign in");
+    await see("Staff sign in");
+    page = phonePage;
   });
 
   await check("phone-staff-screen", async () => {
