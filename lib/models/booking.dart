@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../common/format.dart';
 
 /// A passenger booking: `trips/{tripId}/bookings/{id}`.
 ///
@@ -54,7 +55,21 @@ class Booking {
   /// Still to be returned to the passenger.
   int get refundOutstandingMinor => refundDueMinor - refundedMinor;
 
-  bool get refundPending => isCancelled && refundStatus == 'pending';
+  /// Money is still owed back: nothing returned yet, or only part of it.
+  bool get refundPending => isCancelled &&
+      (refundStatus == 'pending' || refundStatus == 'partially_refunded') &&
+      refundOutstandingMinor > 0;
+
+  /// One line describing the refund state of a cancelled booking.
+  String get refundSummary => switch (refundStatus) {
+        'pending' => 'Refund pending: ${formatMoney(refundOutstandingMinor)} '
+            'to return',
+        'partially_refunded' => 'Partially refunded: '
+            '${formatMoney(refundedMinor)} returned, '
+            '${formatMoney(refundOutstandingMinor)} still to return',
+        'refunded' => 'Refunded in full: ${formatMoney(refundedMinor)}',
+        _ => 'No refund required (nothing was received)',
+      };
 
   /// The last 6 characters of the document ID, uppercased, for reading
   /// out over the phone. The full ID remains the real reference.

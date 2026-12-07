@@ -71,14 +71,17 @@ String sriLankaDay(DateTime instant) {
 class BookingQuery {
   const BookingQuery({
     required this.baseField,
-    required this.baseValue,
+    required this.baseValues,
     this.token,
     this.tripId,
     this.day,
   }) : assert(tripId == null || day == null);
 
   final String baseField;
-  final String baseValue;
+
+  /// One value (equality) or several (an `in` filter, which uses the same
+  /// composite index).
+  final List<String> baseValues;
   final String? token;
   final String? tripId;
   final String? day;
@@ -97,7 +100,7 @@ class BookingQuery {
       {DocumentSnapshot? after, required int limit}) {
     Query<Map<String, dynamic>> q = db
         .collectionGroup('bookings')
-        .where(baseField, isEqualTo: baseValue);
+        .where(baseField, whereIn: baseValues);
     if (token != null) q = q.where('searchTokens', arrayContains: token);
     if (tripId != null) q = q.where('tripId', isEqualTo: tripId);
     if (day != null) q = q.where('departureDay', isEqualTo: day);
@@ -111,14 +114,19 @@ class BookingQuery {
 List<BookingQuery> queriesFor(BookingView view,
     {String? token, String? tripId, String? day}) {
   final scopedDay = tripId == null ? day : null;
-  BookingQuery q(String field, String value) => BookingQuery(
-      baseField: field, baseValue: value, token: token, tripId: tripId,
+  BookingQuery q(String field, List<String> values) => BookingQuery(
+      baseField: field, baseValues: values, token: token, tripId: tripId,
       day: scopedDay);
   return switch (view) {
-    BookingView.active => [q('status', 'confirmed')],
-    BookingView.refundPending => [q('refundStatus', 'pending')],
-    BookingView.cancelled => [q('status', 'cancelled')],
-    BookingView.all => [q('status', 'confirmed'), q('status', 'cancelled')],
+    BookingView.active => [q('status', ['confirmed'])],
+    // Money still owed: nothing returned yet, or only part of it.
+    BookingView.refundPending =>
+      [q('refundStatus', ['pending', 'partially_refunded'])],
+    BookingView.cancelled => [q('status', ['cancelled'])],
+    BookingView.all => [
+        q('status', ['confirmed']),
+        q('status', ['cancelled']),
+      ],
   };
 }
 

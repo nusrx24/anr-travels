@@ -630,12 +630,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
             if (b.isCancelled) ...[
               Text('Cancelled ${formatTimestamp(b.cancelledAt)} · '
                   '${b.cancellationReason ?? 'No reason recorded'}'),
-              Text(switch (b.refundStatus) {
-                'pending' => 'Refund pending: '
-                    '${formatMoney(b.refundOutstandingMinor)} to return',
-                'refunded' => 'Refunded ${formatMoney(b.refundedMinor)}',
-                _ => refundStatusLabel(b.refundStatus),
-              }, style: TextStyle(
+              Text(b.refundSummary, style: TextStyle(
                   fontWeight: FontWeight.w600,
                   color: b.refundPending ? theme.colorScheme.error : null)),
             ],

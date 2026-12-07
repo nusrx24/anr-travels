@@ -66,8 +66,9 @@ String paymentStatusLabel(int paidMinor, int totalMinor) => paidMinor == 0
 
 String refundStatusLabel(String? status) => switch (status) {
       'pending' => 'Refund pending',
+      'partially_refunded' => 'Partially refunded',
       'refunded' => 'Refunded',
-      'not_required' || null => 'No refund needed (nothing was paid)',
+      'not_required' || null => 'No refund required (nothing was received)',
       _ => 'Unknown refund status ($status)',
     };
 

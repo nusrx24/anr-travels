@@ -232,6 +232,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
+  Future<void> openRefund(RefundAction? action) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => RefundScreen(tripId: widget.tripId,
+          bookingId: widget.bookingId, initialAction: action),
+    ));
+    if (mounted) await load();
+  }
+
   /// Why a new payment cannot be recorded, or null when it can.
   String? blockedReason(Booking b) {
     if (!localTest) return 'Payments can be recorded in local test mode only.';
@@ -287,31 +295,24 @@ class _PaymentScreenState extends State<PaymentScreen> {
                     const SizedBox(height: 16),
                     Text('Cancelled ${formatTimestamp(data.cancelledAt)}. '
                         'Reason: ${data.cancellationReason ?? 'not recorded'}'),
-                    Text(refundStatusLabel(data.refundStatus),
-                        style: TextStyle(fontWeight: FontWeight.w600,
-                            color: data.refundPending ? colors.error : null)),
-                    if (data.refundStatus != 'not_required' &&
-                        data.refundStatus != null)
-                      Text('Full refund due ${formatMoney(data.refundDueMinor)}'
-                          ' · Returned ${formatMoney(data.refundedMinor)} · '
-                          'Still to return '
-                          '${formatMoney(data.refundOutstandingMinor)}'),
+                    const SizedBox(height: 8),
+                    RefundSummaryCard(booking: data),
                     const Text('Original payment receipts stay below. The '
-                        'seats were released at cancellation; recording the '
+                        'seats were released at cancellation; recording a '
                         'refund does not affect anyone\'s seats.'),
                     const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: busy || pending != null ? null : () async {
-                        await Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => RefundScreen(
-                            tripId: widget.tripId, bookingId: widget.bookingId),
-                        ));
-                        if (mounted) await load();
-                      },
-                      icon: const Icon(Icons.currency_exchange),
-                      label: Text(data.refundPending
-                          ? 'Record refund returned'
-                          : 'View refund details'),
+                    if (data.refundPending)
+                      RefundActionButtons(
+                        enabled: !busy && pending == null,
+                        onPart: () => openRefund(RefundAction.part),
+                        onFullBalance: () =>
+                            openRefund(RefundAction.fullBalance),
+                      ),
+                    TextButton.icon(
+                      onPressed: busy || pending != null
+                          ? null : () => openRefund(null),
+                      icon: const Icon(Icons.history),
+                      label: const Text('Refund history'),
                     ),
                   ],
                   const SizedBox(height: 16),

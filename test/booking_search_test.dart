@@ -44,9 +44,13 @@ void main() {
 
   test('"All" lists active bookings before cancelled history', () {
     final qs = queriesFor(BookingView.all);
-    expect(qs.map((q) => q.baseValue), ['confirmed', 'cancelled']);
-    expect(queriesFor(BookingView.refundPending).single.baseField,
-        'refundStatus');
+    expect(qs.map((q) => q.baseValues.single), ['confirmed', 'cancelled']);
+  });
+
+  test('"Refund pending" includes partially refunded bookings', () {
+    final q = queriesFor(BookingView.refundPending).single;
+    expect(q.baseField, 'refundStatus');
+    expect(q.baseValues, ['pending', 'partially_refunded']);
   });
 
   test('a trip filter replaces the date filter', () {

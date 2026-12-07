@@ -98,6 +98,7 @@ void main() {
     expect(paymentStatusLabel(50, 100), 'Advance paid');
     expect(paymentStatusLabel(100, 100), 'Fully paid');
     expect(refundStatusLabel('pending'), 'Refund pending');
-    expect(refundStatusLabel(null), startsWith('No refund needed'));
+    expect(refundStatusLabel('partially_refunded'), 'Partially refunded');
+    expect(refundStatusLabel(null), startsWith('No refund required'));
   });
 }

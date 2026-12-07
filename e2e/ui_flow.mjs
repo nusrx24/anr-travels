@@ -46,7 +46,8 @@ await mkdir(shots, {recursive: true});
 const tag = Date.now().toString(36);
 const email = `ui-owner-${tag}@e2e.test`;
 const password = newPassword();
-await createStaff(email, password, {active: true, role: "owner"});
+await createStaff(email, password,
+  {active: true, role: "owner", name: "E2E Owner"});
 const trip = await seedTripDraft("ui" + tag);
 // An opened trip with a booking in the OLD format (no search fields), as if
 // made before booking search existed. The backfill must make it searchable.
@@ -232,14 +233,33 @@ try {
     await see(/1 active, 1 cancelled/);
     await click("Payments & record refund");
     await see("Fathima Rizna");
-    await click("Record refund returned");
-    await click("Record full refund returned");
-    await click("Yes, record full refund");
-    await see(/Full refund recorded/);
-    await see(/Rs. 3,200.00 returned/);
+    await see("Remaining refund due");
+    // Return part: opens the review dialog; nothing is recorded yet.
+    await click("Return part");
+    await see("Return part of the refund");
+    await type("Amount returned (Rs.)", "1000");
+    await see(/Will record Rs. 1,000.00 returned by cash/);
+    await page.getByRole("checkbox").first().click();
+    await click("Record Rs. 1,000.00 returned");
+    await see(/Recorded Rs. 1,000.00 returned. Partially refunded: Rs. 1,000.00 returned, Rs. 2,200.00 still to return/);
+    await see("Partially refunded");
+  });
+
+  await check("record-refund-full-balance", async () => {
+    // Return full balance: prefilled with the remaining Rs. 2,200.00.
+    await click("Return full balance");
+    await see("Return the full remaining balance");
+    await see(/Will record Rs. 2,200.00 returned by cash. Still to return after this: Rs. 0.00/);
+    await page.getByRole("checkbox").first().click();
+    await click("Record Rs. 2,200.00 returned");
+    await see(/Refunded in full: Rs. 3,200.00/);
+    await see("Refunds returned (2)");
+    await see(/Rs. 2,200.00 returned · Cash/);
+    await see(/Rs. 1,000.00 returned · Cash/);
+    await see("Recorded by: E2E Owner");
     await page.goBack();
     await page.goBack();
-    await see(/Refunded Rs. 3,200.00/);
+    await see(/Refunded in full: Rs. 3,200.00/);
     await see(/7 of 8 seats available/);
   });
 
@@ -279,7 +299,7 @@ try {
     await chip("All (active first)");
     await see("Cancelled history");
     await see("Fathima Rizna");
-    await see(/Refunded Rs. 3,200.00/);
+    await see(/Refunded in full: Rs. 3,200.00/);
   });
 
   await check("refund-pending-filter-empty-after-refund", async () => {
