@@ -199,6 +199,16 @@ test('Company details: owner edits (validated); ticket printers read',
     }
   });
 
+test('Receipts across all bookings are only available through reports',
+  async () => {
+    for (const name of ['owner', 'viewer', 'cashier']) {
+      for (const group of ['payments', 'refunds']) {
+        await assertFails(getDocs(query(collectionGroup(db(name), group),
+          limit(5))));
+      }
+    }
+  });
+
 test('Only fleet managers (and owners) can add buses', async () => {
   const bus = (name, id) => setDoc(doc(db(name), 'buses/' + id), {
     registration: id, name: 'Bus', isAc: true, seatCount: 40,

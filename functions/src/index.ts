@@ -163,5 +163,6 @@ export {cancelBooking} from "./cancel_booking";
 export {recordPayment} from "./record_payment";
 export {recordRefund} from "./record_refund";
 export {backfillBookingSearch} from "./backfill_booking_search";
+export {cashReport, tripReport} from "./reports";
 export {createStaffAccount, updateStaffAccess, issueStaffSetupLink}
   from "./staff_admin";

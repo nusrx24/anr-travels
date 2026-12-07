@@ -1,0 +1,316 @@
+import {AggregateField, getFirestore, Query, Timestamp}
+  from "firebase-admin/firestore";
+import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {assertLocalDemo, assertPermission, requireSignedIn} from "./guards";
+
+// Reports read the EXISTING records only (no second money ledger):
+// - payment receipts  trips/*/bookings/*/payments/*  (amountMinor, method,
+//   recordedAt) — money received;
+// - refund receipts   trips/*/bookings/*/refunds/*   (same fields, including
+//   earlier "full_refund" receipts) — money actually returned;
+// - booking totals    trips/*/bookings/*             — per-trip figures.
+// All money is integer minor units; days are Sri Lankan calendar days.
+
+export const SL_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+export const MAX_CASH_DAYS = 62;
+export const MAX_REPORT_TRIPS = 400;
+const DAY_MS = 86400000;
+
+/**
+ * The instant a Sri Lankan calendar day starts.
+ * @param {unknown} day "YYYY-MM-DD".
+ * @return {number} UTC milliseconds. Throws when invalid.
+ */
+export function sriLankaDayStart(day: unknown): number {
+  const m = typeof day === "string" ?
+    /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) : null;
+  if (!m) throw new Error("Use dates like 2026-12-08.");
+  const utc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (new Date(utc).toISOString().slice(0, 10) !== day) {
+    throw new Error("That date does not exist.");
+  }
+  return utc - SL_OFFSET_MS;
+}
+
+/**
+ * "YYYY-MM-DD" Sri Lankan day containing an instant.
+ * @param {number} ms UTC milliseconds.
+ * @return {string} Day.
+ */
+export function sriLankaDayOf(ms: number): string {
+  return new Date(ms + SL_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * Validated range: every Sri Lankan day from `fromDay` to `toDay` inclusive.
+ * @param {unknown} fromDay First day.
+ * @param {unknown} toDay Last day.
+ * @param {number} maxDays Longest allowed range.
+ * @return {Object} Start/end instants and the list of days.
+ */
+export function dayRange(fromDay: unknown, toDay: unknown, maxDays: number) {
+  const start = sriLankaDayStart(fromDay);
+  const lastStart = sriLankaDayStart(toDay);
+  if (lastStart < start) throw new Error("The end date is before the start.");
+  const count = Math.round((lastStart - start) / DAY_MS) + 1;
+  if (count > maxDays) {
+    throw new Error(`Choose at most ${maxDays} days.`);
+  }
+  const days = Array.from({length: count}, (_, i) =>
+    sriLankaDayOf(start + i * DAY_MS));
+  return {start, end: lastStart + DAY_MS, days};
+}
+
+export type CashLine = {
+  receivedCashMinor: number; receivedBankMinor: number;
+  receivedOtherMinor: number; receivedMinor: number; paymentsCount: number;
+  returnedCashMinor: number; returnedBankMinor: number;
+  returnedOtherMinor: number; returnedMinor: number; refundsCount: number;
+  netMinor: number;
+};
+
+/** @return {CashLine} All zero. */
+export function emptyCashLine(): CashLine {
+  return {receivedCashMinor: 0, receivedBankMinor: 0, receivedOtherMinor: 0,
+    receivedMinor: 0, paymentsCount: 0, returnedCashMinor: 0,
+    returnedBankMinor: 0, returnedOtherMinor: 0, returnedMinor: 0,
+    refundsCount: 0, netMinor: 0};
+}
+
+/**
+ * Add one receipt to a line. Net collected = received − returned.
+ * @param {CashLine} line Line to update.
+ * @param {string} kind "payment" or "refund".
+ * @param {unknown} method Receipt method.
+ * @param {number} amount Minor units.
+ * @param {number} count Number of receipts (1, or an aggregate count).
+ */
+export function addToLine(line: CashLine, kind: "payment" | "refund",
+  method: unknown, amount: number, count = 1): void {
+  const key = method === "cash" ? "Cash" : method === "bank" ? "Bank" :
+    "Other";
+  if (kind === "payment") {
+    line[`received${key}Minor` as keyof CashLine] += amount;
+    line.receivedMinor += amount;
+    line.paymentsCount += count;
+  } else {
+    line[`returned${key}Minor` as keyof CashLine] += amount;
+    line.returnedMinor += amount;
+    line.refundsCount += count;
+  }
+  line.netMinor = line.receivedMinor - line.returnedMinor;
+}
+
+/**
+ * Exact sum and count of receipts in [start, end) for one method (or the
+ * others), using aggregation queries (no paging, no sampling).
+ * @param {Query} base Collection-group query.
+ * @param {number} start Start instant.
+ * @param {number} end End instant.
+ * @param {string|null} method "cash", "bank", or null for all methods.
+ * @return {Promise<Object>} {sum, count}.
+ */
+async function aggregate(base: Query, start: number, end: number,
+  method: string | null): Promise<{sum: number; count: number}> {
+  let q = base.where("recordedAt", ">=", Timestamp.fromMillis(start))
+    .where("recordedAt", "<", Timestamp.fromMillis(end));
+  if (method) q = q.where("method", "==", method);
+  const snap = await q.aggregate({
+    sum: AggregateField.sum("amountMinor"), count: AggregateField.count(),
+  }).get();
+  const d = snap.data();
+  return {sum: Number(d.sum ?? 0), count: Number(d.count ?? 0)};
+}
+
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * Money received and returned by payment/refund date (Sri Lankan days).
+ */
+export const cashReport = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 120,
+}, async (request) => {
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
+  const d = request.data || {};
+  let range;
+  try {
+    range = dayRange(d.fromDay, d.toDay, MAX_CASH_DAYS);
+    if (d.tripId !== undefined && d.tripId !== null &&
+        (typeof d.tripId !== "string" || !ID.test(d.tripId))) {
+      throw new Error("Invalid trip.");
+    }
+  } catch (e) {
+    throw new HttpsError("invalid-argument",
+      e instanceof Error ? e.message : "Invalid report range.");
+  }
+  const db = getFirestore();
+  await assertPermission(db, uid, "viewReports");
+
+  const byDay = new Map(range.days.map((day) => [day, emptyCashLine()]));
+  if (d.tripId) {
+    // One trip: read its receipts in full (bounded by its bookings).
+    const bookings = await db.collection("trips").doc(d.tripId)
+      .collection("bookings").get();
+    await Promise.all(bookings.docs.map(async (b) => {
+      for (const [kind, sub] of [["payment", "payments"],
+        ["refund", "refunds"]] as const) {
+        for (const r of (await b.ref.collection(sub).get()).docs) {
+          const at = r.get("recordedAt");
+          const amount = r.get("amountMinor");
+          if (!(at instanceof Timestamp) || !Number.isSafeInteger(amount)) {
+            continue;
+          }
+          const ms = at.toMillis();
+          if (ms < range.start || ms >= range.end) continue;
+          addToLine(byDay.get(sriLankaDayOf(ms))!, kind, r.get("method"),
+            amount);
+        }
+      }
+    }));
+  } else {
+    // All bookings: exact aggregates per day, per method.
+    const sources = [["payment", db.collectionGroup("payments")],
+      ["refund", db.collectionGroup("refunds")]] as const;
+    await Promise.all(range.days.map(async (day) => {
+      const start = sriLankaDayStart(day);
+      const line = byDay.get(day)!;
+      await Promise.all(sources.map(async ([kind, base]) => {
+        const [all, cash, bank] = await Promise.all([
+          aggregate(base, start, start + DAY_MS, null),
+          aggregate(base, start, start + DAY_MS, "cash"),
+          aggregate(base, start, start + DAY_MS, "bank"),
+        ]);
+        addToLine(line, kind, "cash", cash.sum, cash.count);
+        addToLine(line, kind, "bank", bank.sum, bank.count);
+        addToLine(line, kind, "other", all.sum - cash.sum - bank.sum,
+          all.count - cash.count - bank.count);
+      }));
+    }));
+  }
+  const totals = emptyCashLine();
+  const days = range.days.map((day) => {
+    const line = byDay.get(day)!;
+    for (const key of Object.keys(totals) as (keyof CashLine)[]) {
+      totals[key] += line[key];
+    }
+    return {day, ...line};
+  });
+  return {basis: "transaction_date", fromDay: d.fromDay, toDay: d.toDay,
+    tripId: d.tripId ?? null, days, totals};
+});
+
+export type TripLine = {
+  confirmedBookings: number; cancelledBookings: number;
+  occupiedSeats: number; seatCount: number;
+  activeValueMinor: number; receivedOnActiveMinor: number;
+  outstandingMinor: number; receivedMinor: number;
+  refundsReturnedMinor: number; refundLiabilityMinor: number;
+};
+
+/**
+ * Per-trip figures from the trip's own bookings, by exact aggregation.
+ * Cancelled bookings never count towards balances customers still owe;
+ * money counts as returned only when a refund was recorded.
+ * @param {FirebaseFirestore.DocumentReference} trip Trip.
+ * @param {number} seatCount Seats on the trip.
+ * @return {Promise<TripLine>} Figures.
+ */
+export async function tripLine(
+  trip: FirebaseFirestore.DocumentReference, seatCount: number,
+): Promise<TripLine> {
+  const bookings = trip.collection("bookings");
+  const sum = (f: string) => AggregateField.sum(f);
+  const [active, cancelled, seats] = await Promise.all([
+    bookings.where("status", "==", "confirmed").aggregate({
+      n: AggregateField.count(), value: sum("totalMinor"),
+      paid: sum("paidMinor")}).get(),
+    bookings.where("status", "==", "cancelled").aggregate({
+      n: AggregateField.count(), paid: sum("paidMinor"),
+      due: sum("refundDueMinor"), refunded: sum("refundedMinor")}).get(),
+    trip.collection("seat_reservations").count().get(),
+  ]);
+  const a = active.data();
+  const c = cancelled.data();
+  const value = Number(a.value ?? 0);
+  const paidActive = Number(a.paid ?? 0);
+  const refunded = Number(c.refunded ?? 0);
+  return {
+    confirmedBookings: Number(a.n ?? 0),
+    cancelledBookings: Number(c.n ?? 0),
+    occupiedSeats: seats.data().count,
+    seatCount,
+    activeValueMinor: value,
+    receivedOnActiveMinor: paidActive,
+    outstandingMinor: value - paidActive,
+    receivedMinor: paidActive + Number(c.paid ?? 0),
+    refundsReturnedMinor: refunded,
+    refundLiabilityMinor: Number(c.due ?? 0) - refunded,
+  };
+}
+
+/**
+ * Trip figures by DEPARTURE date (Sri Lankan days), for every trip in the
+ * range (all rows are returned so totals are never from a partial page).
+ */
+export const tripReport = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 120,
+}, async (request) => {
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
+  const d = request.data || {};
+  let range;
+  try {
+    range = dayRange(d.fromDay, d.toDay, 366);
+    if (d.tripId !== undefined && d.tripId !== null &&
+        (typeof d.tripId !== "string" || !ID.test(d.tripId))) {
+      throw new Error("Invalid trip.");
+    }
+  } catch (e) {
+    throw new HttpsError("invalid-argument",
+      e instanceof Error ? e.message : "Invalid report range.");
+  }
+  const db = getFirestore();
+  await assertPermission(db, uid, "viewReports");
+
+  let trips;
+  if (d.tripId) {
+    const one = await db.collection("trips").doc(d.tripId).get();
+    trips = one.exists ? [one] : [];
+  } else {
+    const snap = await db.collection("trips")
+      .where("departureAt", ">=", Timestamp.fromMillis(range.start))
+      .where("departureAt", "<", Timestamp.fromMillis(range.end))
+      .orderBy("departureAt").limit(MAX_REPORT_TRIPS + 1).get();
+    if (snap.size > MAX_REPORT_TRIPS) {
+      throw new HttpsError("failed-precondition",
+        `More than ${MAX_REPORT_TRIPS} trips in this range. Choose a ` +
+        "shorter range.");
+    }
+    trips = snap.docs;
+  }
+  const rows = await Promise.all(trips.map(async (t) => {
+    const data = t.data() ?? {};
+    const departure = data.departureAt instanceof Timestamp ?
+      data.departureAt.toMillis() : null;
+    return {
+      tripId: t.id,
+      departureMs: departure,
+      departureDay: departure === null ? null : sriLankaDayOf(departure),
+      routeName: data.route?.name ?? null,
+      busRegistration: data.bus?.registration ?? null,
+      status: data.status ?? null,
+      maintenanceHold: Array.isArray(data.maintenanceBlockIds) &&
+        data.maintenanceBlockIds.length > 0,
+      ...await tripLine(t.ref, Number(data.seatCount ?? 0)),
+    };
+  }));
+  const keys: (keyof TripLine)[] = ["confirmedBookings", "cancelledBookings",
+    "occupiedSeats", "seatCount", "activeValueMinor", "receivedOnActiveMinor",
+    "outstandingMinor", "receivedMinor", "refundsReturnedMinor",
+    "refundLiabilityMinor"];
+  const totals = Object.fromEntries(keys.map((k) =>
+    [k, rows.reduce((s, r) => s + r[k], 0)]));
+  return {basis: "departure_date", fromDay: d.fromDay, toDay: d.toDay,
+    tripId: d.tripId ?? null, tripCount: rows.length, rows, totals};
+});

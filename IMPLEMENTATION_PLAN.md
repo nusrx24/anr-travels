@@ -233,18 +233,51 @@ end-to-end checks.
   random token document in a separate `public_tickets` collection with only
   ticket fields; staff collections stay private.
 
-## Phase E — operating controls and reports
+## Phase E — reports and bus maintenance (in progress)
 
-- Trip summary and daily summary: confirmed / cancelled bookings, seats sold /
-  available, payments received, refunds returned, refunds pending,
-  **net cash movement** (received − returned; never labelled profit).
-- Daily money figures come from collection-group queries on
-  `payments.recordedAt` and `refunds.recordedAt` for the Sri Lanka day.
-- Bus `serviceStatus` (`available` / `maintenance` / `retired`) set by
-  owner-only callable; `openTrip` refuses unavailable buses.
-- `cancelTrip` callable allowed only when the trip has no confirmed bookings;
-  trips with bookings cannot be deleted or have their bus, times, fare or
-  layout changed.
+### Reports (permission `viewReports`; computed by Cloud Functions)
+- No new money ledger: figures come from the existing payment and refund
+  receipts and booking totals, read by the server with Admin SDK
+  aggregation queries (exact `sum`/`count`, integer minor units). Clients
+  cannot query receipts across bookings directly.
+- **Cash movement — by payment/refund date** (`cashReport`): per Sri
+  Lankan day and for the period: received (cash / bank), returned (cash /
+  bank), **net collected** = received − returned (never called profit).
+  Uses receipt `recordedAt`, not booking dates. A cancellation counts as
+  returned money only once a refund is recorded. Optional trip filter.
+  Range ≤ 62 days.
+- **Trips — by departure date** (`tripReport`): for every trip departing
+  in the range (≤ 400 trips, otherwise "choose a shorter range"):
+  confirmed bookings, occupied seats, cancelled bookings, active booking
+  value, outstanding customer balances (confirmed only), money received,
+  refunds returned, remaining refund liability. Totals cover all trips;
+  the screen pages rows 25 at a time. Optional trip filter.
+- The screen always states which basis is shown.
+
+### Bus maintenance / availability (permission `manageFleet`)
+- `bus_maintenance/{blockId}`: bus, start, end (or "until returned to
+  service"), reason, status `active` → `resolved`, who/when (server).
+  Never deleted; changes and resolution are logged in `activity_logs`
+  (category `maintenance`) with actor name/UID and server time.
+- Callables `setBusMaintenance`, `changeBusMaintenanceEnd`,
+  `resolveBusMaintenance` and `openTrip` all read and write the bus's
+  `bus_assignment_locks/{busId}` document, so they serialise.
+- `openTrip` refuses a trip overlapping an active block (existing overlap
+  and 30-minute turnaround checks unchanged).
+- A block overlapping open trips needs explicit acknowledgement of exactly
+  those trips (shown with confirmed-booking counts). Affected trips get
+  `maintenanceBlockIds` (needs attention); `bookSeats` refuses new
+  bookings while an active block overlaps the trip. Nothing is cancelled,
+  refunded, moved or released; cancellations and refunds keep working.
+  Resolving removes the hold but never reopens cancelled trips.
+- Maintenance availability ≠ scheduling availability; physical location
+  and repositioning stay manual checks.
+
+### Phase D follow-up
+- "Fully paid" confirmations still say they are not payment receipts.
+- PDFs rendered and inspected visually (Tamil/Sinhala, long names, many
+  seats, cancelled/refund); image-based PDF accessibility limitation
+  documented; PDF errors show a short, non-sensitive diagnostic.
 
 ## Phase F — SMS
 

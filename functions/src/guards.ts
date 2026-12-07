@@ -55,6 +55,29 @@ export async function assertActiveOwner(
 }
 
 /**
+ * Require a permission for read-only work outside a transaction (reports).
+ * The staff profile is read fresh on every call.
+ * @param {Firestore} db Firestore instance.
+ * @param {string} uid Caller's Auth UID.
+ * @param {Permission} permission Permission needed.
+ * @return {Promise<Object>} The staff profile. Throws when not allowed.
+ */
+export async function assertPermission(
+  db: Firestore, uid: string, permission: Permission,
+): Promise<Record<string, unknown>> {
+  const staff = (await db.collection("staff").doc(uid).get()).data();
+  if (!staff || staff.active !== true) {
+    throw new HttpsError("permission-denied",
+      "Your staff access is not active. Ask the owner.");
+  }
+  if (!hasPermission(staff, permission)) {
+    throw new HttpsError("permission-denied",
+      `You do not have permission to ${LABELS[permission]}. Ask the owner.`);
+  }
+  return staff;
+}
+
+/**
  * Re-read the caller's staff profile inside the transaction (so a retried
  * transaction, a retried request and an already-open screen all see the
  * latest access) and require one specific permission plus its dependencies.
