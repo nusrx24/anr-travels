@@ -1,7 +1,7 @@
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validatePayment, paymentTotals} from "./payment_validation";
-import {assertLocalDemo, requireActiveOwner, requireSignedIn}
+import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 
 export const recordPayment = onCall({
@@ -31,7 +31,7 @@ export const recordPayment = onCall({
   const paymentRef = bookingRef.collection("payments").doc(paymentId);
   const fingerprint = JSON.stringify({uid, ...input});
   return db.runTransaction(async (tx) => {
-    await requireActiveOwner(tx, db, uid);
+    await requirePermission(tx, db, uid, "recordPayments");
     const previous = await tx.get(paymentRef);
     if (previous.exists) {
       if (previous.get("fingerprint") !== fingerprint) {

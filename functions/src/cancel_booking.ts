@@ -2,7 +2,7 @@ import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {cancellationSeats, checkReservationOwners, receivedAmount}
   from "./cancellation_validation";
-import {assertLocalDemo, requireActiveOwner, requireSignedIn}
+import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 
 export const cancelBooking = onCall({
@@ -25,7 +25,7 @@ export const cancelBooking = onCall({
   const tripRef = db.collection("trips").doc(data.tripId);
   const bookingRef = tripRef.collection("bookings").doc(data.bookingId);
   return db.runTransaction(async (tx) => {
-    await requireActiveOwner(tx, db, uid);
+    await requirePermission(tx, db, uid, "cancelBookings");
     const booking = (await tx.get(bookingRef)).data();
     if (!booking || booking.testOnly !== true ||
         booking.tripId !== data.tripId) {

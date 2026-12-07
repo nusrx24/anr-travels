@@ -1,15 +1,40 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isOwner() {
+    // Staff access. Owners can do everything; coworkers only what the owner
+    // assigned in staff/{uid}.permissions. Keep in sync with
+    // functions/src/permissions.ts and lib/staff/staff_access.dart.
+    function profile() {
+      return get(/databases/$(database)/documents/staff/$(request.auth.uid)).data;
+    }
+    function isActiveStaff() {
       return request.auth != null
         && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
-        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true
-        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'owner';
+        && profile().active == true;
+    }
+    function isOwner() {
+      return isActiveStaff() && profile().role == 'owner';
+    }
+    // Permission p (dependencies are enforced when the owner saves them and
+    // again by every Cloud Function).
+    function can(p) {
+      return isActiveStaff() && (profile().role == 'owner'
+        || (profile().role == 'coworker'
+          && profile().get('permissions', {}).get(p, false) == true));
+    }
+    function canSeeTrips() {
+      return can('viewBookings') || can('manageFleet');
     }
     match /staff/{userId} {
-      allow get: if request.auth != null && request.auth.uid == userId;
-      allow list, create, update, delete: if false;
+      // Everyone can read their own profile (to see their own access);
+      // only owners can see other staff. All changes go through functions.
+      allow get: if (request.auth != null && request.auth.uid == userId)
+        || isOwner();
+      allow list: if isOwner();
+      allow create, update, delete: if false;
+    }
+    match /staff_provisioning/{requestId} {
+      allow read, write: if false;
     }
     match /buses/{busId} {
       function validBus() {
@@ -24,8 +49,8 @@ service cloud.firestore {
           && d.seatCount is int && d.seatCount >= 1 && d.seatCount <= 100
           && d.createdBy == request.auth.uid && d.createdAt == request.time;
       }
-      allow read: if isOwner();
-      allow create: if isOwner() && validBus();
+      allow read: if canSeeTrips();
+      allow create: if can('manageFleet') && validBus();
       allow update, delete: if false;
     }
     match /bus_layout_drafts/{busId} {
@@ -42,9 +67,9 @@ service cloud.firestore {
           && d.updatedBy == request.auth.uid && d.updatedAt == request.time;
       }
       // Draft cells are fully checked by the callable before opening a trip.
-      allow read: if isOwner();
-      allow create: if isOwner() && validDraft() && request.resource.data.revision == 1;
-      allow update: if isOwner() && validDraft()
+      allow read: if can('manageFleet');
+      allow create: if can('manageFleet') && validDraft() && request.resource.data.revision == 1;
+      allow update: if can('manageFleet') && validDraft()
         && request.resource.data.revision == resource.data.revision + 1;
       allow delete: if false;
     }
@@ -69,8 +94,8 @@ service cloud.firestore {
           && d.active == true
           && d.createdBy == request.auth.uid && d.createdAt == request.time;
       }
-      allow read: if isOwner();
-      allow create: if isOwner() && validRoute();
+      allow read: if canSeeTrips();
+      allow create: if can('manageFleet') && validRoute();
       allow update, delete: if false;
     }
     match /trip_drafts/{tripId} {
@@ -89,42 +114,43 @@ service cloud.firestore {
           && d.status == 'draft'
           && d.createdBy == request.auth.uid && d.createdAt == request.time;
       }
-      allow read: if isOwner();
-      allow create: if isOwner() && validTripDraft();
+      allow read: if canSeeTrips();
+      allow create: if can('manageFleet') && validTripDraft();
       allow update, delete: if false;
     }
     // Opened trips are written only by the authenticated backend callable.
     match /trips/{tripId} {
-      allow read: if isOwner();
+      allow read: if canSeeTrips();
       allow write: if false;
     }
     match /trips/{tripId}/bookings/{bookingId} {
-      allow read: if isOwner();
+      allow read: if can('viewBookings');
       allow write: if false;
     }
     match /trips/{tripId}/seat_reservations/{seatId} {
-      allow read: if isOwner();
+      allow read: if can('viewBookings');
       allow write: if false;
     }
     match /trips/{tripId}/bookings/{bookingId}/payments/{paymentId} {
-      allow read: if isOwner();
+      allow read: if can('viewBookings');
       allow write: if false;
     }
     match /trips/{tripId}/bookings/{bookingId}/refunds/{refundId} {
-      allow read: if isOwner();
+      allow read: if can('viewBookings');
       allow write: if false;
     }
     // Cross-trip booking search (collection-group queries from the Bookings
     // tab). Read-only; bookings and their search fields are written only by
     // Cloud Functions.
     match /{path=**}/bookings/{bookingId} {
-      allow read: if isOwner();
+      allow read: if can('viewBookings');
       allow write: if false;
     }
     match /app_meta/{docId} {
-      allow read: if isOwner();
+      allow read: if can('viewBookings');
       allow write: if false;
     }
+    // Staff-management audit history: owners only.
     match /activity_logs/{logId} {
       allow read: if isOwner();
       allow write: if false;

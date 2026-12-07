@@ -1,6 +1,7 @@
 import {getApp} from "firebase-admin/app";
 import {Firestore, Transaction} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
+import {hasPermission, LABELS, Permission} from "./permissions";
 
 export const DEMO_PROJECT_ID = "demo-anr-travels";
 
@@ -51,6 +52,31 @@ export async function assertActiveOwner(
       staff.get("role") !== "owner") {
     throw new HttpsError("permission-denied", "An active owner is required.");
   }
+}
+
+/**
+ * Re-read the caller's staff profile inside the transaction (so a retried
+ * transaction, a retried request and an already-open screen all see the
+ * latest access) and require one specific permission plus its dependencies.
+ * @param {Transaction} tx Current transaction (before any write).
+ * @param {Firestore} db Firestore instance.
+ * @param {string} uid Caller's Auth UID (= staff document ID).
+ * @param {Permission} permission The operation's own permission.
+ * @return {Promise<Object>} The staff profile. Throws when not allowed.
+ */
+export async function requirePermission(
+  tx: Transaction, db: Firestore, uid: string, permission: Permission,
+): Promise<Record<string, unknown>> {
+  const staff = (await tx.get(db.collection("staff").doc(uid))).data();
+  if (!staff || staff.active !== true) {
+    throw new HttpsError("permission-denied",
+      "Your staff access is not active. Ask the owner.");
+  }
+  if (!hasPermission(staff, permission)) {
+    throw new HttpsError("permission-denied",
+      `You do not have permission to ${LABELS[permission]}. Ask the owner.`);
+  }
+  return staff;
 }
 
 /**

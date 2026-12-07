@@ -1,7 +1,7 @@
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateRefund, refundTotals} from "./refund_validation";
-import {assertLocalDemo, requireActiveOwner, requireSignedIn}
+import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 
 /**
@@ -29,7 +29,7 @@ export const recordRefund = onCall({
   const fingerprint = JSON.stringify({uid, ...input.fingerprintFields});
   return db.runTransaction(async (tx) => {
     // Permission is re-checked on every attempt, including retries.
-    const staff = await requireActiveOwner(tx, db, uid);
+    const staff = await requirePermission(tx, db, uid, "recordRefunds");
     const previous = await tx.get(refundRef);
     if (previous.exists) {
       if (previous.get("fingerprint") !== fingerprint) {

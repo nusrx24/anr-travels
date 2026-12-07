@@ -2,7 +2,7 @@ import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateBooking} from "./booking_validation";
 import {bookingSearchFields} from "./booking_search";
-import {assertLocalDemo, requireActiveOwner, requireSignedIn}
+import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 
 // getFirestore is called inside the handler, after index.ts initializes Admin.
@@ -24,7 +24,7 @@ export const bookSeats = onCall({
   const bookingRef = tripRef.collection("bookings").doc(requestId);
   const fingerprint = JSON.stringify({uid, passengerName, phone, seats});
   return db.runTransaction(async (tx) => {
-    await requireActiveOwner(tx, db, uid);
+    await requirePermission(tx, db, uid, "createBookings");
     const existing = await tx.get(bookingRef);
     if (existing.exists) {
       if (existing.get("fingerprint") !== fingerprint) {

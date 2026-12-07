@@ -50,7 +50,7 @@ test('An active owner can search bookings across trips', async () => {
     'app_meta/booking_search')));
 });
 
-test('Coworkers (until Phase C), inactive owners and signed-out users ' +
+test('Coworkers without viewBookings, inactive owners and signed-out users ' +
   'cannot search bookings', async () => {
   for (const ctx of [env.authenticatedContext(coworker),
     env.authenticatedContext(inactive), env.unauthenticatedContext()]) {

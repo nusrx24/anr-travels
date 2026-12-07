@@ -3,7 +3,7 @@ import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateLayout, validateTrip, conflicts,
   TURNAROUND_MINUTES} from "./validation";
-import {assertLocalDemo, requireActiveOwner, requireSignedIn}
+import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 
 initializeApp();
@@ -43,7 +43,7 @@ export const openTrip = onCall({
 
   return db.runTransaction(async (tx) => {
     // Re-read authorization within the transaction, including on retries.
-    await requireActiveOwner(tx, db, uid);
+    await requirePermission(tx, db, uid, "manageFleet");
     const existing = await tx.get(tripRef);
     if (existing.exists) {
       // Same draft ID is the idempotency key. Never allocate a second trip.
@@ -163,3 +163,4 @@ export {cancelBooking} from "./cancel_booking";
 export {recordPayment} from "./record_payment";
 export {recordRefund} from "./record_refund";
 export {backfillBookingSearch} from "./backfill_booking_search";
+export {createStaffAccount, updateStaffAccess} from "./staff_admin";
