@@ -55,7 +55,7 @@ as described.
 **Booking**
 - [ ] The header shows route, departure in Sri Lankan time, bus, and
       "X of Y seats available".
-- [ ] Book 2 seats with name + phone `0771234567`. A green-text confirmation
+- [ ] Book 2 seats with name + phone `0771234567`. A bold confirmation message
       shows a 6-character reference. Seats turn grey with a lock.
 - [ ] Open the same trip in a **second Chrome tab** (same login). Select a seat
       that tab 1 just booked (refresh tab 2 first if it is still white) —
