@@ -91,7 +91,18 @@ class _ReportTabState extends State<_ReportTab>
   }
 
   Future<void> run() async {
-    setState(() { loading = true; error = null; shownRows = pageSize; });
+    setState(() {
+      loading = true;
+      error = null;
+      shownRows = pageSize;
+      // Never leave earlier totals on screen under the new range: if this
+      // request fails (e.g. the range is too long), no totals are shown.
+      if (isCash) {
+        cash = null;
+      } else {
+        tripReport = null;
+      }
+    });
     try {
       final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable(isCash ? 'cashReport' : 'tripReport',
@@ -113,7 +124,7 @@ class _ReportTabState extends State<_ReportTab>
         setState(() => error = e.code == 'permission-denied'
             ? 'You do not have permission to view reports.'
             : '${e.message ?? 'The report could not be created'} '
-                '(${e.code})');
+                'No totals are shown for this range. (${e.code})');
       }
     } catch (_) {
       if (mounted) {

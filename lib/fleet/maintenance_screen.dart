@@ -28,6 +28,19 @@ class MaintenanceBlock {
   bool appliesAt(DateTime now) => active && start != null &&
       !start!.isAfter(now) && (end == null || end!.isAfter(now));
 
+  /// Where the period stands at [now]. A record left open after its
+  /// scheduled end is "Period ended": it no longer blocks anything.
+  String stateAt(DateTime now) {
+    if (!active) {
+      final resolved = (d['resolvedAt'] as Timestamp?)?.toDate();
+      return resolved != null && start != null && resolved.isBefore(start!)
+          ? 'Cancelled before it started' : 'Returned to service';
+    }
+    if (start == null) return 'Not recorded';
+    if (start!.isAfter(now)) return 'Scheduled';
+    return appliesAt(now) ? 'Currently unavailable' : 'Period ended';
+  }
+
   String get periodText => '${formatFriendlyTime(start)} → '
       '${end == null ? 'until returned to service'
           : formatFriendlyTime(end)} (Sri Lankan time)';
@@ -66,8 +79,10 @@ class MaintenanceScreen extends StatelessWidget {
               .compareTo(a.start ?? DateTime(0)));
           final now = DateTime.now();
           final current = blocks.where((b) => b.appliesAt(now)).toList();
-          final upcoming = blocks.where((b) => b.active && !b.appliesAt(now) &&
-              (b.start?.isAfter(now) ?? false)).toList();
+          final upcoming = blocks.where((b) =>
+              b.stateAt(now) == 'Scheduled').toList();
+          final ended = blocks.where((b) =>
+              b.stateAt(now) == 'Period ended').toList();
           final theme = Theme.of(context);
           return Center(child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
@@ -96,12 +111,12 @@ class MaintenanceScreen extends StatelessWidget {
               const SizedBox(height: 12),
               if (!canEdit)
                 Text(StaffAccess.of(context).deny(StaffAccess.manageFleet)!),
-              for (final b in [...current, ...upcoming])
-                blockCard(context, b, canEdit, current: current.contains(b)),
+              for (final b in [...current, ...upcoming, ...ended])
+                blockCard(context, b, canEdit, now),
               const SizedBox(height: 12),
               Text('History', style: theme.textTheme.titleMedium),
               if (blocks.isEmpty) const Text('No maintenance recorded.'),
-              for (final b in blocks) historyCard(context, b),
+              for (final b in blocks) historyCard(context, b, now),
             ]),
           ));
         },
@@ -110,22 +125,31 @@ class MaintenanceScreen extends StatelessWidget {
   }
 
   Widget blockCard(BuildContext context, MaintenanceBlock b, bool canEdit,
-      {required bool current}) {
+      DateTime now) {
+    final state = b.stateAt(now);
+    final ended = state == 'Period ended';
     return Card(child: Padding(
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(current ? 'Current: ${b.reason}' : 'Upcoming: ${b.reason}',
+        Text('$state: ${b.reason}',
             style: const TextStyle(fontWeight: FontWeight.w600)),
         Text(b.periodText),
-        if (b.affectedTripIds.isNotEmpty)
+        if (ended)
+          const Text('The scheduled end has passed, so this period no longer '
+              'blocks trips or bookings. The record is still open: close it '
+              'once the bus is confirmed back in service.')
+        else if (b.affectedTripIds.isNotEmpty)
           Text('${b.affectedTripIds.length} trip(s) need attention: new '
               'bookings paused. Existing bookings are kept.'),
         if (canEdit) Wrap(spacing: 8, children: [
           TextButton.icon(
             onPressed: () => resolve(context, b),
             icon: const Icon(Icons.check_circle_outline),
-            label: Text(current ? 'Return to service now'
-                : 'Cancel this period'),
+            label: Text(switch (state) {
+              'Currently unavailable' => 'Return to service now',
+              'Scheduled' => 'Cancel this period',
+              _ => 'Close this record',
+            }),
           ),
           TextButton.icon(
             onPressed: () => changeEnd(context, b),
@@ -137,7 +161,7 @@ class MaintenanceScreen extends StatelessWidget {
     ));
   }
 
-  Widget historyCard(BuildContext context, MaintenanceBlock b) {
+  Widget historyCard(BuildContext context, MaintenanceBlock b, DateTime now) {
     final changes = (b.d['changes'] as List? ?? const [])
         .whereType<Map>().toList();
     String who(Map c) => '${c['actorName'] ?? 'Name not recorded'}';
@@ -156,7 +180,7 @@ class MaintenanceScreen extends StatelessWidget {
     }
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      title: Text('${b.reason} · ${b.active ? 'active' : 'resolved'}'),
+      title: Text('${b.reason} · ${b.stateAt(now)}'),
       subtitle: Text([b.periodText, for (final c in changes) line(c)]
           .join('\n')),
     );
