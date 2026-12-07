@@ -49,7 +49,8 @@ Status words used below:
 | Seats available on trip cards | Integrated | Server-side count |
 | Coworker accounts and permissions | Integrated, tested (server, rules, HTTP, browser) | Phase C |
 | Staff change history (audit) | Integrated | Owner only |
-| Ticket / confirmation | **Missing** | Phase D |
+| Booking confirmation (print / PDF) | Integrated, tested (unit, rules, browser) | Phase D; public link deferred |
+| Company details for tickets | Integrated | Owner: More → Settings |
 | Reports / daily totals | **Missing** | Phase E |
 | Bus serviceability control | **Missing** | Manual checkbox only (Phase E) |
 | SMS | **Missing** | Needs provider + credentials (Phase F) |
@@ -380,3 +381,42 @@ Staging checks still needed (cannot be proven on the emulator):
 - Optionally point Firebase's email action URL at the app's address, for
   any password emails sent by Firebase itself.
 - Firestore indexes deployed (16 composite + 1 field override).
+
+### Phase D: booking confirmation / ticket (2026-12-07)
+
+**Status: complete for the local emulator (public ticket link deferred).**
+
+- Booking details → **Booking confirmation**: ANR name, company phone and
+  address (when set), booking reference, passenger name, partly hidden
+  phone, route and stops, departure in Sri Lankan time, bus registration
+  and AC/Non-AC, seats, fare, total, received, balance, and status.
+- **Not proof of payment** unless fully paid: it always says "Booking
+  confirmation"; "FULLY PAID" appears only when the balance is zero,
+  otherwise "This is a booking confirmation, not a payment receipt.
+  Balance due: …". Cancelled bookings show CANCELLED, "not valid for
+  travel" and the refund state.
+- Never shown: internal notes, cancellation reasons, staff names, payment
+  or refund references.
+- **Print** and **Download PDF** (A5). The ticket is drawn by Flutter and
+  placed in the PDF as a high-resolution image, because the PDF library
+  cannot shape Tamil/Sinhala text correctly; Flutter can. (Text in the PDF
+  is therefore not selectable.)
+- More → **Settings** (owner): business name, phone, address, footer.
+  Nothing is invented: until filled in, the phone/address are left off the
+  ticket and staff see a reminder that is not printed. Rules: owner-only,
+  validated writes; readable by anyone who can view bookings.
+- New packages: `pdf` 3.13.1 and `printing` 5.15.1 (same maintainer),
+  `web` 1.1.1 (already present, now direct).
+
+Tests: unit (ticket content, payment wording, cancelled tickets, no
+internal reason, phone masking, missing company details, Tamil name at
+phone width), rules (company details), browser (owner enters company
+details; unpaid confirmation wording; PDF downloaded is a real PDF with
+the expected file name; cancelled confirmation without the reason).
+Final run: 55 unit, 96 emulator, 46 Flutter, 5 HTTP, 33 browser — all
+pass.
+
+**Needs from ANR:** the real phone number, address, footer wording, and a
+logo file (the ticket uses a bus icon until then). Also decide whether a
+public ticket link (customer opens it on their phone) is wanted; it needs
+the hosting address first.

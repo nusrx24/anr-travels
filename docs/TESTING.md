@@ -46,7 +46,7 @@ npm run build
 cd ..\e2e
 npm run http        # server actions over HTTP with real sign-in tokens
 npm run build-app   # builds a test copy of the app (about 1 minute)
-npm run ui          # drives the app in Chrome: expect "30 UI checks passed"
+npm run ui          # drives the app in Chrome: expect "33 UI checks passed"
 ```
 
 Screenshots of every step are saved in `e2e\screenshots\`. If a step fails,
@@ -226,3 +226,18 @@ Use a fully paid booking (e.g. Rs. 3,200), then cancel it.
 - [ ] Type a booking reference → that booking's full history opens.
 - [ ] Sign in as a coworker with "View trips and bookings": booking
       **Activity history** works; More has no Activity history.
+
+## 8. Manual checklist: booking confirmation (Phase D)
+
+- [ ] More → **Settings**: enter ANR's real phone and address → Save.
+- [ ] Open an unpaid booking → **Booking confirmation**: shows ANR
+      details, reference, passenger, partly hidden phone, route, Sri Lankan
+      departure, bus, seats, amounts and "This is a booking confirmation,
+      not a payment receipt."
+- [ ] Record the full payment and reopen: "FULLY PAID".
+- [ ] A cancelled booking: "CANCELLED … not valid for travel" and the
+      refund state; the cancellation reason is **not** shown.
+- [ ] **Download PDF** saves `ANR-booking-XXXXXX.pdf`; open it and check it
+      is readable when printed on A5/A4. **Print** opens the print dialog.
+- [ ] A Tamil or Sinhala passenger name prints correctly.
+- [ ] On a phone-sized window the ticket scales down and stays readable.

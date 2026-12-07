@@ -9,6 +9,7 @@ import 'common/format.dart';
 import 'models/booking.dart';
 import 'staff/staff_access.dart';
 import 'history/history_screens.dart';
+import 'ticket/ticket_screen.dart';
 
 class PaymentScreen extends StatefulWidget {
   const PaymentScreen({
@@ -290,9 +291,17 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   Text('Reference ${data.shortRef} (full: ${data.id})'),
                   Text('Booking: ${bookingStatusLabel(data.status)}',
                       style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
+                  const SizedBox(height: 4),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => TicketScreen(
+                              tripId: widget.tripId,
+                              bookingId: widget.bookingId))),
+                      icon: const Icon(Icons.confirmation_number_outlined),
+                      label: const Text('Booking confirmation'),
+                    ),
+                    OutlinedButton.icon(
                       onPressed: () => Navigator.of(context).push(
                           MaterialPageRoute(builder: (_) => BookingHistoryScreen(
                               tripId: widget.tripId,
@@ -300,7 +309,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       icon: const Icon(Icons.history),
                       label: const Text('Activity history'),
                     ),
-                  ),
+                  ]),
                   const SizedBox(height: 16),
                   Text('Booking total: ${formatMoney(data.totalMinor)}'),
                   Text('Received: ${formatMoney(data.paidMinor)} · '

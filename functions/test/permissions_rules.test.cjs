@@ -174,6 +174,31 @@ test('Nobody can write, edit or delete history', async () => {
   }
 });
 
+test('Company details: owner edits (validated); ticket printers read',
+  async () => {
+    const company = (name, patch = {}) => setDoc(doc(db(name),
+      'settings/company'), {businessName: 'ANR Travels', phone: '065 222',
+      address: 'Eravur', footer: '', updatedBy: uid(name),
+      updatedAt: serverTimestamp(), ...patch});
+    await assertSucceeds(company('owner'));
+    for (const name of ['viewer', 'cashier', 'fleet', 'none', 'disabled']) {
+      await assertFails(company(name));
+    }
+    await assertFails(company('owner', {businessName: ''}));
+    await assertFails(company('owner', {phone: 'x'.repeat(41)}));
+    await assertFails(company('owner', {logoUrl: 'http://evil'}));
+    await assertFails(company('owner', {updatedBy: uid('viewer')}));
+    await assertFails(setDoc(doc(db('owner'), 'settings/other'),
+      {businessName: 'x', phone: '', address: '', footer: '',
+        updatedBy: uid('owner'), updatedAt: serverTimestamp()}));
+    for (const name of ['owner', 'viewer', 'cashier']) {
+      await assertSucceeds(getDoc(doc(db(name), 'settings/company')));
+    }
+    for (const name of ['fleet', 'none', 'disabled', 'anon']) {
+      await assertFails(getDoc(doc(db(name), 'settings/company')));
+    }
+  });
+
 test('Only fleet managers (and owners) can add buses', async () => {
   const bus = (name, id) => setDoc(doc(db(name), 'buses/' + id), {
     registration: id, name: 'Bus', isAc: true, seatCount: 40,

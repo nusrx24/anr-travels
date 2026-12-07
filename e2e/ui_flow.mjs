@@ -496,6 +496,67 @@ try {
     await page.goBack();
   });
 
+  // ---- Phase D: booking confirmation ----
+  await check("owner-sets-company-details", async () => {
+    await page.goBack(); // Activity history → main screen
+    await navTab("More").click();
+    await chip("Settings");
+    await see("Printed on booking confirmations");
+    await type("Phone number", "065 222 2222");
+    await type("Address", "Main Street, Eravur");
+    await click("Save company details");
+    await see("Saved. New confirmations use these details.");
+    await page.goBack();
+  });
+
+  await check("unpaid-booking-confirmation-and-pdf", async () => {
+    await navTab("More").click();
+    await chip("Activity History");
+    await see("Ravi Coworker created this booking");
+    await page.getByRole("button", {name: "Open booking", exact: true})
+      .first().click(); // Coworker Passenger: confirmed, nothing paid
+    await click("Booking confirmation");
+    await see("Reference:");
+    await see("CONFIRMED");
+    await see("Coworker Passenger");
+    await see("Tel: 065 222 2222");
+    await see("This is a booking confirmation, not a payment receipt. " +
+      "Balance due: Rs. 1,600.00.");
+    const [download] = await Promise.all([
+      page.waitForEvent("download", {timeout: 30000}),
+      click("Download PDF"),
+    ]);
+    const pdf = await readFile(await download.path());
+    if (pdf.subarray(0, 4).toString() !== "%PDF" || pdf.length < 5000) {
+      throw new Error(`Not a usable PDF (${pdf.length} bytes).`);
+    }
+    if (!/^ANR-booking-\w{6}\.pdf$/.test(download.suggestedFilename())) {
+      throw new Error("Unexpected file name " + download.suggestedFilename());
+    }
+    await page.goBack();
+    await page.goBack();
+  });
+
+  await check("cancelled-booking-confirmation", async () => {
+    await see("E2E Owner recorded a cash refund of Rs. 2,200.00");
+    // Fathima's cancelled, fully refunded booking.
+    await page.getByRole("button", {name: "Open booking", exact: true})
+      .nth(1).click();
+    await click("Booking confirmation");
+    await see("CANCELLED");
+    await see("This booking was cancelled and is not valid for travel.");
+    await see("Refunded in full: Rs. 3,200.00");
+    const shown = await page.evaluate(() => document.body.innerText + " " +
+      [...document.querySelectorAll("[aria-label]")]
+        .map((e) => e.getAttribute("aria-label")).join(" "));
+    if (shown.includes("Passenger changed plans")) {
+      throw new Error("The internal cancellation reason is on the ticket.");
+    }
+    await snap("cancelled-ticket");
+    await page.goBack();
+    await page.goBack();
+  });
+
   // ---- Phone-sized screen (390 x 844) ----
   // A fresh session at phone size (resizing a running page leaves Flutter's
   // accessibility positions stale, which only affects automation).

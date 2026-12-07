@@ -207,19 +207,31 @@ end-to-end checks.
   are only issued for active staff. Audit records who issued a link, never
   the link itself.
 
-## Phase D — booking confirmation / ticket
+## Phase D — booking confirmation / ticket (DONE 2026-12-07, public link deferred)
 
-- In-app confirmation view, printable and shareable as a PDF
-  (`pdf` + `printing` packages; work on web and Android).
-- Clearly titled **Booking confirmation**, with payment shown as
-  "Received / Balance". It is not a payment receipt unless fully paid, and
-  says so.
-- Company name, phone, address and footer come from an owner-editable
-  `settings/company` document. **Needs from ANR:** phone number, address,
-  logo file, any required wording.
-- Public ticket link: **deferred** (needs hosting decision). If added: random
-  token document in a separate `public_tickets` collection with only ticket
-  fields; staff collections stay private.
+- **Company details** (`settings/company`): business name, phone, address
+  and footer text, edited by the owner (More → Settings), validated by
+  rules (owner writes only; readable with `viewBookings` to print tickets).
+  Nothing is invented: until ANR provides them, missing details are left
+  off the ticket and staff see a reminder. **Needs from ANR:** phone,
+  address, logo file, any required wording.
+- **Booking confirmation** (booking details → "Booking confirmation"):
+  ANR name, booking reference, passenger name and partly hidden phone,
+  route, Sri Lankan departure time, bus registration, seats, fare, total,
+  received, balance, and status. Cancelled bookings show CANCELLED (no
+  longer valid for travel) and the refund state. Internal notes,
+  cancellation reasons, staff names and payment references are not shown.
+- **Not proof of payment** unless fully paid: the ticket always says
+  "Booking confirmation"; a "FULLY PAID" mark appears only when the balance
+  is zero, otherwise it states "This is not a payment receipt".
+- **Print / PDF**: the ticket is drawn by Flutter (correct Tamil/Sinhala
+  text shaping, which the PDF library cannot do), captured as a
+  high-resolution image and placed in an A5 PDF (`pdf` 3.13.1 +
+  `printing` 5.15.1) for **Print** and **Download PDF** (web) / share
+  (Android).
+- Public ticket link: **deferred** (needs hosting decision). If added:
+  random token document in a separate `public_tickets` collection with only
+  ticket fields; staff collections stay private.
 
 ## Phase E — operating controls and reports
 

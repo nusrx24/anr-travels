@@ -158,6 +158,26 @@ service cloud.firestore {
       allow read: if isOwner();
       allow write: if false;
     }
+    // Company details printed on booking confirmations. Owners edit them;
+    // anyone who can view bookings can read them (to print tickets).
+    match /settings/{docId} {
+      function validCompany() {
+        let d = request.resource.data;
+        let fields = ['businessName', 'phone', 'address', 'footer',
+          'updatedBy', 'updatedAt'];
+        return docId == 'company'
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.businessName is string && d.businessName.size() >= 1
+          && d.businessName.size() <= 100
+          && d.phone is string && d.phone.size() <= 40
+          && d.address is string && d.address.size() <= 200
+          && d.footer is string && d.footer.size() <= 300
+          && d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+      }
+      allow read: if can('viewBookings');
+      allow create, update: if isOwner() && validCompany();
+      allow delete: if false;
+    }
     match /app_meta/{docId} {
       allow read: if can('viewBookings');
       allow write: if false;
