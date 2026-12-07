@@ -1,0 +1,309 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/material.dart';
+import '../history/booking_history.dart';
+import '../staff/staff_access.dart';
+import 'sms_message.dart';
+
+HttpsCallable _fn(String name) =>
+    FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable(name,
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 70)));
+
+String _newId() => FirebaseFirestore.instance.collection('_').doc().id;
+
+/// One message: type, status, masked number, times and explanation.
+class MessageTile extends StatelessWidget {
+  const MessageTile({super.key, required this.message, this.showBooking = false,
+    this.onChanged});
+  final SmsMessage message;
+  final bool showBooking;
+  final VoidCallback? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = message;
+    final colors = Theme.of(context).colorScheme;
+    final problem = m.status == 'failed' || m.status == 'unknown';
+    return Card(child: ListTile(
+      leading: Icon(switch (m.status) {
+        'accepted' || 'delivered' => Icons.mark_email_read_outlined,
+        'failed' => Icons.error_outline,
+        'unknown' => Icons.help_outline,
+        'skipped' => Icons.block,
+        _ => Icons.schedule_send_outlined,
+      }, color: problem ? colors.error : null),
+      title: Text('${m.kindLabel} · ${m.statusLabel}'),
+      subtitle: Text([
+        if (showBooking) 'Booking ${m.shortRef}',
+        'To ${m.recipient} · ${m.timeLabel}',
+        m.explanation,
+        if (m.requestedByName != null) 'Resend asked by ${m.requestedByName}',
+      ].where((s) => s.isNotEmpty).join('\n')),
+      isThreeLine: true,
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () async {
+        await showDialog<void>(context: context,
+            builder: (_) => MessageDetailsDialog(message: m));
+        onChanged?.call();
+      },
+    ));
+  }
+}
+
+/// The exact text with its length estimate, every attempt, any review, and
+/// (when allowed) resend or review actions.
+class MessageDetailsDialog extends StatelessWidget {
+  const MessageDetailsDialog({super.key, required this.message});
+  final SmsMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = message;
+    final access = StaffAccess.of(context);
+    final review = m.review;
+    return AlertDialog(
+      title: Text(m.kindLabel),
+      content: SizedBox(width: 480, child: SingleChildScrollView(child:
+          Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${m.statusLabel}. ${m.explanation}',
+            style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        Text('To ${m.recipient}\n${m.timeLabel}'),
+        if (m.providerRef != null) Text('Provider reference: ${m.providerRef}'),
+        if (m.provider == 'notifylk' && m.status == 'accepted')
+          const Text('Notify.lk gives no message reference; find it in its '
+              'dashboard log by time and number.'),
+        const SizedBox(height: 12),
+        const Text('Message text', style: TextStyle(
+            fontWeight: FontWeight.w600)),
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.all(10),
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: Text(m.text),
+        ),
+        Text(m.lengthLabel),
+        const SizedBox(height: 12),
+        Text('Attempts: ${m.attempts}', style: const TextStyle(
+            fontWeight: FontWeight.w600)),
+        for (final a in m.attemptLog)
+          Text('Attempt ${a['attempt'] ?? '?'}: '
+              '${formatFriendlyTime((a['at'] as Timestamp?)?.toDate())} · '
+              '${switch (a['outcome']) {
+                'accepted' => 'accepted',
+                'retry' => 'not taken, will retry',
+                'failed' => 'refused',
+                _ => 'no clear answer',
+              }}'),
+        if (review != null) ...[
+          const SizedBox(height: 12),
+          Text('Reviewed by ${review['byName'] ?? 'name not recorded'} on '
+              '${formatFriendlyTime((review['at'] as Timestamp?)?.toDate())}: '
+              '${review['outcome'] == 'sent' ? 'found in the Notify.lk log'
+                  : 'not in the Notify.lk log'}'
+              '${'${review['note'] ?? ''}'.isEmpty ? ''
+                  : '. Note: ${review['note']}'}'),
+        ],
+        if (m.settled && !access.can(StaffAccess.resendMessages))
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text('Resend: ${access.deny(StaffAccess.resendMessages)}'),
+          ),
+      ]))),
+      actions: [
+        if (m.status == 'unknown' && access.isOwner)
+          TextButton(
+            onPressed: () => _review(context, m),
+            child: const Text('Record what the log shows'),
+          ),
+        if (m.settled && access.can(StaffAccess.resendMessages))
+          TextButton(
+            onPressed: () => _resend(context, m),
+            child: const Text('Send again…'),
+          ),
+        FilledButton(onPressed: () => Navigator.pop(context),
+            child: const Text('Close')),
+      ],
+    );
+  }
+
+  Future<void> _resend(BuildContext context, SmsMessage m) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final ok = await showDialog<bool>(context: context,
+        builder: (_) => _ResendDialog(message: m));
+    if (ok != true) return;
+    try {
+      final result = await _fn('resendMessage').call({
+        'messageId': m.id, 'requestId': _newId(), 'confirmDuplicate': true});
+      navigator.pop();
+      messenger.showSnackBar(SnackBar(content: Text(
+          (result.data as Map)['alreadyRequested'] == true
+              ? 'This resend was already requested.'
+              : 'Queued again. Its status appears in the list.')));
+    } on FirebaseFunctionsException catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('Not resent: ${e.message ?? e.code}')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Result unknown. '
+          'Refresh and check the list before trying again.')));
+    }
+  }
+
+  Future<void> _review(BuildContext context, SmsMessage m) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final input = await showDialog<({String outcome, String note})>(
+        context: context, builder: (_) => _ReviewDialog(message: m));
+    if (input == null) return;
+    try {
+      await _fn('reviewMessageOutcome').call({'messageId': m.id,
+        'requestId': _newId(), 'outcome': input.outcome,
+        'note': input.note});
+      navigator.pop();
+      messenger.showSnackBar(const SnackBar(content: Text('Recorded.')));
+    } on FirebaseFunctionsException catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('Not recorded: ${e.message ?? e.code}')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Result unknown. '
+          'Refresh before trying again.')));
+    }
+  }
+}
+
+class _ResendDialog extends StatefulWidget {
+  const _ResendDialog({required this.message});
+  final SmsMessage message;
+
+  @override
+  State<_ResendDialog> createState() => _ResendDialogState();
+}
+
+class _ResendDialogState extends State<_ResendDialog> {
+  bool understood = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.message;
+    return AlertDialog(
+      title: const Text('Send this message again?'),
+      content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${m.kindLabel} to ${m.recipient}.'),
+        const SizedBox(height: 8),
+        Text(m.status == 'accepted' || m.status == 'unknown'
+            ? 'The passenger may already have this message and may receive '
+                'another copy.'
+            : 'The passenger may receive this message twice if an earlier '
+                'try reached them.'),
+        const Text('The same text is sent. Your name and the time are '
+            'recorded. Test-mode limits still apply.'),
+        CheckboxListTile(contentPadding: EdgeInsets.zero, value: understood,
+            onChanged: (v) => setState(() => understood = v ?? false),
+            title: const Text('I understand the passenger may get another '
+                'copy.')),
+      ]))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false),
+            child: const Text('Go back')),
+        FilledButton(onPressed: understood
+            ? () => Navigator.pop(context, true) : null,
+            child: const Text('Send again')),
+      ],
+    );
+  }
+}
+
+class _ReviewDialog extends StatefulWidget {
+  const _ReviewDialog({required this.message});
+  final SmsMessage message;
+
+  @override
+  State<_ReviewDialog> createState() => _ReviewDialogState();
+}
+
+class _ReviewDialogState extends State<_ReviewDialog> {
+  String? outcome;
+  final note = TextEditingController();
+
+  @override
+  void dispose() {
+    note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.message;
+    return AlertDialog(
+      title: const Text('What does the Notify.lk log show?'),
+      content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Open the Notify.lk dashboard log and look for a message to '
+            '${m.recipient} around ${formatFriendlyTime(m.createdAt)} '
+            '(Sri Lankan time).'),
+        RadioGroup<String>(
+          groupValue: outcome,
+          onChanged: (v) => setState(() => outcome = v),
+          child: const Column(children: [
+            RadioListTile<String>(value: 'sent', contentPadding: EdgeInsets.zero,
+                title: Text('It is in the log (sent)')),
+            RadioListTile<String>(value: 'not_sent',
+                contentPadding: EdgeInsets.zero,
+                title: Text('It is not in the log')),
+          ]),
+        ),
+        TextField(controller: note, maxLength: 200,
+            decoration: const InputDecoration(labelText: 'Note (optional)')),
+      ]))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context),
+            child: const Text('Go back')),
+        FilledButton(onPressed: outcome == null ? null : () => Navigator.pop(
+            context, (outcome: outcome!, note: note.text.trim())),
+            child: const Text('Record')),
+      ],
+    );
+  }
+}
+
+/// A booking's text messages, newest first (live).
+class BookingMessages extends StatelessWidget {
+  const BookingMessages({super.key, required this.tripId,
+    required this.bookingId});
+  final String tripId;
+  final String bookingId;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('message_outbox')
+          .where('bookingKey', isEqualTo: '$tripId/$bookingId').snapshots(),
+      builder: (context, snap) {
+        final messages = [
+          for (final d in snap.data?.docs ?? const <
+              QueryDocumentSnapshot<Map<String, dynamic>>>[])
+            SmsMessage(d.id, d.data()),
+        ]..sort((a, b) => (b.createdAt ?? DateTime(0))
+            .compareTo(a.createdAt ?? DateTime(0)));
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Text messages (${messages.length})',
+              style: Theme.of(context).textTheme.titleLarge),
+          if (snap.hasError)
+            const Text('Could not load text messages.')
+          else if (!snap.hasData)
+            const LinearProgressIndicator()
+          else if (messages.isEmpty)
+            const Text('No text messages for this booking. (Bookings made '
+                'before text messages were added have none.)'),
+          for (final m in messages) MessageTile(message: m),
+        ]);
+      },
+    );
+  }
+}

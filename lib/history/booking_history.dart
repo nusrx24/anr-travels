@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../common/format.dart';
+import '../messages/sms_message.dart';
 
 /// One line of a booking's activity history, in plain language.
 ///
@@ -122,6 +123,21 @@ HistoryEntry describeEvent(String id, Map<String, dynamic> e,
             ? 'Refund complete: nothing more owed'
             : 'Refund remaining: ${formatMoney(remaining)}');
       }
+    case 'sms_resend_requested':
+      kind = 'message';
+      title = '$who asked to send the '
+          '${messageKindLabel(e['messageKind']).toLowerCase()} text message '
+          'again';
+      if (_str(e['recipientMasked']) != null) {
+        details.add('To ${e['recipientMasked']}');
+      }
+    case 'sms_outcome_reviewed':
+      kind = 'message';
+      title = '$who reviewed a text message whose outcome was unknown';
+      details.add(e['outcome'] == 'sent'
+          ? 'Found in the Notify.lk log'
+          : 'Not in the Notify.lk log');
+      if (_str(e['note']) != null) details.add('Note: ${e['note']}');
     default:
       kind = 'other';
       title = '$who: ${e['action'] ?? 'unknown action'}';
@@ -244,4 +260,6 @@ const activityActions = <({String? value, String label})>[
   (value: 'payment_recorded', label: 'Payment recorded'),
   (value: 'booking_cancelled', label: 'Booking cancelled'),
   (value: 'refund_recorded', label: 'Refund recorded'),
+  (value: 'sms_resend_requested', label: 'Text message resent'),
+  (value: 'sms_outcome_reviewed', label: 'Text message reviewed'),
 ];

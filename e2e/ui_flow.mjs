@@ -207,6 +207,20 @@ async function see(pattern, timeout = 30000) {
     return new RegExp(src, flg).test(parts.join("\n"));
   }, [source, flags], {timeout});
 }
+/** Scroll the page (lazy lists build rows only when near the screen) until
+ *  text matching `pattern` exists, then wait for it. */
+async function scrollUntil(pattern, dy = 600) {
+  const size = page.viewportSize();
+  await page.mouse.move(size.width / 2, size.height / 2);
+  const found = () => page.getByText(pattern).or(page.getByLabel(pattern))
+    .first().count();
+  for (let i = 0; i < 12; i++) {
+    if (await found()) break;
+    await page.mouse.wheel(0, dy);
+    await page.waitForTimeout(400);
+  }
+  await see(pattern);
+}
 async function check(name, fn) {
   try {
     await fn();
@@ -338,6 +352,39 @@ try {
     await see("E2E Owner created this booking");
     await see("(Sri Lankan time)");
     await see(/Staff ID: \w+/);
+    await page.goBack(); // → booking details
+  });
+
+  // ---- Phase F: text messages (SIMULATED provider; nothing is sent) ----
+  await check("booking-text-messages", async () => {
+    await scrollUntil("Text messages (4)");
+    // One per event: confirmation, cancellation and two refunds.
+    await see(/Booking confirmation · Simulated \(not sent\)/);
+    await see(/Cancellation notice · Simulated \(not sent\)/);
+    await see(/Refund recorded · Simulated \(not sent\)/);
+    await see("To +94 77 *** 4567");
+    await see("Simulated only: no text message was sent to the passenger.");
+    await chip(/^Cancellation notice · Simulated/);
+    await see("Refund owed to you: Rs. 3,200.00 (not yet returned).");
+    await see(/\d SMS parts? \(estimate; standard text, \d+ characters\)/);
+    await click("Close");
+  });
+
+  await check("resend-latest-message-with-warning", async () => {
+    await chip(/^Refund recorded · Simulated/); // newest first
+    await see("Your refund is complete.");
+    await click("Send again…");
+    await see("Send this message again?");
+    await see(/may already have this message and may receive another copy/);
+    await chip(/^I understand the passenger may get another copy/);
+    await click("Send again");
+    await see("Queued again. Its status appears in the list.");
+    await see(/Refund recorded \(resent copy\) · Simulated \(not sent\)/);
+    await see("Resend asked by E2E Owner");
+    await scrollUntil("Activity history", -600);
+    await click("Activity history");
+    await see("E2E Owner asked to send the refund recorded text message " +
+      "again");
     await page.goBack();
     await page.goBack();
   });
@@ -685,6 +732,22 @@ try {
     await page.goBack();
   });
 
+  await check("owner-text-message-queue", async () => {
+    await navTab("More").click();
+    await chip("Text Messages");
+    await see("Mode: Simulated: nothing is sent to passengers");
+    await see("Approved test numbers: none");
+    await see(/Notify.lk does not report delivery/);
+    await see(/Simulated \(not sent\)/);
+    await click("Process due messages now");
+    await see(/Checked \d+ due message\(s\)/);
+    await chip("Failed");
+    await see("No messages.");
+    await chip("Accepted");
+    await see(/Booking [A-Z0-9_-]{6}\b/);
+    await page.goBack();
+  });
+
   // ---- Phone-sized screen (390 x 844) ----
   // A fresh session at phone size (resizing a running page leaves Flutter's
   // accessibility positions stale, which only affects automation).
@@ -725,6 +788,22 @@ try {
     await see("Refunds returned (2)");
     await snap("phone-refund-history");
     await page.goBack();
+    await scrollUntil(/Text messages \(\d+\)/);
+    await see(/Refund recorded \(resent copy\)/);
+    await snap("phone-booking-text-messages");
+    await page.goBack();
+  });
+
+  await check("phone-text-message-queue", async () => {
+    await navTab("More").click();
+    await chip("Text Messages");
+    await see("Mode: Simulated: nothing is sent to passengers");
+    await see(/Simulated \(not sent\)/);
+    await snap("phone-text-message-queue");
+    await chip(/^Refund recorded \(resent copy\)/);
+    await see(/1 SMS part \(estimate/);
+    await snap("phone-text-message-details");
+    await click("Close");
     await page.goBack();
   });
 
@@ -752,7 +831,7 @@ try {
     await chip("Buses & Seats");
     await click("Maintenance & availability");
     await see("Maintenance: available now");
-    await see("Brake repair · resolved");
+    await see("Brake repair · Returned to service");
     await snap("phone-maintenance-history");
     await page.goBack();
     await page.goBack();

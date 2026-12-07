@@ -12,6 +12,7 @@ import 'staff/staff_screen.dart';
 import 'history/history_screens.dart';
 import 'ticket/company_screen.dart';
 import 'reports/reports_screen.dart';
+import 'messages/message_queue_screen.dart';
 import 'common/browser_url.dart';
 import 'staff/set_password_screen.dart';
 import 'buses_screen.dart';
@@ -177,7 +178,7 @@ class _MainScreenState extends State<MainScreen> {
       icon: Icons.bar_chart_outlined,
     ),
     (
-      name: 'SMS History',
+      name: 'Text Messages',
       icon: Icons.sms_outlined,
     ),
     (
@@ -338,6 +339,10 @@ class _MainScreenState extends State<MainScreen> {
 
           if (feature.name == 'Reports') {
             return const ReportsScreen();
+          }
+
+          if (feature.name == 'Text Messages') {
+            return const MessageQueueScreen();
           }
 
           return FeatureScreen(
@@ -543,9 +548,11 @@ class HomePage extends StatelessWidget {
         const SizedBox(height: 24),
         const Text(
           'Local test version: buses, layouts, routes, trips, bookings, '
-          'booking search, payments, cancellations, refund instalments and '
-          'coworker permissions work on the local emulator. Tickets, '
-          'reports and SMS are not implemented yet.',
+          'booking search, payments, cancellations, refund instalments, '
+          'coworker permissions, booking confirmations, reports, bus '
+          'maintenance and the text message queue work on the local '
+          'emulator. Text messages are simulated unless a controlled test '
+          'is set up on the server.',
           style: TextStyle(color: Colors.black54),
         ),
       ],

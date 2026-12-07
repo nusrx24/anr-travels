@@ -240,7 +240,8 @@ class _TripsScreenState extends State<TripsScreen> {
             child: const Text(
               'Review each trip before opening it for bookings (local test '
               'only). Open a trip to book seats, record payments, cancel '
-              'and refund. SMS is not set up yet. Showing the latest 50 '
+              'and refund. Text messages are queued automatically; each '
+              'booking shows their status. Showing the latest 50 '
               'trips by departure date.',
             ),
           ),

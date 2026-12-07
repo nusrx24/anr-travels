@@ -71,6 +71,71 @@ test("Owner flow over HTTP: open → book → pay → cancel → rebook → refu
       ["next_" + tag, "next_" + tag]);
   });
 
+/**
+ * Wait until a message settles (the emulator's trigger sends it after the
+ * business transaction commits).
+ * @param {string} id Message ID.
+ * @return {Promise<Object>} Message data.
+ */
+async function settled(id) {
+  for (let i = 0; i < 60; i++) {
+    const m = (await db.collection("message_outbox").doc(id).get()).data();
+    if (m && !["queued", "processing"].includes(m.status)) return m;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error("Message did not settle: " + id);
+}
+
+test("Text messages: queued with the change, sent after commit by the " +
+  "SIMULATED provider; resend and owner tools are permission-checked",
+async () => {
+  const id = "sms_" + tag;
+  await callHttp("bookSeats", {tripId: trip.tripId, requestId: id,
+    passengerName: "Sms Passenger", phone: "0771119876", seats: [5, 6]},
+  ownerToken);
+  const key = (event) => `${trip.tripId}~${id}~${event}`;
+  const confirmed = await settled(key("confirmed"));
+  assert.equal(confirmed.status, "accepted");
+  assert.equal(confirmed.provider, "simulated");
+  assert.match(confirmed.providerRef, /^SIM-/);
+  assert.match(confirmed.text, /Seats 05 and 06/);
+  await callHttp("cancelBooking", {tripId: trip.tripId, bookingId: id,
+    reason: "SMS test", expectedPaidMinor: 0}, ownerToken);
+  assert.equal((await settled(key("cancelled"))).status, "accepted");
+  const all = await db.collection("message_outbox")
+    .where("bookingKey", "==", `${trip.tripId}/${id}`).get();
+  assert.equal(all.size, 2);
+
+  // Owner-only tools and settings; nothing secret in the answer.
+  const status = await callHttp("smsSettingsStatus", {}, ownerToken);
+  assert.equal(status.mode, "simulated");
+  assert.equal(status.deliveryReports, false);
+  assert.doesNotMatch(JSON.stringify(status), /api_?key|not-set|user_?id/i);
+  const swept = await callHttp("processMessageQueue", {}, ownerToken);
+  assert.equal(typeof swept.tried, "number");
+  const email = `viewer-${tag}@e2e.test`;
+  await createStaff(email, password, {active: true, role: "coworker",
+    permissions: {viewBookings: true}});
+  const viewer = await signIn(email, password);
+  for (const name of ["smsSettingsStatus", "processMessageQueue",
+    "checkSmsAccount"]) {
+    await assert.rejects(callHttp(name, {}, viewer),
+      {status: "PERMISSION_DENIED"});
+  }
+  const resend = {messageId: key("cancelled"), requestId: "rs" + tag,
+    confirmDuplicate: true};
+  await assert.rejects(callHttp("resendMessage", resend, viewer),
+    {status: "PERMISSION_DENIED"});
+  await assert.rejects(callHttp("resendMessage", {...resend,
+    messageId: key("confirmed")}, ownerToken),
+  {status: "FAILED_PRECONDITION"}); // the booking is cancelled
+  const copy = await callHttp("resendMessage", resend, ownerToken);
+  const sent = await settled(copy.messageId);
+  assert.equal(sent.status, "accepted");
+  assert.equal(sent.resendOf, key("cancelled"));
+  // Clients can never write the queue directly (rules), only read it.
+});
+
 test("Disabling a staff profile blocks the next request", async () => {
   const email = `coworker-${tag}@e2e.test`;
   const uid = await createStaff(email, password, {active: true, role: "owner"});

@@ -26,6 +26,7 @@ class StaffAccess {
   static const recordRefunds = 'recordRefunds';
   static const manageFleet = 'manageFleet';
   static const viewReports = 'viewReports';
+  static const resendMessages = 'resendMessages';
 
   /// Every permission, in display order, with its label and dependencies.
   static const all = <({String key, String label, List<String> requires})>[
@@ -40,6 +41,8 @@ class StaffAccess {
         requires: [viewBookings]),
     (key: manageFleet, label: 'Manage buses, routes and trips', requires: []),
     (key: viewReports, label: 'View reports', requires: [viewBookings]),
+    (key: resendMessages, label: 'Resend customer text messages (SMS)',
+        requires: [viewBookings]),
   ];
 
   static List<String> requiresOf(String key) =>

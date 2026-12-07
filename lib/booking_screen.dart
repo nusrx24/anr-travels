@@ -219,7 +219,8 @@ class _BookingScreenState extends State<BookingScreen> {
             'Reference ${bookingId.substring(bookingId.length - 6)
                 .toUpperCase()}. '
             'Total ${formatMoney((data['totalMinor'] as num).toInt())}, '
-            'nothing received yet. No SMS has been sent.';
+            'nothing received yet. A confirmation text message was queued; '
+            'its status is in the booking details.';
         selected.clear();
         name.clear();
         phone.clear();
@@ -407,7 +408,8 @@ class _BookingScreenState extends State<BookingScreen> {
                       ],
                       const SizedBox(height: 8),
                       const Text('A booked seat is held for the whole trip. '
-                          'SMS is not set up yet; inform passengers by phone.'),
+                          'One confirmation text message is queued per '
+                          'booking; check its status before relying on it.'),
                       const SizedBox(height: 12),
                       const Text('White: available · Blue: selected · '
                           'Grey with lock: booked. Availability is checked '

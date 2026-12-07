@@ -9,6 +9,7 @@ import 'common/format.dart';
 import 'models/booking.dart';
 import 'staff/staff_access.dart';
 import 'history/history_screens.dart';
+import 'messages/message_widgets.dart';
 import 'ticket/ticket_screen.dart';
 
 class PaymentScreen extends StatefulWidget {
@@ -200,7 +201,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
             ? 'This payment had already been saved. It was not counted '
                 'twice. Receipt ${data['paymentId']}.'
             : 'Payment saved. Receipt ${data['paymentId']}. '
-                'No SMS has been sent.');
+                'No text message is sent for payments.');
       }
     } on FirebaseFunctionsException catch (e) {
       // Only explicit validation/authorization rejections unlock editing.
@@ -428,6 +429,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
                             (doc.data()['balanceMinorAfter'] as int?) ?? 0)}'
                         ' · Receipt ${doc.id}'),
                   )),
+                if (data != null) ...[
+                  const SizedBox(height: 24),
+                  BookingMessages(tripId: widget.tripId,
+                      bookingId: widget.bookingId),
+                ],
               ]),
             )),
       ),
