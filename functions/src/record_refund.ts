@@ -1,9 +1,15 @@
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
-import {validateRefund, refundAmount} from "./refund_validation";
+import {validateRefund, refundTotals} from "./refund_validation";
 import {assertLocalDemo, requireActiveOwner, requireSignedIn}
   from "./guards";
 
+/**
+ * Records money already returned to a passenger for a cancelled booking.
+ * Each call records ONE instalment as an immutable entry
+ * `refunds/{requestId}`; the request ID makes retries safe. Recordkeeping
+ * only: no money is transferred, and seat reservations are never touched.
+ */
 export const recordRefund = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
@@ -19,45 +25,61 @@ export const recordRefund = onCall({
   const db = getFirestore();
   const bookingRef = db.collection("trips").doc(input.tripId)
     .collection("bookings").doc(input.bookingId);
-  // This version supports one FULL refund, never partial refund instalments.
-  const refundRef = bookingRef.collection("refunds").doc("full_refund");
-  const fingerprint = JSON.stringify({uid, ...input});
+  const refundRef = bookingRef.collection("refunds").doc(input.requestId);
+  const fingerprint = JSON.stringify({uid, ...input.fingerprintFields});
   return db.runTransaction(async (tx) => {
-    await requireActiveOwner(tx, db, uid);
+    // Permission is re-checked on every attempt, including retries.
+    const staff = await requireActiveOwner(tx, db, uid);
     const previous = await tx.get(refundRef);
     if (previous.exists) {
       if (previous.get("fingerprint") !== fingerprint) {
         throw new HttpsError("already-exists",
-          "The refund has already been recorded. Check refund history.");
+          "This refund request was already used with different details. " +
+          "Check the refund history before recording again.");
       }
-      return {refundId: "full_refund", alreadyRecorded: true};
+      return {refundId: input.requestId, alreadyRecorded: true,
+        amountMinor: previous.get("amountMinor")};
     }
     const booking = (await tx.get(bookingRef)).data();
     if (!booking || booking.tripId !== input.tripId) {
       throw new HttpsError("not-found", "Booking not found.");
     }
-    let amountMinor;
+    let totals;
     try {
-      amountMinor = refundAmount(booking, input.expectedRefundMinor);
+      totals = refundTotals(booking, input);
     } catch (e) {
       throw new HttpsError("failed-precondition",
         e instanceof Error ? e.message : "Review refund details.");
     }
     const now = FieldValue.serverTimestamp();
     tx.create(refundRef, {
-      amountMinor, method: input.method, reference: input.reference,
-      currency: "LKR", recordedBy: uid, recordedAt: now,
-      testOnly: true, fingerprint,
+      amountMinor: totals.amountMinor, method: input.method,
+      reference: input.reference, currency: "LKR", kind: input.kind,
+      previousRefundedMinor: input.expectedRefundedMinor,
+      refundedMinorAfter: totals.refundedMinorAfter,
+      remainingMinorAfter: totals.remainingMinorAfter,
+      recordedBy: uid,
+      recordedByName: typeof staff.name === "string" ? staff.name : null,
+      recordedAt: now, testOnly: true, fingerprint,
     });
+    // refundDueMinor (entitlement) and paidMinor (money received) are
+    // deliberately NOT written.
     tx.update(bookingRef, {
-      refundedMinor: amountMinor, refundStatus: "refunded",
+      refundedMinor: totals.refundedMinorAfter,
+      refundStatus: totals.refundStatus,
       refundRecordedAt: now, refundRecordedBy: uid,
     });
-    tx.create(bookingRef.collection("events").doc("full_refund"), {
-      action: "refund_recorded", amountMinor, method: input.method,
-      actorUid: uid, at: now,
-    });
-    // Refund recording NEVER reads or writes seat reservations.
-    return {refundId: "full_refund", alreadyRecorded: false};
+    tx.create(bookingRef.collection("events").doc("refund_" + input.requestId),
+      {
+        action: "refund_recorded", refundId: input.requestId,
+        amountMinor: totals.amountMinor, method: input.method,
+        refundedMinorAfter: totals.refundedMinorAfter,
+        refundStatus: totals.refundStatus, actorUid: uid, at: now,
+      });
+    return {refundId: input.requestId, alreadyRecorded: false,
+      amountMinor: totals.amountMinor,
+      refundedMinor: totals.refundedMinorAfter,
+      remainingMinor: totals.remainingMinorAfter,
+      refundStatus: totals.refundStatus};
   });
 });

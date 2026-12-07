@@ -59,14 +59,15 @@ export async function assertActiveOwner(
  * @param {Transaction} tx Current transaction (before any write).
  * @param {Firestore} db Firestore instance.
  * @param {string} uid Caller's Auth UID (= staff document ID).
- * @return {Promise<void>} Throws when access is denied.
+ * @return {Promise<Object>} The staff profile. Throws when access is denied.
  */
 export async function requireActiveOwner(
   tx: Transaction, db: Firestore, uid: string,
-): Promise<void> {
+): Promise<Record<string, unknown>> {
   const staff = await tx.get(db.collection("staff").doc(uid));
   if (!staff.exists || staff.get("active") !== true ||
       staff.get("role") !== "owner") {
     throw new HttpsError("permission-denied", "An active owner is required.");
   }
+  return staff.data() as Record<string, unknown>;
 }

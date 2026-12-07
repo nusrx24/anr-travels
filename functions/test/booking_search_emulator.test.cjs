@@ -10,7 +10,8 @@ if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host) ||
   throw new Error('Use a local demo-anr-travels Firestore emulator only.');
 }
 process.env.FUNCTIONS_EMULATOR = 'true';
-process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
+// Only a placeholder for the emulator guard; the test runner's own value wins.
+process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9399';
 const {Timestamp, getFirestore} = require('firebase-admin/firestore');
 const {bookSeats, cancelBooking, recordPayment, backfillBookingSearch}
   = require('../lib/index.js');
@@ -49,7 +50,8 @@ const book = (tripId, id, name, seats, tel = phone()) =>
 function search({status, refundPending, token, tripId, day, limit = 25,
   after}) {
   let q = db.collectionGroup('bookings');
-  q = refundPending ? q.where('refundStatus', '==', 'pending')
+  q = refundPending ? q.where('refundStatus', 'in',
+    ['pending', 'partially_refunded'])
     : q.where('status', '==', status);
   if (token) q = q.where('searchTokens', 'array-contains', token);
   if (tripId) q = q.where('tripId', '==', tripId);

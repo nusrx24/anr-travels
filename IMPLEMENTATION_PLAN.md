@@ -20,7 +20,7 @@ existing code. No rewrite. Current status lives in `PROJECT_STATUS.md`.
   when read, so the current emulator data keeps working.
 - Each phase ends with tests, a `PROJECT_STATUS.md` update and a git commit.
 
-## Phase A — finish and verify the existing booking flow (in progress)
+## Phase A — finish and verify the existing booking flow (DONE 2026-12-07)
 
 | # | Work | Files |
 |---|---|---|
@@ -71,24 +71,107 @@ before cancelled history.
   queries work.
 - Trip cards show seats sold / available (from the trip's reservations).
 
-## Phase C — coworkers and permissions
+## Phase C — refund instalments, coworkers and permissions (in progress)
 
-- `staff/{authUid}` gains `permissions` map. Capabilities:
-  `viewBookings`, `createBookings`, `cancelBookings`, `recordPayments`,
-  `recordRefunds`, `manageFleet`, `viewReports`, `manageStaff`.
-  Active owners implicitly have all of them. `manageStaff` itself is owner-only.
-- One server helper `requireCapability(tx, uid, cap)` used by every callable,
-  re-read inside the transaction. One rules function `can(cap)` used by every
-  read rule.
-- Callables `createStaffAccount` (Admin SDK creates the Auth user without a
-  password and returns a one-time password-setup link for the owner to share),
-  `updateStaffAccess`, `setStaffActive` (also disables the Auth user and revokes
-  refresh tokens). Guards: owner-only, no self-escalation, cannot demote or
-  disable the last active owner.
-- App: permissions delivered from the live `StaffGate` listener, so changes
-  apply to open screens immediately; buttons explain missing permission.
-- Tests: rules tests per capability; handler tests for escalation and
-  last-owner protection.
+### C1. Refund instalments ("Return part" / "Return full balance")
+
+Business rule (unchanged): a cancellation creates a refund entitlement equal
+to the full amount actually received (`refundDueMinor = paidMinor`), no fee.
+New: staff may return that money in several instalments.
+
+Data (no migration needed; existing documents stay valid):
+
+| Field / document | Before | After |
+|---|---|---|
+| `refunds/{id}` | one fixed `full_refund` document | one **immutable entry per instalment**, ID = client request ID (idempotency key). Legacy `full_refund` documents stay and are shown as an instalment |
+| `refundedMinor` | 0 or the full amount | cumulative total returned |
+| `refundStatus` | `pending` / `refunded` / `not_required` | adds `partially_refunded` (0 < returned < entitlement) |
+| `refundDueMinor` | entitlement | unchanged, never modified |
+| `paidMinor`, `payments/*` | money received | never modified by refunds |
+
+`recordRefund` (rewritten, same name):
+- Input: `requestId`, `amountMinor`, `expectedRefundedMinor` (the total
+  returned that staff reviewed), `kind` (`part` / `full_balance`), method,
+  reference (required for bank), `confirmedReturned: true`.
+- One transaction: re-check permission, return the existing entry if the
+  request ID was already recorded (same details) or reject it (different
+  details); reject if the returned total changed since review (stale
+  screen, including a stale "full balance"); reject amounts ≤ 0, above the
+  remaining balance, or not whole minor units; create the entry; update
+  cumulative totals and status; write a booking event. Never reads or
+  writes seat reservations.
+- Legacy payload (old app, no `requestId`) is still accepted and maps to the
+  old `full_refund` entry with the old fingerprint, so an unconfirmed old
+  request can still be retried safely.
+
+App: cancelled-booking details get **Return part** and **Return full
+balance** buttons. Both open one dialog: the amount (prefilled for full
+balance), Cash/Bank, a reference (bank), a "money already returned" tick
+box and a summary before **Record**. The exact request is saved in browser
+storage before sending; while unresolved, new refund actions are disabled
+and "Retry same refund record" is shown. Refund history lists every
+instalment with amount, method, reference, Sri Lankan time and who recorded
+it. The Bookings tab "Refund pending" filter covers `pending` and
+`partially_refunded` (`refundStatus in [...]`, same indexes).
+
+### C2. Permissions
+
+Roles: `owner` (everything, including staff management) and `coworker`
+(only the permissions assigned). A new coworker has **no** permissions.
+
+| Permission | Allows | Requires |
+|---|---|---|
+| `viewBookings` | Read trips, seat maps, bookings, booking search, payment and refund history; read buses/routes/trip drafts (to show trip details) | — |
+| `createBookings` | `bookSeats` | `viewBookings` |
+| `cancelBookings` | `cancelBooking` (creates refund liability; does NOT allow recording refunds) | `viewBookings` |
+| `recordPayments` | `recordPayment` | `viewBookings` |
+| `recordRefunds` | `recordRefund` (both shortcuts) | `viewBookings` |
+| `manageFleet` | Create buses, layouts, routes, trip drafts; `openTrip`; read trips | — |
+| `viewReports` | Reports (Phase E) | `viewBookings` |
+| Staff management, "Update search" | Owner only | — |
+
+Enforcement:
+- Server: `requireCapability(tx, db, uid, cap)` re-reads `staff/{uid}` inside
+  every transaction (so retries and already-open screens are re-checked),
+  requires `active == true`, and checks the permission **and** its
+  dependencies. Each callable names its own permission; there is no generic
+  "is staff" check.
+- Rules: `can(p)` (active owner, or active coworker with `permissions[p]`)
+  on every read, including the collection-group booking search and the
+  payment/refund history. All writes to bookings, money and staff stay
+  denied. Client-created buses/routes/drafts need `manageFleet`.
+- App: the live staff-profile listener provides permissions to every screen;
+  missing permissions hide navigation or disable actions with the reason.
+
+Owner callables:
+- `createStaffAccount(requestId, name, email)`: the Auth user gets a
+  deterministic UID derived from the request ID (so a retry cannot create a
+  second account) and no password; the staff profile is a coworker with no
+  permissions; returns a one-time password-setup link that the owner gives
+  to the coworker. No email is sent. Reusing a request ID with different
+  details, or an email that already has a login, is rejected.
+- `updateStaffAccess(uid, role, active, permissions, expectedRevision)`:
+  validates permission names and dependencies; an owner cannot change their
+  own role or access; at least one active owner must remain; concurrent
+  edits are rejected by revision. Disabling also disables the Auth login and
+  revokes sessions; the staff profile check blocks protected actions
+  immediately, even if that step fails.
+- Audit: `activity_logs` entries (category `staff`) for account creation
+  and every access change (before/after, actor, server time). Bookings keep
+  their `events` history for creation, cancellation, payments and each
+  refund instalment (actor UID + server time).
+
+Tests: refund instalments (partial+partial, partial+rest, full, advance,
+bad amounts, concurrency, retries, same ID different details, stale full
+balance, legacy records, search filter, rebooking); per-permission allow and
+deny for every callable and rule; cancel-without-refund; revoked and
+disabled users retrying; last-owner protection; duplicate provisioning;
+HTTP and browser flows (owner creates coworker, coworker signs in with
+limited actions, partial refunds in the UI).
+
+Order of commits: (1) refund backend + tests, (2) refund UI + search
+filter, (3) provisioning + server/rules permissions + tests, (4) coworker UI +
+end-to-end checks.
 
 ## Phase D — booking confirmation / ticket
 

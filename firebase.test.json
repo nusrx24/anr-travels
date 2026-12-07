@@ -7,6 +7,9 @@
     "firestore": {
       "port": 8185
     },
+    "auth": {
+      "port": 9399
+    },
     "hub": {
       "port": 4410
     },

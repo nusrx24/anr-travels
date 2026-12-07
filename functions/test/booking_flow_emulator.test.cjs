@@ -11,7 +11,8 @@ if (process.env.GCLOUD_PROJECT !== 'demo-anr-travels') {
   throw new Error('Use the isolated demo-anr-travels test project only.');
 }
 process.env.FUNCTIONS_EMULATOR = 'true';
-process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
+// Only a placeholder for the emulator guard; the test runner's own value wins.
+process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9399';
 const {Timestamp, getFirestore} = require('firebase-admin/firestore');
 const {openTrip, bookSeats, cancelBooking, recordPayment}
   = require('../lib/index.js');
