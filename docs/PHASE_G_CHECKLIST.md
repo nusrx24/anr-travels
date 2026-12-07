@@ -1,0 +1,117 @@
+# Phase G checklist: staging, then a controlled pilot
+
+Nothing here is done yet. Each item needs the owner's approval before it
+touches a real Firebase project. Production text message sending stays
+**disabled in code** until a reviewed change and explicit authorisation
+(section 10).
+
+Order: decisions (1) → code changes for real environments (2) → a
+separate **staging** project (3-9, 11) → acceptance with ANR staff (12) →
+go / no-go (13). Production follows the same steps after staging passes.
+
+## 1. Owner decisions
+- [ ] Blaze (pay-as-you-go) plan for staging and production, with budget
+      alerts (Cloud Functions, schedules and exports require it).
+- [ ] Separate staging and production projects (never share data).
+- [ ] Region for Firestore and Functions (currently `us-central1`; a
+      region nearer Sri Lanka, e.g. `asia-south1`, is faster). Firestore's
+      location cannot be changed later.
+- [ ] Who is the first production owner.
+- [ ] Payment after departure: confirm or change the provisional policy.
+- [ ] Company phone, address, footer and logo for confirmations.
+- [ ] Public ticket links: wanted or not (not built).
+- [ ] SMS: paid Notify.lk account, approved ANR sender ID, approved message
+      wording; ANR to confirm any consent or regulatory requirements for
+      customer SMS.
+
+## 2. Code changes before any real project
+- [ ] Replace the emulator-only guard (`assertLocalDemo`) and the
+      `testOnly` coupling with an explicit environment setting
+      (`demo` / `staging` / `production`); production writes
+      `testOnly: false` and refuses test records.
+- [ ] One-time owner bootstrap script (Admin SDK, run once, no password in
+      source).
+- [ ] Keep `SMS_MODE=production` refused until section 10 is signed off.
+- [ ] Review: no passenger names, phone numbers or message text in logs.
+
+## 3. Staging authentication
+- [ ] Forged, expired and other-project ID tokens are rejected by every
+      callable (the emulator cannot test this).
+- [ ] Disabling a staff member blocks their next action and signs them out.
+- [ ] Authorised domains contain only the staging/production hosts.
+- [ ] Password policy (length/complexity) set in Firebase Auth.
+- [ ] Consider App Check for the callables.
+
+## 4. Password setup links
+- [ ] The owner-issued setup link opens the app's own password page on the
+      real host (custom action URL / domain).
+- [ ] How long a link stays valid; a used or expired link is refused.
+- [ ] Issuing a new link for a forgotten password works; old links stop
+      working.
+- [ ] No setup code or password appears in logs, history or analytics.
+
+## 5. Firestore rules and indexes
+- [ ] Deploy `firestore.rules` and `firestore.indexes.json` to staging
+      (21 composite indexes, 3 field overrides); wait until all are built.
+- [ ] Rules spot-check on staging with an owner, a limited coworker and a
+      disabled account (each screen loads or is refused as expected).
+- [ ] Run "Update search" once if bookings existed before search.
+
+## 6. Hosting
+- [ ] Release build of the web app on Firebase Hosting (HTTPS).
+- [ ] Emulator settings are off in the release build (no
+      `USE_FIREBASE_EMULATORS`).
+- [ ] Cache headers so staff get new versions; a rollback to the previous
+      release is rehearsed.
+- [ ] Android Chrome (phone), desktop Chrome/Edge; printing from both.
+
+## 7. Backups and restore
+- [ ] Scheduled Firestore exports to a Cloud Storage bucket (and/or
+      point-in-time recovery), with a retention period.
+- [ ] A restore rehearsed on staging, with the steps written down.
+- [ ] Who may start a restore, and how the app is paused meanwhile.
+
+## 8. Secrets and configuration
+- [ ] `NOTIFYLK_USER_ID`, `NOTIFYLK_API_KEY`, `SMS_TEST_RECIPIENTS` in
+      Secret Manager per project; only the Functions service account can
+      read them.
+- [ ] Create a NEW Notify.lk API key for staging/production (do not reuse
+      the key used in local testing).
+- [ ] `SMS_MODE`, `SMS_SENDER_ID`, `SMS_TEST_DAILY_LIMIT` set per project;
+      staging stays `simulated` or `test`.
+- [ ] `git ls-files` contains no `.secret.local`, `.env.local` or keys.
+
+## 9. Permissions
+- [ ] Review the permission list with ANR (who may book, cancel, take
+      payments, record refunds, manage the fleet, view reports, resend
+      text messages); coworkers start with none.
+- [ ] Rehearse adding, limiting, disabling and re-enabling a coworker.
+- [ ] At least one active owner always remains.
+
+## 10. Text messages in production (only after sign-off)
+- [ ] Controlled Notify.lk test passed (docs/TESTING.md §12) and recorded.
+- [ ] Paid account, approved ANR sender ID, credits and low-balance alert.
+- [ ] Reviewed code change that allows `production` mode, plus explicit
+      written authorisation from the owner.
+- [ ] Cloud Scheduler runs the 5-minute retry/recovery sweep.
+- [ ] Daily check of "Outcome unknown" and "Failed" messages assigned to a
+      person.
+
+## 11. Monitoring
+- [ ] Alerts for Cloud Function errors, Firestore errors and budget.
+- [ ] A view of text messages "Failed" / "Outcome unknown" per day.
+- [ ] Logs checked for personal data before the pilot.
+
+## 12. Customer acceptance with ANR staff
+- [ ] Real bus seat layouts entered and checked against the buses.
+- [ ] A full day's workflow on staging: trips, bookings, payments,
+      cancellations, refunds, maintenance.
+- [ ] One day's cash report matched to the cash book.
+- [ ] Confirmations printed on the office printer; Tamil and Sinhala names.
+- [ ] Phone use by staff; wording understood; problems recorded and fixed.
+- [ ] Owner sign-off.
+
+## 13. Go / no-go
+- [ ] All items above done or explicitly accepted as a risk by the owner.
+- [ ] Deployment and rollback steps written; owner approves the date.
+- [ ] Nothing is deployed without that explicit approval.

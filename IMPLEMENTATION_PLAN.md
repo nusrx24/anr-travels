@@ -315,15 +315,22 @@ Design (functions/src/sms_*.ts):
   set for Notify.lk), failed, unknown, skipped (not sent, with reason).
   Timeouts, lost answers, 5xx and interrupted attempts → **unknown**, never
   retried automatically; the owner checks the Notify.lk log and records
-  the result. Only clear "not processed" failures (429, 503, connection
-  refused/DNS) retry, 3 attempts in total. Invalid number, insufficient
-  credit, refused sender or credentials → failed at once.
+  the result. Retries (3 attempts in total) happen only when
+  non-acceptance is established: the connection was never made, or HTTP
+  429. 503 and every other 5xx, resets and unrecognised answers are
+  unknown. An explicit refusal (status error/failed) is failed at once;
+  its wording only picks the explanation.
 - Modes (server env `SMS_MODE`): `simulated` (default; no network),
   `test` (Notify.lk; only numbers in the `SMS_TEST_RECIPIENTS` secret;
   `SMS_TEST_DAILY_LIMIT`, default 5, max 20), `production` (refused in this
   version). Credentials only in secrets (`NOTIFYLK_USER_ID`,
   `NOTIFYLK_API_KEY`); sent in the POST body, never in a URL; logs hold
   only message ID, outcome code and a masked detail.
+- Each message records the mode it was created in and is sent only in
+  that mode (switching modes never sends older messages). In test mode
+  the owner must approve each message ("Send this test message…");
+  allowlist and daily limit still apply. Automated end-to-end tests
+  refuse to run unless the mode is simulated.
 - Resend needs the new permission "Resend customer text messages" (off by
   default), creates a linked message plus a booking history event, and
   checks the booking as it is now (no confirmation after cancellation or
@@ -353,12 +360,15 @@ Remaining (needs ANR / staging):
   procedure documented and rehearsed.
 - Release build, deployment and rollback instructions; mobile-browser and
   desktop checks.
+- Full checklist: docs/PHASE_G_CHECKLIST.md (staging authentication,
+  password setup, indexes, hosting, backups/restore, secrets,
+  permissions, monitoring, customer acceptance).
 - **Nothing is deployed without explicit owner approval.**
 
 ## Production blockers (must be resolved before real use)
 
 1. Callables refuse to run outside the emulator; `testOnly` coupling (Phase G).
-2. Coworker permissions missing; only owners can act (Phase C).
+2. (Resolved in Phase C: coworker permissions.)
 3. Cloud Functions in production require the **Blaze (pay-as-you-go)** plan —
    owner decision and billing alert.
 4. Functions region `us-central1` vs the production Firestore location — must
@@ -382,8 +392,8 @@ Remaining (needs ANR / staging):
     a one-time bootstrap script (no password in source); all other staff
     are then added in the app.
 9. No backup/restore procedure for production data yet.
-10. Browser tests cover the main desktop flow only; phone-sized layouts
-    and Android still need manual checks.
+10. Browser tests cover desktop and phone-sized Chrome; Android devices
+    and real printers still need manual checks.
 
 ## Dependencies between phases
 

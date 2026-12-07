@@ -13,7 +13,7 @@ This builds the Functions, runs the pure validation tests, then starts a
 **separate, temporary** Firestore emulator (port 8185) and Auth emulator
 (port 9399) and runs the transaction, permission and security-rule tests
 against them. It never touches your working emulators (8085 / 9099), so it
-is safe to run while the app is running. Expect about 72 unit and 131
+is safe to run while the app is running. Expect about 73 unit and 134
 emulator tests, all `pass`, and `Script exited successfully`.
 
 Flutter checks:
@@ -47,6 +47,7 @@ cd ..\e2e
 npm run http        # server actions over HTTP with real sign-in tokens
 npm run build-app   # builds a test copy of the app (about 1 minute)
 npm run ui          # drives the app in Chrome: expect "47 UI checks passed"
+# Both refuse to start if functions\.env.local sets SMS_MODE=test.
 ```
 
 Screenshots of every step are saved in `e2e\screenshots\`. If a step fails,
@@ -295,50 +296,92 @@ Default settings: nothing is sent to anyone.
 - [ ] More → **Text Messages** (owner): "Mode: Simulated", filters, and
       **Process due messages now**.
 
-## 12. Controlled Notify.lk test (only with the owner's approval)
+## 12. Controlled Notify.lk test (only with the owner's explicit approval)
 
-Sends at most a few real SMS from your Notify.lk free credits to YOUR
-approved phone. Customer numbers are refused by the server in test mode.
-Never paste the user ID or API key into chat, code, Git or screenshots.
+At most **one** real SMS from your Notify.lk free credits to your own
+approved phone. The server enforces all of this, whatever the app sends:
+- only messages created **after** test mode is switched on are eligible
+  (older, historical and simulated messages are never sent);
+- only numbers in `SMS_TEST_RECIPIENTS`;
+- nothing is sent until the owner presses **Send this test message…** on
+  that message and ticks the authorisation box;
+- the daily limit `SMS_TEST_DAILY_LIMIT` (use `1` for this test);
+- an unclear result ("Outcome unknown") is never sent again automatically.
 
-0. **Preview first (simulated).** With the normal settings, book one seat
-   on a test trip using your own phone number. Open its message and read
-   the text and the SMS-part estimate. Try a Tamil name too if you want to
-   check Unicode.
-1. Notify.lk dashboard → **Settings**: note your **User ID** and **API key**.
-2. Stop the emulators (`Ctrl+C`, wait for the export).
-3. Edit `functions\.secret.local` (git-ignored) and replace the values:
-   ```
-   NOTIFYLK_USER_ID=your-user-id
-   NOTIFYLK_API_KEY=your-api-key
-   SMS_TEST_RECIPIENTS=07XXXXXXXX
-   ```
-   (your approved number; separate several with commas)
-4. Create `functions\.env.local` (git-ignored) containing:
-   ```
-   SMS_MODE=test
-   SMS_SENDER_ID=NotifyDEMO
-   SMS_TEST_DAILY_LIMIT=3
-   ```
-   `NotifyDEMO` is Notify.lk's test sender name (case sensitive). Do not
-   use it for OTPs or real customer messages.
-5. Rebuild and start the emulators (section 2 commands).
-6. App → More → **Text Messages**: expect "Mode: Test", account details
-   "set", your number masked, "Test sends today: 0 of 3". Press **Check
-   Notify.lk account**: "account active, balance …" (no SMS is sent).
-7. Book ONE seat for your approved number. Within seconds the message
-   should read **Accepted by provider**. Check: your phone receives it; the
-   Notify.lk log shows it as "Sent"; the text matches the preview; how many
-   credits it used.
-8. Optional: cancel it (second SMS). Stop when "Test sends today" reaches
-   the limit; further messages show "Not sent: today's test sending limit".
-9. If a message shows **Failed** or **Outcome unknown**, do not resend.
-   Note the time and the line "SMS not accepted" in the emulator window
-   (it shows only a code and a masked detail), check the Notify.lk log, and
-   report both.
-10. **Switch back:** delete `functions\.env.local` (or set
-    `SMS_MODE=simulated`) and put `not-set` back in all three lines of
-    `functions\.secret.local`. Restart and confirm "Mode: Simulated".
+### Private configuration (names only; fill in the values yourself)
+
+`functions\.secret.local` (secrets; git-ignored):
+```
+NOTIFYLK_USER_ID=<your Notify.lk user ID>
+NOTIFYLK_API_KEY=<your Notify.lk API key>
+SMS_TEST_RECIPIENTS=<your approved mobile number, e.g. 07XXXXXXXX>
+```
+`functions\.env.local` (settings, not secret; git-ignored):
+```
+SMS_MODE=test
+SMS_SENDER_ID=NotifyDEMO
+SMS_TEST_DAILY_LIMIT=1
+```
+- Check both are ignored (shows only file names, never contents):
+  `git check-ignore -v functions/.secret.local functions/.env.local`
+  → two lines ending in `*.local`.
+- Save as plain UTF-8 (the VS Code default). Never paste the values into
+  chat, code, screenshots or Git.
+- `NotifyDEMO` is Notify.lk's test sender name (case sensitive); never use
+  it for OTPs or customer messages.
+- The automated end-to-end tests refuse to run while `.env.local` says
+  `SMS_MODE=test`.
+
+### Steps
+
+1. Stop the emulators properly: `Ctrl+C` in their window, wait for the
+   export. (If a new start says ports are "taken", an old emulator is still
+   running in another window: stop that one the same way.)
+2. Fill in the two files above.
+3. Start the emulators and the app (section 2).
+4. **Confirm the settings:** More → **Text Messages** shows "Mode: Test:
+   Notify.lk, approved test numbers only", account details "set", approved
+   test numbers = only your number, masked (`+94 7X *** XXXX`), and "Test
+   sends today: 0 of 1".
+5. **Check the account (no SMS):** press **Check Notify.lk account** →
+   "account active, balance …". Note the balance.
+6. **Create the message (nothing is sent yet):** on a test trip, book ONE
+   seat with a short name (e.g. "Test") and your approved number. Booking
+   details → Text messages: "Booking confirmation · Held for owner approval
+   (test)".
+7. **Preview:** tap it. Read the exact text and "1 SMS part (estimate…)".
+8. **Send, only when you authorise it:** **Send this test message…** → read
+   the text → tick "I authorise sending this one test SMS" → **Send one
+   SMS**. Expected: "Notify.lk accepted it".
+9. **Compare and record** (table below): the app's status; the Notify.lk
+   dashboard log (status "Sent", time); your phone (received, time, sender
+   name, text identical); the balance after (press **Check Notify.lk
+   account** again) and the credits used.
+10. If it shows **Outcome unknown** or **Failed**: do NOT send again. Check
+    the Notify.lk log; for "unknown", press **Record what the log shows**.
+    Copy the emulator line that starts with "SMS not accepted" (it holds
+    only a code and a masked detail).
+11. **Return to simulated mode:** delete `functions\.env.local`; set the
+    three lines in `functions\.secret.local` back to `not-set`; restart the
+    emulators. Text Messages must show "Mode: Simulated" and account
+    details "not set". Messages created during the test now read "Not sent:
+    … different text message settings"; nothing more is sent. If the API
+    key was ever shared, create a new one in Notify.lk.
+
+### Result record (sanitised: no credentials, number masked)
+
+| Check | Result |
+|---|---|
+| Date and time (Sri Lankan time) | |
+| Mode, test number (masked) and daily limit shown | |
+| Account check: active, balance before | |
+| Preview: characters and estimated SMS parts | |
+| App status after sending | |
+| Notify.lk log status and time | |
+| Phone received? Time, sender name | |
+| Text identical to the preview? | |
+| Balance after; credits used | |
+| Back in simulated mode (verified) | |
 
 ## Troubleshooting: "Could not create the PDF"
 

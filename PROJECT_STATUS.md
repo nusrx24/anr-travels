@@ -589,3 +589,96 @@ Limitations:
 - The emulator does not run the 5-minute retry schedule; use "Process due
   messages now".
 - Production needs the 3 new indexes deployed (21 composite and 3 field overrides in total).
+
+### Phase F hardening and Phase G readiness (2026-12-08)
+
+**Status: ready for ONE controlled Notify.lk test. No real SMS has been
+sent. Production sending stays disabled in code.**
+
+Found in the retry and mode review, and fixed:
+- HTTP 503 was retried, but a gateway can return it after the message
+  reached Notify.lk → now "Outcome unknown".
+- Refusal wording such as "too many requests" caused a retry → now only
+  an explanation, never a retry.
+- Unrecognised answers (unreadable non-2xx, JSON without a clear status,
+  an unexpected status such as "queued", "success" with an error code)
+  were "failed" → now "Outcome unknown".
+- Switching to test mode could have sent older queued messages, including
+  ones waiting after a SIMULATED failure → every message now records the
+  mode it was created in and is only sent in that mode.
+- Automated end-to-end tests would have followed a `.env.local` test mode
+  → they now refuse to run unless the mode is simulated.
+
+New safeguard: in test mode each message is **held** until the owner
+presses "Send this test message…" for it and ticks an authorisation box;
+approving twice never sends twice. Retries now happen only when the
+connection was never made or Notify.lk answered HTTP 429.
+
+Tests (final run, 2026-12-08; simulated provider and fakes only):
+
+| Suite | Result |
+|---|---|
+| `npm run lint`, `npm run build`, `flutter analyze` | Pass / no issues |
+| Unit tests | 73 / 73 |
+| Emulator handler + rules tests | 134 / 134 |
+| `flutter test` | 61 / 61 |
+| HTTP with real sign-in tokens | 6 / 6 |
+| Real app in Chrome (desktop, phone, PDF) | 47 / 47 |
+
+New coverage: every HTTP status 100-599 with sample bodies may retry only
+on 429; connection resets and socket/body timeouts are unknown; a crash
+after Notify.lk accepted (redelivered trigger, two sweeps) sends once;
+switching to test mode never sends untouched, simulated-failure or
+pre-mode messages, even if approved; test messages are not simulated after
+switching back; owner-only approval, explicit confirmation, no second
+send, daily limit 1; approval dialog on a phone screen.
+
+**Simulated features verified (local emulator):**
+- One message per booking, cancellation and refund, written with the
+  change; no duplicates on retries; nothing for failed operations or for
+  bookings made before Phase F.
+- Wording: confirmation vs payment, refund owed vs refund returned; Sri
+  Lankan time; rupee format; no links; Unicode detection and SMS-part
+  estimate.
+- Sending after commit; per-booking order; cancelled-before-sent
+  confirmations skipped; old messages not sent; concurrent workers; crash
+  recovery as "unknown"; bounded retries; owner review of unknown results.
+- Test-mode allowlist, daily limit, owner approval, mode separation;
+  production and invalid settings send nothing.
+- Resend with permission, warning and history; owner queue and settings
+  screens on desktop and phone; Firestore rules (no client writes).
+
+**Real Notify.lk checks: all PENDING (controlled test not run yet):**
+- [ ] Credentials accepted (account check, no SMS).
+- [ ] The send endpoint accepts the POST form body (the docs allow GET or
+      POST but show only GET examples).
+- [ ] One confirmation received on the approved phone; Notify.lk log shows
+      "Sent"; the app shows "Accepted by provider".
+- [ ] Credits used per standard SMS.
+- [ ] Unicode charging (only if a Tamil/Sinhala test is approved later).
+- [ ] Real failure answers (low balance, invalid number, unapproved
+      sender): not tested, so their wording-based explanations are
+      unconfirmed; they never cause a retry.
+- Delivery to the phone can never be confirmed by the app: Notify.lk does
+  not report it.
+
+**Controlled test result:** not run yet. Record it with the table in
+docs/TESTING.md §12 (masked number, no credentials).
+
+**Remaining staging and production blockers** (details and order in
+docs/PHASE_G_CHECKLIST.md):
+1. Owner decisions: Blaze plan and budget alerts, separate staging
+   project, region, first owner, payment-after-departure policy, company
+   details, public ticket links.
+2. Code still runs only on the local emulator (`assertLocalDemo`,
+   `testOnly`); an explicit environment setting and an owner bootstrap
+   script are needed.
+3. Staging checks: forged/expired tokens, disabled accounts, password
+   setup links on the real host, rules and 21 + 3 indexes deployed.
+4. Hosting, backups with a rehearsed restore, Secret Manager (with a NEW
+   Notify.lk key), monitoring and alerts.
+5. Text messages: controlled test, paid account, approved ANR sender ID,
+   approved wording, reviewed change to allow production sending.
+6. Customer acceptance with ANR staff: real seat layouts, a full working
+   day, cash report vs cash book, printing, phones, sign-off.
+7. Android and real printers not tested.
