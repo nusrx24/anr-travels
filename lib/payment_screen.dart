@@ -5,6 +5,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'common/format.dart';
+import 'models/booking.dart';
 
 class PaymentScreen extends StatefulWidget {
   const PaymentScreen({
@@ -29,7 +31,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
   bool busy = false;
   bool storageReady = false;
   bool tripOpen = false;
-  Map<String, dynamic>? booking;
+  Booking? booking;
   Map<String, dynamic>? pending;
   List<QueryDocumentSnapshot<Map<String, dynamic>>> payments = [];
   String? error;
@@ -96,11 +98,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
       const source = GetOptions(source: Source.server);
       final trip = (await FirebaseFirestore.instance
           .collection('trips').doc(widget.tripId).get(source)).data();
-      final data = (await bookingRef.get(source)).data();
-      if (data == null || data['totalMinor'] is! int ||
-          data['paidMinor'] is! int) {
-        throw StateError('Booking payment data is invalid.');
-      }
+      final data = Booking.fromSnapshot(await bookingRef.get(source));
       final history = await bookingRef.collection('payments').get(source);
       if (!mounted) return;
       setState(() {
@@ -126,24 +124,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
-  String money(int n) => 'Rs. ${(n / 100).toStringAsFixed(2)}';
-
-  int? parseAmount(String text) {
-    final value = text.trim();
-    if (!RegExp(r'^\d{1,9}(\.\d{1,2})?$').hasMatch(value)) return null;
-    final parts = value.split('.');
-    return int.parse(parts[0]) * 100 +
-        (parts.length == 2 ? int.parse(parts[1].padRight(2, '0')) : 0);
-  }
-
-  String time(dynamic value) {
-    if (value is! Timestamp) return 'Time pending';
-    final d = value.toDate().toUtc().add(const Duration(hours: 5, minutes: 30));
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(d.day)}/${two(d.month)}/${d.year} '
-        '${two(d.hour)}:${two(d.minute)}';
-  }
-
   Future<void> clearPending() async {
     await prefs.remove(storageKey);
     pending = null;
@@ -156,12 +136,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
       return;
     }
     if (pending == null) {
-      final minor = parseAmount(amount.text);
-      final balance = (booking!['totalMinor'] as int) -
-          (booking!['paidMinor'] as int);
+      final minor = parseRupees(amount.text);
+      final balance = booking!.balanceMinor;
       if (minor == null || minor <= 0 || minor > balance) {
         setState(() => error = 'Enter an amount above zero, no more than '
-            '${money(balance)}, with at most two decimal places.');
+            '${formatMoney(balance)}, with at most two decimal places and '
+            'no commas.');
         return;
       }
       if (method == 'bank' && reference.text.trim().isEmpty) {
@@ -173,10 +153,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Record money received?'),
-          content: Text('Record ${money(minor)} by '
-              '${method == 'cash' ? 'cash' : 'bank'}?\n\n'
-              'Confirm that you already received this money. '
-              'This action does not collect a payment.'),
+          content: Text('Record ${formatMoney(minor)} received by '
+              '${methodLabel(method).toLowerCase()}?\n\n'
+              'Balance after this: ${formatMoney(balance - minor)}.\n\n'
+              'Confirm only if you already have this money. '
+              'This app does not collect payments.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false),
                 child: const Text('Go back')),
@@ -193,7 +174,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
       pending = {
         'tripId': widget.tripId, 'bookingId': widget.bookingId,
         'amountMinor': minor,
-        'expectedPaidMinor': booking!['paidMinor'],
+        'expectedPaidMinor': booking!.paidMinor,
         'method': method, 'reference': reference.text.trim(),
       };
     }
@@ -212,8 +193,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
       reference.clear();
       await load();
       if (mounted) {
-        setState(() => message = 'Payment saved. Reference: '
-            '${data['paymentId']}. No SMS has been sent.');
+        setState(() => message = data['alreadyRecorded'] == true
+            ? 'This payment had already been saved. It was not counted '
+                'twice. Receipt ${data['paymentId']}.'
+            : 'Payment saved. Receipt ${data['paymentId']}. '
+                'No SMS has been sent.');
       }
     } on FirebaseFunctionsException catch (e) {
       // Only explicit validation/authorization rejections unlock editing.
@@ -248,21 +232,32 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
+  /// Why a new payment cannot be recorded, or null when it can.
+  String? blockedReason(Booking b) {
+    if (!localTest) return 'Payments can be recorded in local test mode only.';
+    if (!storageReady) return 'Reopen this screen before recording payments.';
+    if (b.isCancelled) {
+      return 'This booking is cancelled. Payments cannot be added; any money '
+          'received is refunded instead.';
+    }
+    if (!b.isConfirmed || !b.testOnly) return 'This booking cannot be paid.';
+    if (!tripOpen) return 'This trip is not open.';
+    if (b.balanceMinor <= 0) return 'This booking is fully paid.';
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = booking;
-    final total = data?['totalMinor'] as int? ?? 0;
-    final paid = data?['paidMinor'] as int? ?? 0;
-    final confirmed = data?['status'] == 'confirmed';
-    final canRecord = localTest && storageReady && tripOpen && confirmed &&
-        total > paid && data?['testOnly'] == true;
+    final blocked = data == null ? 'Booking not loaded.' : blockedReason(data);
+    final canRecord = blocked == null;
     final frozen = busy || pending != null;
     final colors = Theme.of(context).colorScheme;
     return PopScope(
       canPop: !busy,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Payments and refunds · local test'),
+          title: const Text('Payments & refund'),
           actions: [IconButton(
             onPressed: busy || loading ? null :
                 storageReady ? load : initialize,
@@ -274,29 +269,36 @@ class _PaymentScreenState extends State<PaymentScreen> {
               constraints: const BoxConstraints(maxWidth: 700),
               child: ListView(padding: const EdgeInsets.all(20), children: [
                 if (data != null) ...[
-                  Text('${data['passengerName']}',
+                  Text(data.passengerName,
                       style: Theme.of(context).textTheme.headlineSmall),
-                  Text('Seats: ${(data['seats'] as List).join(', ')}'),
-                  Text('Booking: ${widget.bookingId}'),
-                  Text('Status: ${data['status']}'),
+                  Text('Seats ${data.seats.join(', ')} · ${data.phone}'),
+                  Text('Reference ${data.shortRef} (full: ${data.id})'),
+                  Text('Booking: ${bookingStatusLabel(data.status)}',
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 16),
-                  Text('Booking total: ${money(total)}'),
-                  Text('Received: ${money(paid)}'),
-                  Text(confirmed ? 'Remaining: ${money(total - paid)}' :
-                      'Cancelled booking — no payment due'),
-                  Text('${confirmed ? '' : 'Original payment: '}'
-                      '${paid == 0 ? 'Unpaid' : paid == total ? 'Fully paid' : 'Advance paid'}'),
-                  const SizedBox(height: 16),
-                  const Text('Record cash or bank money already received. '
-                      'This is not an online payment gateway.'),
-                  if (!confirmed && data['status'] == 'cancelled') ...[
+                  Text('Booking total: ${formatMoney(data.totalMinor)}'),
+                  Text('Received: ${formatMoney(data.paidMinor)} · '
+                      '${paymentStatusLabel(data.paidMinor, data.totalMinor)}'),
+                  Text(data.isConfirmed
+                      ? 'Balance still to collect: '
+                          '${formatMoney(data.balanceMinor)}'
+                      : 'Cancelled booking: no balance is due.'),
+                  if (data.isCancelled) ...[
                     const SizedBox(height: 16),
-                    Text('Refund status: ${data['refundStatus'] ?? 'not_required'}'),
-                    Text('Refund due: ${money(((data['refundDueMinor'] ?? 0) as int) - ((data['refundedMinor'] ?? 0) as int))}'),
-                    Text('Returned: ${money((data['refundedMinor'] ?? 0) as int)}'),
-                    const Text('Original payment receipts remain below. '
-                        'Seats are already released; refund recording '
-                        'does not affect new bookings.'),
+                    Text('Cancelled ${formatTimestamp(data.cancelledAt)}. '
+                        'Reason: ${data.cancellationReason ?? 'not recorded'}'),
+                    Text(refundStatusLabel(data.refundStatus),
+                        style: TextStyle(fontWeight: FontWeight.w600,
+                            color: data.refundPending ? colors.error : null)),
+                    if (data.refundStatus != 'not_required' &&
+                        data.refundStatus != null)
+                      Text('Full refund due ${formatMoney(data.refundDueMinor)}'
+                          ' · Returned ${formatMoney(data.refundedMinor)} · '
+                          'Still to return '
+                          '${formatMoney(data.refundOutstandingMinor)}'),
+                    const Text('Original payment receipts stay below. The '
+                        'seats were released at cancellation; recording the '
+                        'refund does not affect anyone\'s seats.'),
                     const SizedBox(height: 8),
                     FilledButton.icon(
                       onPressed: busy || pending != null ? null : () async {
@@ -307,14 +309,31 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         if (mounted) await load();
                       },
                       icon: const Icon(Icons.currency_exchange),
-                      label: const Text('Refund details and recording'),
+                      label: Text(data.refundPending
+                          ? 'Record refund returned'
+                          : 'View refund details'),
                     ),
                   ],
+                  const SizedBox(height: 16),
+                  Text('Record payment received',
+                      style: Theme.of(context).textTheme.titleLarge),
+                  const Text('Record cash or bank money you have already '
+                      'received. This app does not collect payments.'),
+                  if (blocked != null && pending == null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text('Not available: $blocked',
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                    ),
                 ],
                 if (pending != null) ...[
                   const SizedBox(height: 16),
-                  Text('Pending result: ${money(pending!['amountMinor'] as int)} '
-                      'by ${pending!['method']}. Retry this exact payment.'),
+                  Text('Unconfirmed: '
+                      '${formatMoney(pending!['amountMinor'] as int)} by '
+                      '${methodLabel(pending!['method']).toLowerCase()}. '
+                      'Press "Retry same payment" to check it safely. '
+                      'Do not enter it again.',
+                      style: TextStyle(color: colors.error)),
                 ],
                 if (canRecord || pending != null) ...[
                   const SizedBox(height: 16),
@@ -362,12 +381,16 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   const Text('No payments recorded.'),
                 for (final doc in payments)
                   Card(child: ListTile(
-                    title: Text('${money(doc.data()['amountMinor'] as int)} · '
-                        '${doc.data()['method']}'),
-                    subtitle: Text('${time(doc.data()['recordedAt'])} '
-                        '(Sri Lanka)\n'
-                        'Reference: ${doc.data()['reference']}\n'
-                        'Receipt: ${doc.id}'),
+                    title: Text('${formatMoney(doc.data()['amountMinor'] as int)}'
+                        ' · ${methodLabel(doc.data()['method'])}'),
+                    subtitle: Text('${formatTimestamp(doc.data()['recordedAt'])}'
+                        ' (Sri Lankan time)\n'
+                        'Reference: ${(doc.data()['reference'] as String?)
+                            ?.isNotEmpty == true ? doc.data()['reference']
+                            : '—'}\n'
+                        'Balance after: ${formatMoney(
+                            (doc.data()['balanceMinorAfter'] as int?) ?? 0)}'
+                        ' · Receipt ${doc.id}'),
                   )),
               ]),
             )),

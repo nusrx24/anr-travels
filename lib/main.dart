@@ -320,10 +320,11 @@ class _MainScreenState extends State<MainScreen> {
                
                 const EmptyPage(
                   icon: Icons.confirmation_number_outlined,
-                  title: 'Booking setup pending',
+                  title: 'Booking search is coming next',
                   description:
-                      'Bookings will be available after trip creation '
-                      'and seat-allocation checks are implemented.',
+                      'To book, cancel or record payments now, open the '
+                      'Trips tab, choose an opened trip, then press '
+                      '"Passenger bookings".',
                 ),
               ],
             ),
@@ -427,9 +428,10 @@ class HomePage extends StatelessWidget {
         ),
         const SizedBox(height: 24),
         const Text(
-          'Setup version: owner login, bus profiles, layout drafts, '
-          'and routes are connected. Bookings, SMS, and individual '
-          'coworker permissions are not implemented yet.',
+          'Local test version: buses, layouts, routes, trips, bookings, '
+          'payments, cancellations and refunds work on the local emulator. '
+          'The Bookings search tab, coworker permissions, tickets, reports '
+          'and SMS are not implemented yet.',
           style: TextStyle(color: Colors.black54),
         ),
       ],

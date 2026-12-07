@@ -1,23 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'common/format.dart';
 import 'trip_review_screen.dart';
 
-// All business times are explicitly Sri Lankan time.
-// UTC+05:30; independent of the device's timezone.
-const sriLankaOffset = Duration(hours: 5, minutes: 30);
-
-String formatSriLankaTime(Timestamp timestamp) {
-  final date = timestamp.toDate().toUtc().add(sriLankaOffset);
-  String two(int value) => value.toString().padLeft(2, '0');
-
-  return '${two(date.day)}/${two(date.month)}/${date.year} '
-      '${two(date.hour)}:${two(date.minute)}';
-}
-
-String formatFare(int minor) {
-  return 'Rs. ${minor ~/ 100}.${(minor % 100).toString().padLeft(2, '0')}';
-}
+// All business times are Sri Lankan time; see common/format.dart.
+String formatSriLankaTime(Timestamp timestamp) =>
+    formatSriLankaDateTime(timestamp.toDate());
 
 class TripsScreen extends StatefulWidget {
   const TripsScreen({super.key});
@@ -180,7 +169,7 @@ class _TripsScreenState extends State<TripsScreen> {
                   '${formatSriLankaTime(trip['arrivalAt'] as Timestamp)}',
                 ),
                 Text(
-                  'Per seat: ${formatFare(trip['fareMinor'] as int)}',
+                  'Per seat: ${formatMoney(trip['fareMinor'] as int)}',
                 ),
                 const SizedBox(height: 8),
                 const Text('All times are Sri Lankan time.'),
@@ -224,9 +213,10 @@ class _TripsScreenState extends State<TripsScreen> {
             padding: const EdgeInsets.all(16),
             color: Theme.of(context).colorScheme.secondaryContainer,
             child: const Text(
-              'Review each trip before opening it for local testing. '
-              'Passenger booking entry and SMS are not implemented yet. '
-              'Showing the latest 50 records by departure date.',
+              'Review each trip before opening it for bookings (local test '
+              'only). Open a trip to book seats, record payments, cancel '
+              'and refund. SMS is not set up yet. Showing the latest 50 '
+              'trips by departure date.',
             ),
           ),
           Expanded(child: content()),
@@ -328,13 +318,13 @@ class _AddTripScreenState extends State<AddTripScreen> {
 
     if (!mounted || time == null) return;
 
-    final utc = DateTime.utc(
+    final utc = fromSriLanka(
       date.year,
       date.month,
       date.day,
       time.hour,
       time.minute,
-    ).subtract(sriLankaOffset);
+    );
 
     setState(() {
       if (departure) {

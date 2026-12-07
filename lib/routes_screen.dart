@@ -154,7 +154,7 @@ class _RoutesScreenState extends State<RoutesScreen> {
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
       itemCount: routes.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
         final route = routes[index].data();
         final stops = List<String>.from(route['stops'] as List);

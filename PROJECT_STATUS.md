@@ -72,6 +72,55 @@ verification. Flutter UI flows have not been tested automatically.
 
 ## 4. Phase log
 
-### Phase A — finish and verify the booking flow
+### Phase A — finish and verify the booking flow (2026-12-07)
 
-See the bottom of this file. Updated as each phase completes.
+**Status: code complete; automated tests pass; manual Chrome checklist not
+yet walked through.**
+
+What changed:
+- Cleanup: stray `functions/lib/*.ts` removed; lint errors fixed; broken
+  template widget test replaced with real Dart tests.
+- `functions/src/guards.ts`: one emulator guard and one owner check used by
+  all five callables (same behaviour; prepares coworker permissions).
+- `lib/common/format.dart`: one Sri Lankan time formatter (UTC+05:30,
+  independent of the computer's timezone), integer-only money formatting
+  with thousands separators, strict rupee parsing, readable status labels.
+- `lib/models/booking.dart`: typed booking record; damaged money fields are
+  reported instead of shown as zero; older records without refund fields load.
+- Booking screen: an unconfirmed booking request is saved in browser storage,
+  so after a refresh the **same** request is retried (no duplicate booking).
+  Trip header with seats available; cards show status, reason, received
+  amount and refund state; labelled "Payments & refund" / "Cancel booking"
+  buttons, with the reason shown whenever cancelling is unavailable.
+- Payment and refund screens: readable statuses, "Not available: <reason>"
+  when recording is blocked, retry results say when nothing was double-counted.
+- `npm test` runs everything against an isolated emulator (port 8185).
+
+What was tested (2026-12-07, installed project):
+
+| Suite | Result |
+|---|---|
+| `npm run build`, `npm run lint` | Pass |
+| Pure validation tests | 39 / 39 |
+| Handler/transaction tests (isolated emulator) | 23 / 23 (13 new) |
+| Client rules tests (isolated emulator) | 4 / 4 |
+| `flutter analyze` | No issues |
+| `flutter test` (time, money, booking record) | 11 / 11 |
+| `flutter build web` | Builds |
+| Existing emulator data (9 bookings) parse with the new model | Checked read-only |
+
+New handler tests cover: same-seat contention between two staff, a
+multi-seat request with one taken seat (nothing booked), seat label 55 and
+unknown seats, server-side fare ignoring forged totals, booking and
+cancellation after departure, concurrent payments from one balance, a lost
+payment response retried, overpayment/zero/fractional/bank-without-reference,
+inactive/coworker/no-profile/signed-out callers, `openTrip` idempotency,
+layout snapshot after editing the draft, overnight overlap, 15-minute vs
+36-minute turnaround, and coworker trip opening.
+
+Still unverified:
+- The Flutter screens have not been clicked through. Walk through
+  `docs/TESTING.md` section 3 in Chrome.
+- HTTP/Auth-token transport (tests call handlers directly).
+- Payments are allowed after departure while the trip is open (for balances
+  collected at boarding). Confirm this matches ANR's practice.

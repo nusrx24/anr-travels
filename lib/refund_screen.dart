@@ -4,6 +4,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'common/format.dart';
+import 'models/booking.dart';
 
 class RefundScreen extends StatefulWidget {
   const RefundScreen({
@@ -28,7 +30,7 @@ class _RefundScreenState extends State<RefundScreen> {
   String method = 'cash';
   String? error;
   String? message;
-  Map<String, dynamic>? booking;
+  Booking? booking;
   Map<String, dynamic>? pending;
   List<QueryDocumentSnapshot<Map<String, dynamic>>> refunds = [];
 
@@ -87,8 +89,7 @@ class _RefundScreenState extends State<RefundScreen> {
     setState(() { loading = true; error = null; });
     try {
       const source = GetOptions(source: Source.server);
-      final data = (await bookingRef.get(source)).data();
-      if (data == null) throw StateError('Booking not found.');
+      final data = Booking.fromSnapshot(await bookingRef.get(source));
       final history = await bookingRef.collection('refunds').get(source);
       if (!mounted) return;
       setState(() {
@@ -108,16 +109,6 @@ class _RefundScreenState extends State<RefundScreen> {
     }
   }
 
-  String money(int n) => 'Rs. ${(n / 100).toStringAsFixed(2)}';
-
-  String time(dynamic value) {
-    if (value is! Timestamp) return 'Time pending';
-    final d = value.toDate().toUtc().add(const Duration(hours: 5, minutes: 30));
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(d.day)}/${two(d.month)}/${d.year} '
-        '${two(d.hour)}:${two(d.minute)}';
-  }
-
   Future<void> clearPending() async {
     await prefs.remove(storageKey);
     pending = null;
@@ -134,16 +125,18 @@ class _RefundScreenState extends State<RefundScreen> {
         setState(() => error = 'Enter the bank refund reference.');
         return;
       }
-      final due = (booking!['refundDueMinor'] ?? 0) as int;
-      if (booking!['status'] != 'cancelled' ||
-          booking!['refundStatus'] != 'pending' || due <= 0) return;
+      final due = booking!.refundDueMinor;
+      if (!booking!.refundPending || due <= 0) {
+        return;
+      }
       setState(() { busy = true; error = null; });
       final accepted = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Have you returned the money?'),
-          content: Text('Record that you already returned ${money(due)} '
-              'by ${method == 'cash' ? 'cash' : 'bank'} to this passenger.\n\n'
+          content: Text('Record that you already returned ${formatMoney(due)} '
+              'by ${methodLabel(method).toLowerCase()} to '
+              '${booking!.passengerName}.\n\n'
               'This does not send money. Confirm only after the full amount '
               'has actually been returned.'),
           actions: [
@@ -168,16 +161,19 @@ class _RefundScreenState extends State<RefundScreen> {
     setState(() { busy = true; error = null; message = null; });
     try {
       await prefs.setString(storageKey, jsonEncode(pending));
-      await FirebaseFunctions.instanceFor(region: 'us-central1')
+      final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('recordRefund', options: HttpsCallableOptions(
             timeout: const Duration(seconds: 70),
           )).call(pending);
+      final data = Map<String, dynamic>.from(result.data as Map);
       await clearPending();
       if (!mounted) return;
       await load();
       if (mounted) {
-        setState(() => message =
-            'Full refund recorded. Original payment history is preserved.');
+        setState(() => message = data['alreadyRecorded'] == true
+            ? 'This refund had already been recorded. It was not recorded '
+                'twice.'
+            : 'Full refund recorded. Original payment history is preserved.');
       }
     } on FirebaseFunctionsException catch (e) {
       final rejected = {
@@ -208,20 +204,35 @@ class _RefundScreenState extends State<RefundScreen> {
     }
   }
 
+  /// Why a refund cannot be recorded, or null when it can.
+  String? blockedReason(Booking b) {
+    if (!localTest) return 'Refunds can be recorded in local test mode only.';
+    if (!storageReady) return 'Reopen this screen before recording refunds.';
+    if (!b.isCancelled) {
+      return 'Refunds apply only to cancelled bookings. Cancel the booking '
+          'first if the passenger is not travelling.';
+    }
+    return switch (b.refundStatus) {
+      'refunded' => 'The full refund was already recorded on '
+          '${formatTimestamp(b.refundRecordedAt)}.',
+      'pending' when b.testOnly && b.refundDueMinor > 0 &&
+          b.refundedMinor == 0 => null,
+      'pending' => 'This refund record is inconsistent. Report it.',
+      _ => 'No refund is needed: nothing was paid before cancellation.',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = booking;
-    final due = (data?['refundDueMinor'] ?? 0) as int;
-    final returned = (data?['refundedMinor'] ?? 0) as int;
-    final canRecord = localTest && storageReady &&
-        data?['status'] == 'cancelled' && data?['refundStatus'] == 'pending' &&
-        data?['testOnly'] == true && due > 0 && returned == 0;
+    final blocked = data == null ? 'Booking not loaded.' : blockedReason(data);
+    final canRecord = blocked == null;
     final frozen = busy || pending != null;
     return PopScope(
       canPop: !busy,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Refund · local test'),
+          title: const Text('Refund'),
           actions: [IconButton(
             onPressed: busy || loading ? null :
                 storageReady ? load : initialize,
@@ -233,29 +244,44 @@ class _RefundScreenState extends State<RefundScreen> {
               constraints: const BoxConstraints(maxWidth: 700),
               child: ListView(padding: const EdgeInsets.all(20), children: [
                 if (data != null) ...[
-                  Text('${data['passengerName']}',
+                  Text(data.passengerName,
                       style: Theme.of(context).textTheme.headlineSmall),
-                  Text('Booking: ${widget.bookingId}'),
-                  Text('Original seats: ${(data['seats'] as List).join(', ')}'),
-                  Text('Booking status: ${data['status']}'),
+                  Text('Reference ${data.shortRef} · ${data.phone}'),
+                  Text('Original seats: ${data.seats.join(', ')}'),
+                  Text('Booking: ${bookingStatusLabel(data.status)}'
+                      '${data.isCancelled ? ' on '
+                          '${formatTimestamp(data.cancelledAt)}' : ''}'),
+                  if (data.isCancelled)
+                    Text('Reason: ${data.cancellationReason ?? 'not recorded'}'),
                   const SizedBox(height: 16),
-                  Text('Originally received: '
-                      '${money(data['paidMinor'] as int)}'),
-                  Text('Full refund entitlement: ${money(due)}'),
-                  Text('Returned: ${money(returned)}'),
-                  Text('Refund still due: ${money(due - returned)}'),
-                  Text('Refund status: ${data['refundStatus'] ?? 'not_required'}'),
+                  Text('Originally received: ${formatMoney(data.paidMinor)}'),
+                  Text('Full refund due (no fee): '
+                      '${formatMoney(data.refundDueMinor)}'),
+                  Text('Returned: ${formatMoney(data.refundedMinor)}'),
+                  Text('Still to return: '
+                      '${formatMoney(data.refundOutstandingMinor)}'),
+                  Text(refundStatusLabel(data.refundStatus),
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 16),
-                  const Text('Cancellation has already released the seats. '
+                  const Text('Cancellation already released the seats. '
                       'They may now belong to another passenger. Recording '
-                      'this refund will not change those seats.'),
+                      'this refund does not change any seats.'),
+                  if (blocked != null && pending == null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text('Recording not available: $blocked',
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                    ),
                 ],
                 if (pending != null) ...[
                   const SizedBox(height: 12),
-                  Text('Pending result for '
-                      '${money(pending!['expectedRefundMinor'] as int)} '
-                      'by ${pending!['method']}. Retry recording only; '
-                      'do not return the money twice.'),
+                  Text('Unconfirmed refund record for '
+                      '${formatMoney(pending!['expectedRefundMinor'] as int)} '
+                      'by ${methodLabel(pending!['method']).toLowerCase()}. '
+                      'Press "Retry same refund record" to check it. '
+                      'Do not return the money twice.',
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error)),
                 ],
                 if (canRecord || pending != null) ...[
                   const SizedBox(height: 20),
@@ -297,11 +323,13 @@ class _RefundScreenState extends State<RefundScreen> {
                     style: Theme.of(context).textTheme.titleLarge),
                 for (final doc in refunds)
                   Card(child: ListTile(
-                    title: Text('${money(doc.data()['amountMinor'] as int)} · '
-                        '${doc.data()['method']}'),
-                    subtitle: Text('${time(doc.data()['recordedAt'])} '
-                        '(Sri Lanka)\n'
-                        'Reference: ${doc.data()['reference']}\n'
+                    title: Text('${formatMoney(doc.data()['amountMinor'] as int)}'
+                        ' returned · ${methodLabel(doc.data()['method'])}'),
+                    subtitle: Text('${formatTimestamp(doc.data()['recordedAt'])}'
+                        ' (Sri Lankan time)\n'
+                        'Reference: ${(doc.data()['reference'] as String?)
+                            ?.isNotEmpty == true ? doc.data()['reference']
+                            : '—'}\n'
                         'Recorded by: ${doc.data()['recordedBy']}'),
                   )),
               ]),

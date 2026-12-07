@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'booking_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'common/format.dart';
 
 class TripReviewScreen extends StatefulWidget {
   const TripReviewScreen({super.key, required this.tripId});
@@ -31,12 +32,7 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
     load();
   }
 
-  String time(Timestamp value) {
-    final d = value.toDate().toUtc().add(const Duration(hours: 5, minutes: 30));
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(d.day)}/${two(d.month)}/${d.year} '
-        '${two(d.hour)}:${two(d.minute)}';
-  }
+  String time(Timestamp value) => formatSriLankaDateTime(value.toDate());
 
   Future<void> load() async {
     setState(() {
@@ -105,7 +101,9 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
 
   Future<void> openTrip() async {
     if (saving || opened || !localTest ||
-        !layoutConfirmed || !availabilityConfirmed) return;
+        !layoutConfirmed || !availabilityConfirmed) {
+      return;
+    }
     setState(() { saving = true; error = null; });
     try {
       await FirebaseFunctions.instanceFor(region: 'us-central1')
@@ -164,8 +162,8 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
                       Text('Departure: ${time(trip!['departureAt'] as Timestamp)}'),
                       Text('Arrival: ${time(trip!['arrivalAt'] as Timestamp)}'),
                       const Text('All times are Sri Lankan time.'),
-                      Text('Fare per seat: Rs. '
-                          '${((trip!['fareMinor'] as int) / 100).toStringAsFixed(2)}'),
+                      Text('Fare per seat: '
+                          '${formatMoney(trip!['fareMinor'] as int)}'),
                       const SizedBox(height: 16),
                       Text('${layout!['seatCount']} seats · '
                           'layout revision ${layout!['revision']}'),
@@ -204,7 +202,7 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
                               BookingScreen(tripId: widget.tripId)),
                           ) : null,
                           icon: const Icon(Icons.event_seat),
-                          label: const Text('Passenger bookings — local test'),
+                          label: const Text('Passenger bookings'),
                         ),
                       ]
                       else ...[
