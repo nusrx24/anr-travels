@@ -2,8 +2,8 @@
 // Run: cd e2e; npm run http
 import test from "node:test";
 import assert from "node:assert/strict";
-import {db, createStaff, signIn, callHttp, seedTripDraft, newPassword}
-  from "./common.mjs";
+import {db, createStaff, signIn, callHttp, seedTripDraft, newPassword,
+  usePasswordSetupLink} from "./common.mjs";
 
 const tag = Date.now().toString(36);
 const password = newPassword();
@@ -79,6 +79,51 @@ test("Disabling a staff profile blocks the next request", async () => {
   await assert.rejects(callHttp("bookSeats", {tripId: trip.tripId,
     requestId: "blocked_" + tag, passengerName: "Blocked",
     phone: "0771112255", seats: [2]}, token), {status: "PERMISSION_DENIED"});
+});
+
+test("Owner provisions a coworker over HTTP; the coworker sets a password " +
+  "with the link and can do only what was assigned", async () => {
+  const email = `ravi-${tag}@e2e.test`;
+  const requestId = "prov" + tag;
+  const created = await callHttp("createStaffAccount",
+    {requestId, name: "Ravi", email}, ownerToken);
+  // A retried request returns the same account, never a second one.
+  const again = await callHttp("createStaffAccount",
+    {requestId, name: "Ravi", email}, ownerToken);
+  assert.equal(again.uid, created.uid);
+  assert.equal(again.alreadyCreated, true);
+  // No password yet: signing in fails until the link is used.
+  const coworkerPassword = newPassword();
+  await assert.rejects(signIn(email, coworkerPassword));
+  await usePasswordSetupLink(created.setupLink, coworkerPassword);
+  const token = await signIn(email, coworkerPassword);
+
+  // New coworker: no permissions at all.
+  const booking = (id, seats) => ({tripId: trip.tripId, requestId: id,
+    passengerName: "Coworker Booking", phone: "0771113344", seats});
+  await assert.rejects(callHttp("bookSeats", booking("cw1_" + tag, [3]),
+    token), {status: "PERMISSION_DENIED"});
+
+  await callHttp("updateStaffAccess", {requestId: "grant" + tag,
+    uid: created.uid, role: "coworker", active: true, expectedRevision: 1,
+    permissions: {viewBookings: true, createBookings: true}}, ownerToken);
+  await callHttp("bookSeats", booking("cw2_" + tag, [3]), token);
+  // Allowed to book, not to cancel or to manage staff.
+  await assert.rejects(callHttp("cancelBooking", {tripId: trip.tripId,
+    bookingId: "cw2_" + tag, reason: "x", expectedPaidMinor: 0}, token),
+  {status: "PERMISSION_DENIED"});
+  await assert.rejects(callHttp("createStaffAccount", {requestId: "x" + tag,
+    name: "X", email: `x-${tag}@e2e.test`}, token),
+  {status: "PERMISSION_DENIED"});
+
+  const off = await callHttp("updateStaffAccess", {requestId: "off" + tag,
+    uid: created.uid, role: "coworker", active: false, expectedRevision: 2,
+    permissions: {viewBookings: true, createBookings: true}}, ownerToken);
+  assert.equal(off.loginUpdated, true);
+  // The token issued before disabling is refused by every protected action.
+  await assert.rejects(callHttp("bookSeats", booking("cw3_" + tag, [4]),
+    token), {status: "PERMISSION_DENIED"});
+  await assert.rejects(signIn(email, coworkerPassword));
 });
 
 test.after(async () => {

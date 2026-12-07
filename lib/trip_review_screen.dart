@@ -3,6 +3,7 @@ import 'booking_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'common/format.dart';
+import 'staff/staff_access.dart';
 
 class TripReviewScreen extends StatefulWidget {
   const TripReviewScreen({super.key, required this.tripId});
@@ -196,8 +197,14 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
                       if (opened) ...[
                         const Text('This trip uses its saved seat layout.'),
                         const SizedBox(height: 12),
+                        if (!StaffAccess.of(context)
+                            .can(StaffAccess.viewBookings))
+                          Text(StaffAccess.of(context)
+                              .deny(StaffAccess.viewBookings)!),
                         FilledButton.icon(
-                          onPressed: localTest ? () => Navigator.of(context).push(
+                          onPressed: localTest && StaffAccess.of(context)
+                              .can(StaffAccess.viewBookings)
+                              ? () => Navigator.of(context).push(
                             MaterialPageRoute(builder: (_) =>
                               BookingScreen(tripId: widget.tripId)),
                           ) : null,
@@ -230,9 +237,16 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
                         ),
                         if (!localTest)
                           const Text('This feature is available in local test mode only.'),
+                        if (!StaffAccess.of(context)
+                            .can(StaffAccess.manageFleet))
+                          Text(StaffAccess.of(context)
+                              .deny(StaffAccess.manageFleet)!),
                         FilledButton.icon(
                           onPressed: saving || !localTest || !layoutConfirmed ||
-                              !availabilityConfirmed ? null : openTrip,
+                              !availabilityConfirmed ||
+                              !StaffAccess.of(context)
+                                  .can(StaffAccess.manageFleet)
+                              ? null : openTrip,
                           icon: const Icon(Icons.lock_open),
                           label: Text(saving ? 'Checking and opening…' :
                               'Open bookings — local test'),

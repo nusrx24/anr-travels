@@ -47,6 +47,19 @@ export async function signIn(email, password) {
   return body.idToken;
 }
 
+/** What a coworker does with the setup link: choose a password. */
+export async function usePasswordSetupLink(link, newPassword) {
+  const oobCode = new URL(link).searchParams.get("oobCode");
+  if (!oobCode) throw new Error("Setup link has no oobCode.");
+  const res = await fetch(`http://${AUTH_HOST}/identitytoolkit.googleapis.com` +
+    "/v1/accounts:resetPassword?key=demo-api-key", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({oobCode, newPassword}),
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error("Password setup failed: " + JSON.stringify(body));
+}
+
 /** Call a callable over HTTP exactly as the Flutter client does. */
 export async function callHttp(name, data, idToken) {
   const headers = {"Content-Type": "application/json"};

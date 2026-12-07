@@ -71,7 +71,7 @@ before cancelled history.
   queries work.
 - Trip cards show seats sold / available (from the trip's reservations).
 
-## Phase C — refund instalments, coworkers and permissions (in progress)
+## Phase C — refund instalments, coworkers and permissions (DONE 2026-12-07; see PROJECT_STATUS.md)
 
 ### C1. Refund instalments ("Return part" / "Return full balance")
 
@@ -248,6 +248,12 @@ end-to-end checks.
     building before staff use the Bookings tab; then run "Update search"
     once if any bookings existed before search.
 12. Payment-after-departure policy is provisional until ANR confirms it.
+13. Coworker password-setup links: check on staging that the link opens
+    Firebase's password page, how long it stays valid, and that a
+    disabled coworker cannot sign in. Consider a custom domain/action URL.
+14. Decide who the first production owner is and create that account with
+    a one-time bootstrap script (no password in source); all other staff
+    are then added in the app.
 9. No backup/restore procedure for production data yet.
 10. Browser tests cover the main desktop flow only; phone-sized layouts
     and Android still need manual checks.

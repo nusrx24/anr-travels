@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'common/format.dart';
 import 'common/seat_availability.dart';
 import 'trip_review_screen.dart';
+import 'staff/staff_access.dart';
 
 // All business times are Sri Lankan time; see common/format.dart.
 String formatSriLankaTime(Timestamp timestamp) =>
@@ -177,17 +178,23 @@ class _TripsScreenState extends State<TripsScreen> {
                 const SizedBox(height: 8),
                 const Text('All times are Sri Lankan time.'),
                 const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: () async {
-                    await Navigator.of(context).push<void>(MaterialPageRoute(
-                      builder: (_) => TripReviewScreen(tripId: trips[index].id),
-                    ));
-                    if (mounted) await load();
-                  },
-                  icon: const Icon(Icons.fact_check_outlined),
-                  label: Text(trip['status'] == 'open'
-                      ? 'View opened trip' : 'Review and open bookings'),
-                ),
+                if (trip['status'] == 'open' ||
+                    StaffAccess.of(context).can(StaffAccess.manageFleet))
+                  FilledButton.icon(
+                    onPressed: () async {
+                      await Navigator.of(context).push<void>(MaterialPageRoute(
+                        builder: (_) =>
+                            TripReviewScreen(tripId: trips[index].id),
+                      ));
+                      if (mounted) await load();
+                    },
+                    icon: const Icon(Icons.fact_check_outlined),
+                    label: Text(trip['status'] == 'open'
+                        ? 'View opened trip' : 'Review and open bookings'),
+                  )
+                else
+                  const Text('Not open for bookings yet. Someone who manages '
+                      'buses, routes and trips must open it.'),
               ],
             ),
           ),
@@ -225,11 +232,14 @@ class _TripsScreenState extends State<TripsScreen> {
           Expanded(child: content()),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: loading || error != null ? null : addTrip,
-        icon: const Icon(Icons.add),
-        label: const Text('Create trip draft'),
-      ),
+      floatingActionButton:
+          !StaffAccess.of(context).can(StaffAccess.manageFleet)
+              ? null
+              : FloatingActionButton.extended(
+                  onPressed: loading || error != null ? null : addTrip,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Create trip draft'),
+                ),
     );
   }
 }

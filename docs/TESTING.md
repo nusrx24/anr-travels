@@ -10,10 +10,11 @@ npm test
 ```
 
 This builds the Functions, runs the pure validation tests, then starts a
-**separate, temporary** Firestore emulator on port 8185 and runs the
-transaction and security-rule tests against it. It never touches your
-working emulator data on port 8085, so it is safe to run while the app is
-running. Expect: `pass` for every test and `Script exited successfully`.
+**separate, temporary** Firestore emulator (port 8185) and Auth emulator
+(port 9399) and runs the transaction, permission and security-rule tests
+against them. It never touches your working emulators (8085 / 9099), so it
+is safe to run while the app is running. Expect about 55 unit and 85
+emulator tests, all `pass`, and `Script exited successfully`.
 
 Flutter checks:
 
@@ -45,7 +46,7 @@ npm run build
 cd ..\e2e
 npm run http        # server actions over HTTP with real sign-in tokens
 npm run build-app   # builds a test copy of the app (about 1 minute)
-npm run ui          # drives the app in Chrome: expect "13 UI checks passed"
+npm run ui          # drives the app in Chrome: expect "24 UI checks passed"
 ```
 
 Screenshots of every step are saved in `e2e\screenshots\`. If a step fails,
@@ -107,15 +108,15 @@ as described.
       cancellation fee. Full refund due: Rs. …". After cancelling, its seats
       are white (available) immediately and the card shows "Refund pending".
 - [ ] Book those same seats for a NEW passenger. It succeeds.
-- [ ] Open the cancelled booking → "Record refund returned" → record it.
-      The card shows "Refunded … on …". The new passenger's seats are still
-      grey/locked and their booking is unchanged.
+- [ ] Open the cancelled booking → "Return full balance" → tick "already
+      returned" → record it. The card shows "Refunded in full". The new
+      passenger's seats are still grey/locked and their booking is unchanged.
 - [ ] The cancelled booking still shows the original amount received and its
       payment history.
 - [ ] Cancel an **advance-paid** booking: the refund due equals only the
       advance, not the full fare.
-- [ ] Cancel an **unpaid** booking: "No refund needed (nothing was paid)" and
-      no refund button.
+- [ ] Cancel an **unpaid** booking: "No refund required (nothing was
+      received)" and no refund buttons.
 
 **Restrictions**
 - [ ] On a trip whose departure has passed: no booking form; the reason is
@@ -148,3 +149,57 @@ as described.
 - [ ] Change Windows' time zone (Settings → Time & language → Date & time →
       Time zone) to e.g. London, restart the app. Departure times and
       payment times are unchanged. Change it back afterwards.
+
+## 5. Manual checklist: refund instalments (Phase C)
+
+Use a fully paid booking (e.g. Rs. 3,200), then cancel it.
+
+- [ ] Details show: Originally received Rs. 3,200.00, Full refund
+      entitlement Rs. 3,200.00, Returned so far Rs. 0.00, Remaining
+      Rs. 3,200.00, "Refund pending". The seats are already free.
+- [ ] **Return part** → the dialog shows the remaining balance. Try `0`,
+      `3200.01`, `1,000` and `10.555`: each is refused with a reason.
+- [ ] Enter `1000`, choose Cash, tick "I have already returned this money"
+      → the summary reads "Will record Rs. 1,000.00 returned by cash. Still
+      to return after this: Rs. 2,200.00" → **Record**. Status: "Partially
+      refunded"; history shows one entry with your name and Sri Lankan time.
+- [ ] Bookings tab → **Refund pending** still lists this booking.
+- [ ] **Return full balance** → the amount is prefilled with `2200.00`.
+      Nothing is recorded until you tick the box and press Record. Choose
+      Bank without a reference: Record stays disabled until you type one.
+- [ ] After recording: "Refunded", remaining Rs. 0.00, two history entries,
+      both buttons disabled with "The full refund has been returned and
+      recorded". The booking leaves the Refund pending list.
+- [ ] Open the same booking in two tabs. Record Rs. 500 in tab 1, then press
+      "Return full balance" in tab 2 without refreshing: it is refused ("The
+      remaining balance changed …") and nothing extra is recorded.
+- [ ] A booking refunded with the old single "full refund" still shows
+      "Refunded" and its one receipt.
+
+## 6. Manual checklist: coworkers and permissions (Phase C)
+
+- [ ] More → **Staff & Permissions** → **Add coworker** (name + an email
+      that is not used yet). A "Setup link" dialog appears; no email is sent.
+      Copy the link.
+- [ ] Set the coworker's password. **Local test only:** the emulator has no
+      password page. Paste the link into a browser address bar, add
+      `&newPassword=Test12345` to the very end, and press Enter; the page
+      replies that the password was changed. (On the real system the link
+      opens Firebase's own password page; check that on staging.)
+- [ ] Sign in as the coworker in that private window: the Home page says
+      "You can: nothing yet". Trips and Bookings tabs say "No access".
+- [ ] As owner, open the coworker, tick **Create bookings** (View is ticked
+      automatically) → Save. Without reloading, the coworker's window now
+      shows Trips and Bookings.
+- [ ] Coworker: can book seats; "Cancel booking" is disabled with "You do
+      not have permission to cancel bookings"; booking details say payments
+      are not available; refund buttons are not available; More has no
+      Staff & Permissions.
+- [ ] Give **Cancel bookings** but not **Record refunds**: the coworker can
+      cancel a paid booking (refund becomes pending) but cannot record the
+      refund. The owner can.
+- [ ] Owner turns **Access enabled** off → Save. The coworker's open screen
+      closes and shows "Account inactive" without a reload.
+- [ ] Your own staff entry says "This is you" and cannot be changed.
+- [ ] The staff change history lists each change with who made it and
+      Sri Lankan time.

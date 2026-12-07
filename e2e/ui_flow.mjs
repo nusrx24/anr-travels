@@ -14,8 +14,8 @@ import {readFile, mkdir, writeFile} from "node:fs/promises";
 import {extname, join, normalize} from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright-core";
-import {db, createStaff, seedTripDraft, newPassword, Timestamp}
-  from "./common.mjs";
+import {db, createStaff, seedTripDraft, newPassword, Timestamp,
+  usePasswordSetupLink} from "./common.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const webRoot = join(here, "..", "build", "web_e2e");
@@ -69,13 +69,34 @@ await legacyTrip.collection("seat_reservations").doc("2")
   .set({seatNumber: 2, bookingId: "legacyBooking01", testOnly: true});
 
 const browser = await chromium.launch({channel: "chrome", headless: true});
-const page = await browser.newPage({viewport: {width: 1280, height: 1000}});
 const consoleErrors = [];
-page.on("console", (m) => {
-  if (m.type() === "error") consoleErrors.push(m.text());
-});
+/** A separate browser session (own sign-in), like a second computer. */
+async function newSession(viewport = {width: 1280, height: 1000}) {
+  const p = await browser.newPage({viewport});
+  p.on("console", (m) => {
+    if (m.type() === "error") consoleErrors.push(m.text());
+  });
+  return p;
+}
+const ownerPage = await newSession();
+// All helpers act on `page`; switch it to act as another person.
+let page = ownerPage;
 let step = 0;
 const passed = [];
+
+async function startApp() {
+  await page.goto(`http://127.0.0.1:${PORT}/`);
+  // ENABLE_SEMANTICS normally exposes the accessibility tree; if Flutter
+  // still shows its "Enable accessibility" placeholder, press it.
+  for (let i = 0; i < 20; i++) {
+    if (await page.getByRole("textbox", {name: "Email"}).count()) break;
+    const placeholder = page.locator("flt-semantics-placeholder");
+    if (await placeholder.count()) {
+      await placeholder.first().click({force: true}).catch(() => {});
+    }
+    await page.waitForTimeout(500);
+  }
+}
 
 async function snap(name) {
   await page.screenshot({path: join(shots,
@@ -84,17 +105,23 @@ async function snap(name) {
 // Exact names: e.g. "Search" must not match the "Clear search" button.
 const button = (name) => page.getByRole("button", {name, exact: true})
   .first();
-/** Segmented buttons and filter chips, matched by their exact text. */
+/** Segmented buttons, chips and list rows: exact text, or a RegExp for
+ *  rows whose label combines several lines (e.g. /^Ravi Coworker/). */
 async function chip(label) {
-  const el = page.getByText(label, {exact: true})
-    .or(page.getByLabel(label, {exact: true})).first();
+  const opts = label instanceof RegExp ? {} : {exact: true};
+  const el = page.getByText(label, opts)
+    .or(page.getByLabel(label, opts)).first();
   await el.waitFor({timeout: 20000});
   await page.waitForTimeout(500);
   await el.click();
 }
-/** A main navigation destination; Flutter names them e.g. "Trips Tab 2 of 4". */
-const navTab = (name) => page.getByText(
-  new RegExp(`^${name}\\s+Tab \\d of \\d$`)).first();
+/** A main navigation destination; Flutter names them e.g. "Trips Tab 2 of 4"
+ *  (wide side rail) — phones use a bottom bar whose label may be just the
+ *  name. */
+const navTab = (name) => {
+  const label = new RegExp(`^${name}(\\s+Tab \\d of \\d)?$`);
+  return page.getByText(label).or(page.getByLabel(label)).first();
+};
 const text = (pattern) => page.getByText(pattern).first();
 async function click(name) {
   await button(name).waitFor({timeout: 20000});
@@ -161,17 +188,7 @@ async function check(name, fn) {
 
 let exitCode = 0;
 try {
-  await page.goto(`http://127.0.0.1:${PORT}/`);
-  // ENABLE_SEMANTICS normally exposes the accessibility tree; if Flutter
-  // still shows its "Enable accessibility" placeholder, press it.
-  for (let i = 0; i < 20; i++) {
-    if (await page.getByRole("textbox", {name: "Email"}).count()) break;
-    const placeholder = page.locator("flt-semantics-placeholder");
-    if (await placeholder.count()) {
-      await placeholder.first().click({force: true}).catch(() => {});
-    }
-    await page.waitForTimeout(500);
-  }
+  await startApp();
 
   await check("sign-in", async () => {
     await type("Email", email);
@@ -318,6 +335,145 @@ try {
     await see("Booking details & payments");
     await see("Legacy Passenger");
     await see("Balance still to collect: Rs. 1,500.00");
+  });
+
+  // ---- Coworker accounts and permissions ----
+  const coworkerEmail = `ravi-${tag}@e2e.test`;
+  const coworkerPassword = newPassword();
+  let setupLink = "";
+
+  await check("owner-adds-coworker", async () => {
+    for (let i = 0; i < 4 && await navTab("More").count() === 0; i++) {
+      await page.goBack();
+      await page.waitForTimeout(800);
+    }
+    await navTab("More").click();
+    await chip("Staff & Permissions");
+    await see("New coworkers start with no permissions");
+    await click("Add coworker");
+    await type("Name", "Ravi Coworker");
+    await type("Email", coworkerEmail);
+    await click("Create account");
+    await see("Setup link for Ravi Coworker");
+    await see("No email has been sent");
+    setupLink = await page.evaluate(() => [
+      ...[...document.querySelectorAll("input, textarea")].map((e) => e.value),
+      ...[...document.querySelectorAll("[aria-label]")]
+        .map((e) => e.getAttribute("aria-label")),
+      document.body.innerText,
+    ].join("\n").match(/http\S*oobCode=\S+/)?.[0] || "");
+    if (!setupLink) throw new Error("Setup link not shown.");
+    await click("Done");
+    await see("Ravi Coworker");
+    await see("No permissions yet");
+    await see("added Ravi Coworker (no permissions)");
+  });
+
+  await check("coworker-sets-password-with-link", async () => {
+    await usePasswordSetupLink(setupLink, coworkerPassword);
+  });
+
+  await check("owner-grants-create-bookings-only", async () => {
+    await chip(/^Ravi Coworker/);
+    await see("Staff access");
+    await chip(/^Create bookings/); // also turns on "View trips and bookings"
+    await click("Save changes");
+    await see("Saved.");
+    await page.goBack();
+    await see("View trips and bookings, Create bookings");
+    await see("changed Ravi Coworker: + View trips and bookings, " +
+      "+ Create bookings");
+  });
+
+  const coworkerPage = await newSession();
+  await check("coworker-signs-in-with-limited-access", async () => {
+    page = coworkerPage;
+    await startApp();
+    await type("Email", coworkerEmail);
+    await type("Password", coworkerPassword);
+    await click("Sign in");
+    await see("Signed in as Ravi Coworker (coworker). You can: view trips " +
+      "and bookings, create bookings.");
+    await navTab("Trips").click();
+    await click("View opened trip");
+    await click("Passenger bookings");
+    await see("New booking");
+    await see("You do not have permission to cancel bookings. Ask the owner.");
+  });
+
+  await check("coworker-books-but-cannot-take-payment", async () => {
+    await click("03");
+    await type("Passenger name", "Coworker Passenger");
+    await type("Phone number", "0776665555");
+    await click("Confirm booking");
+    await see(/Booking confirmed for Coworker Passenger/);
+    await click("Payments & refund");
+    await see("Not available: You do not have permission to record customer payments. Ask the owner.");
+  });
+
+  await check("owner-disables-coworker-open-screen-locks", async () => {
+    page = ownerPage;
+    await chip(/^Ravi Coworker/);
+    await chip(/^Access enabled/);
+    await click("Save changes");
+    await see("Saved.");
+    page = coworkerPage;
+    // No reload: the open screen closes and access is refused.
+    await see("Account inactive");
+    await see("Your staff access has been disabled");
+    page = ownerPage;
+    await page.goBack();
+    await see("turned access OFF for Ravi Coworker");
+  });
+
+  // ---- Phone-sized screen (390 x 844) ----
+  // A fresh session at phone size (resizing a running page leaves Flutter's
+  // accessibility positions stale, which only affects automation).
+  const phonePage = await newSession({width: 390, height: 844});
+  await check("phone-sign-in", async () => {
+    page = phonePage;
+    await startApp();
+    await type("Email", email);
+    await type("Password", password);
+    await click("Sign in");
+    await see("Welcome to ANR");
+  });
+
+  await check("phone-bookings-tab", async () => {
+    await navTab("Bookings").click();
+    await chip("All (active first)");
+    await see(/Showing 4 bookings/);
+    // Cancelled history is below the active bookings: scroll like a person.
+    await page.mouse.move(195, 500);
+    for (let i = 0; i < 8; i++) {
+      if (await text("Cancelled history").count()) break;
+      await page.mouse.wheel(0, 600);
+      await page.waitForTimeout(400);
+    }
+    await see("Cancelled history");
+    await see("Fathima Rizna");
+  });
+
+  await check("phone-refund-details", async () => {
+    // Fathima's card (cancelled history) is the last one on screen.
+    await page.getByRole("button", {name: "Details & payments", exact: true})
+      .last().click();
+    await see("Fathima Rizna");
+    await see("Remaining refund due");
+    await see("Refunded");
+    await snap("phone-booking-details");
+    await click("Refund history");
+    await see("Refunds returned (2)");
+    await snap("phone-refund-history");
+    await page.goBack();
+    await page.goBack();
+  });
+
+  await check("phone-staff-screen", async () => {
+    await navTab("More").click();
+    await chip("Staff & Permissions");
+    await see("Staff change history");
+    await see("turned access OFF for Ravi Coworker");
   });
 } catch {
   exitCode = 1;

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'common/format.dart';
 import 'models/booking.dart';
+import 'staff/staff_access.dart';
 
 enum RefundAction { part, fullBalance }
 
@@ -150,6 +151,8 @@ class _RefundScreenState extends State<RefundScreen> {
   /// Why new refunds cannot be recorded now, or null when they can.
   String? blockedReason(Booking b) {
     if (!localTest) return 'Refunds can be recorded in local test mode only.';
+    final denied = StaffAccess.read(context).deny(StaffAccess.recordRefunds);
+    if (denied != null) return denied;
     if (!storageReady) return 'Reopen this screen before recording refunds.';
     if (pending != null) {
       return 'An earlier refund record is not confirmed yet. Retry it first.';
@@ -264,6 +267,7 @@ class _RefundScreenState extends State<RefundScreen> {
   @override
   Widget build(BuildContext context) {
     final b = booking;
+    StaffAccess.of(context); // rebuild when permissions change
     final blocked = b == null ? 'Booking not loaded.' : blockedReason(b);
     final colors = Theme.of(context).colorScheme;
     final p = pending;

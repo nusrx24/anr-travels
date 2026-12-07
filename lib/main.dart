@@ -7,6 +7,8 @@ import 'trips_screen.dart';
 import 'firebase_options.dart';
 import 'login_screen.dart';
 import 'staff_gate.dart';
+import 'staff/staff_access.dart';
+import 'staff/staff_screen.dart';
 import 'buses_screen.dart';
 import 'routes_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -63,6 +65,13 @@ class AnrApp extends StatelessWidget {
           seedColor: const Color(0xFF006B9F),
         ),
         scaffoldBackgroundColor: const Color(0xFFF5F7FA),
+      ),
+      // Staff access sits above the Navigator so pushed screens and dialogs
+      // see permission changes immediately.
+      builder: (context, child) => ValueListenableBuilder<StaffAccess?>(
+        valueListenable: currentStaff,
+        builder: (context, access, _) =>
+            StaffAccessScope(access: access, child: child!),
       ),
       home: const AuthGate(),
     );
@@ -170,6 +179,28 @@ class _MainScreenState extends State<MainScreen> {
     ),
   ];
 
+  /// Features in the More menu that this person may use. Placeholders for
+  /// later phases are shown to owners only.
+  static bool featureVisible(String name, StaffAccess access) =>
+      switch (name) {
+        'Buses & Seats' || 'Routes & Stops' =>
+          access.can(StaffAccess.manageFleet),
+        'Staff & Permissions' => access.isOwner,
+        'Reports' => access.can(StaffAccess.viewReports),
+        _ => access.isOwner,
+      };
+
+  Future<void> signOut() async {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    try {
+      await FirebaseAuth.instance.signOut();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not sign out. Please try again.')));
+    }
+  }
+
   void selectDestination(int index) {
     if (index == 3) {
       openMore();
@@ -185,6 +216,11 @@ class _MainScreenState extends State<MainScreen> {
   Future<void> openMore() async {
     if (moreOpen) return;
     moreOpen = true;
+    final access = StaffAccess.of(context);
+    final visible = [
+      for (final f in features)
+        if (featureVisible(f.name, access)) f,
+    ];
 
     final selected = await showModalBottomSheet<int>(
       context: context,
@@ -205,8 +241,11 @@ class _MainScreenState extends State<MainScreen> {
                   ),
                   const SizedBox(height: 16),
                   Expanded(
-                    child: GridView.builder(
-                      itemCount: features.length,
+                    child: visible.isEmpty
+                        ? const Text('No extra features are available '
+                            'for your account.')
+                        : GridView.builder(
+                      itemCount: visible.length,
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
                         maxCrossAxisExtent: 180,
@@ -215,7 +254,7 @@ class _MainScreenState extends State<MainScreen> {
                         mainAxisSpacing: 12,
                       ),
                       itemBuilder: (context, index) {
-                        final feature = features[index];
+                        final feature = visible[index];
 
                         return Card(
                           margin: EdgeInsets.zero,
@@ -256,7 +295,7 @@ class _MainScreenState extends State<MainScreen> {
 
     if (!mounted || selected == null) return;
 
-    final feature = features[selected];
+    final feature = visible[selected];
 
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -267,6 +306,10 @@ class _MainScreenState extends State<MainScreen> {
 
           if (feature.name == 'Routes & Stops') {
             return const RoutesScreen();
+          }
+
+          if (feature.name == 'Staff & Permissions') {
+            return const StaffScreen();
           }
 
           return FeatureScreen(
@@ -281,6 +324,7 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 800;
+    final access = StaffAccess.of(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -288,10 +332,21 @@ class _MainScreenState extends State<MainScreen> {
           'ANR TRAVELS',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: 16),
+        actions: [
+          if (wide)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text('${access.name.isEmpty ? 'Staff' : access.name}'
+                  ' · ${access.isOwner ? 'Owner' : 'Coworker'}'),
+            ),
+          const Padding(
+            padding: EdgeInsets.only(right: 8),
             child: Chip(label: Text(useFirebaseEmulators ? 'Local test' : 'Setup mode')),
+          ),
+          IconButton(
+            tooltip: 'Sign out',
+            onPressed: signOut,
+            icon: const Icon(Icons.logout),
           ),
         ],
       ),
@@ -334,8 +389,22 @@ class _MainScreenState extends State<MainScreen> {
                   onOpenTrips: () => selectDestination(1),
                   onOpenMore: openMore,
                 ),
-                const TripsScreen(),
-                BookingsScreen(visit: bookingsVisit),
+                access.canSeeTrips
+                    ? const TripsScreen()
+                    : const EmptyPage(
+                        icon: Icons.lock_outline,
+                        title: 'No access to trips',
+                        description: 'Ask the owner for permission to view '
+                            'trips and bookings.',
+                      ),
+                access.can(StaffAccess.viewBookings)
+                    ? BookingsScreen(visit: bookingsVisit)
+                    : const EmptyPage(
+                        icon: Icons.lock_outline,
+                        title: 'No access to bookings',
+                        description: 'Ask the owner for permission to view '
+                            'trips and bookings.',
+                      ),
               ],
             ),
           ),
@@ -384,6 +453,7 @@ class HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final access = StaffAccess.of(context);
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -394,11 +464,16 @@ class HomePage extends StatelessWidget {
               ),
         ),
         const SizedBox(height: 8),
-        const Text(
-          'Manage your buses, routes, and service setup.',
-        ),
+        Text(access.isOwner
+            ? 'Signed in as ${access.name.isEmpty ? 'owner' : access.name} '
+                '(owner): you can use every feature and manage staff.'
+            : 'Signed in as ${access.name.isEmpty ? 'coworker' : access.name} '
+                '(coworker). You can: ${[
+                  for (final p in StaffAccess.all)
+                    if (access.can(p.key)) p.label.toLowerCase(),
+                ].join(', ').ifEmpty('nothing yet; ask the owner for access')}.'),
         const SizedBox(height: 24),
-        Card(
+        if (access.can(StaffAccess.manageFleet)) Card(
           elevation: 0,
           color: Theme.of(context).colorScheme.primaryContainer,
           child: Padding(
@@ -428,20 +503,21 @@ class HomePage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 20),
-        ListTile(
+        if (access.canSeeTrips) ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
           leading: const Icon(Icons.calendar_month_outlined),
           title: const Text('Trips'),
-          subtitle: const Text('Create, review and open test trips'),
+          subtitle: const Text('Open a trip to book seats, take payments, '
+              'cancel and refund'),
           trailing: const Icon(Icons.chevron_right),
           onTap: onOpenTrips,
         ),
         const SizedBox(height: 24),
         const Text(
           'Local test version: buses, layouts, routes, trips, bookings, '
-          'booking search, payments, cancellations and refunds work on the '
-          'local emulator. Coworker permissions, tickets, reports and SMS '
-          'are not implemented yet.',
+          'booking search, payments, cancellations, refund instalments and '
+          'coworker permissions work on the local emulator. Tickets, '
+          'reports and SMS are not implemented yet.',
           style: TextStyle(color: Colors.black54),
         ),
       ],
@@ -515,4 +591,7 @@ class FeatureScreen extends StatelessWidget {
       ),
     );
   }
+}
+extension on String {
+  String ifEmpty(String fallback) => isEmpty ? fallback : this;
 }

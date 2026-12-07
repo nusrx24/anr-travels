@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'common/format.dart';
 import 'models/booking.dart';
+import 'staff/staff_access.dart';
 
 class PaymentScreen extends StatefulWidget {
   const PaymentScreen({
@@ -243,6 +244,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
   /// Why a new payment cannot be recorded, or null when it can.
   String? blockedReason(Booking b) {
     if (!localTest) return 'Payments can be recorded in local test mode only.';
+    final denied =
+        StaffAccess.read(context).deny(StaffAccess.recordPayments);
+    if (denied != null) return denied;
     if (!storageReady) return 'Reopen this screen before recording payments.';
     if (b.isCancelled) {
       return 'This booking is cancelled. Payments cannot be added; any money '
@@ -257,7 +261,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
   @override
   Widget build(BuildContext context) {
     final data = booking;
+    final access = StaffAccess.of(context); // rebuild on permission change
     final blocked = data == null ? 'Booking not loaded.' : blockedReason(data);
+    final refundDenied = access.deny(StaffAccess.recordRefunds);
     final canRecord = blocked == null;
     final frozen = busy || pending != null;
     final colors = Theme.of(context).colorScheme;
@@ -301,13 +307,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         'seats were released at cancellation; recording a '
                         'refund does not affect anyone\'s seats.'),
                     const SizedBox(height: 8),
-                    if (data.refundPending)
+                    if (data.refundPending) ...[
                       RefundActionButtons(
-                        enabled: !busy && pending == null,
+                        enabled: !busy && pending == null &&
+                            refundDenied == null,
                         onPart: () => openRefund(RefundAction.part),
                         onFullBalance: () =>
                             openRefund(RefundAction.fullBalance),
                       ),
+                      if (refundDenied != null)
+                        Text('Refunds: $refundDenied',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w600)),
+                    ],
                     TextButton.icon(
                       onPressed: busy || pending != null
                           ? null : () => openRefund(null),

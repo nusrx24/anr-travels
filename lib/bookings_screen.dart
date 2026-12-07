@@ -7,6 +7,7 @@ import 'common/seat_availability.dart';
 import 'models/booking.dart';
 import 'payment_screen.dart';
 import 'search/booking_search.dart';
+import 'staff/staff_access.dart';
 
 /// The Bookings tab: search and filter bookings across all trips.
 ///
@@ -356,8 +357,13 @@ class _BookingsScreenState extends State<BookingsScreen> {
                   'or history, and it is safe to repeat.'),
               const SizedBox(height: 8),
               if (backfillMessage != null) Text(backfillMessage!),
+              if (!StaffAccess.of(context).isOwner)
+                const Text('Only the owner can run the search update. '
+                    'Ask the owner.'),
               FilledButton.icon(
-                onPressed: backfilling || !localTest ? null : runBackfill,
+                onPressed: backfilling || !localTest ||
+                        !StaffAccess.of(context).isOwner
+                    ? null : runBackfill,
                 icon: const Icon(Icons.manage_search),
                 label: Text(backfilling ? 'Updating…' : 'Update search'),
               ),

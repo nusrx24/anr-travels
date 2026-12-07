@@ -1,6 +1,6 @@
 # ANR Travels — Project Status
 
-Last updated: 2026-12-07. This file is the honest status of the app.
+Last updated: 2026-12-07 (Phase C). This file is the honest status of the app.
 **The application is NOT production-ready.** Every server action is
 deliberately restricted to the local emulator (`demo-anr-travels`).
 
@@ -33,8 +33,8 @@ Status words used below:
 
 | Area | Status | Notes |
 |---|---|---|
-| Owner login (email/password) | Integrated | `login_screen.dart`, `main.dart` |
-| Staff profile gate (`staff/{authUid}`) | Integrated | Live listener; blocks inactive/unknown roles |
+| Staff login (email/password) and sign-out | Integrated, browser-tested | Owners and coworkers |
+| Staff profile gate (`staff/{authUid}`) | Integrated, browser-tested | Live; closes open screens when access is turned off |
 | Bus profiles (create, list) | Integrated | No edit/delete (rules deny). No serviceability field |
 | Seat-layout drafts | Integrated | 6-column grid, custom seat labels (e.g. 55 for 08) |
 | Routes with ordered stops | Integrated | No edit/deactivate |
@@ -43,11 +43,12 @@ Status words used below:
 | Seat booking (`bookSeats`) | Integrated, tested | Atomic multi-seat, server fare, retry-safe |
 | Unpaid / paid cancellation (`cancelBooking`) | Integrated, tested | Entire booking only; before departure only |
 | Payment recording (`recordPayment`) | Integrated, tested | Cash/bank, advance/full, overpayment rejected |
-| Refund recording (`recordRefund`) | Integrated, tested | One full refund per cancelled booking |
+| Refund recording (`recordRefund`) | Integrated, tested (server, HTTP, browser) | Instalments: "Return part" / "Return full balance" (Phase C) |
 | Bookings tab (search, filters) | Integrated, tested (server, rules, browser) | Phase B |
 | Search update for older bookings (`backfillBookingSearch`) | Integrated, tested | Owner-only, repeatable |
 | Seats available on trip cards | Integrated | Server-side count |
-| Coworker permissions | **Missing** | All callables and rules require `role == owner` (Phase C) |
+| Coworker accounts and permissions | Integrated, tested (server, rules, HTTP, browser) | Phase C |
+| Staff change history (audit) | Integrated | Owner only |
 | Ticket / confirmation | **Missing** | Phase D |
 | Reports / daily totals | **Missing** | Phase E |
 | Bus serviceability control | **Missing** | Manual checkbox only (Phase E) |
@@ -214,3 +215,100 @@ Still unverified / limitations:
 
 **Your working emulator data:** the 9 existing bookings appear in the
 Bookings tab after you press **Update search** once (owner login).
+
+### Phase C: refund instalments, coworkers and permissions (2026-12-07)
+
+**Status: complete for the local emulator. Server, rules, HTTP and browser
+tests pass (desktop and phone-sized screens).**
+
+Commits, in the requested order:
+1. Refund instalments (backend) with legacy compatibility.
+2. "Return part" / "Return full balance", refund history, search filter.
+3. Coworker accounts and per-operation permissions (server + rules).
+4. Coworker screens, end-to-end checks and documentation.
+
+**Refunds.** A cancellation still creates a refund entitlement equal to the
+full amount received (no fee), and the seats are released at once. Staff
+can now return it in instalments. Each instalment is a permanent entry
+(`refunds/{requestId}`) with amount, method, reference, Sri Lankan time and
+who recorded it. Status: Refund pending → Partially refunded → Refunded
+(or "No refund required" if nothing was received). The entitlement, money
+received and payment receipts are never changed. The Bookings tab "Refund
+pending" filter includes partially refunded bookings.
+
+**Migration: none needed.** Existing data keeps working unchanged:
+- The 3 `full_refund` receipts in your emulator stay valid, are shown as
+  instalments, and those bookings stay "Refunded".
+- Pending refunds work with the new buttons.
+- An unconfirmed refund saved by the old screen can still be retried and
+  matches its original record.
+
+**Permissions.** Owners can do everything. A new coworker can do nothing
+until the owner ticks permissions:
+
+| Permission | Allows | Also needs |
+|---|---|---|
+| View trips and bookings | Trips, seat maps, bookings, search, payment and refund history | — |
+| Create bookings | Booking seats | View |
+| Cancel bookings | Cancelling (creates refund liability; does **not** allow recording refunds) | View |
+| Record customer payments | Recording money received | View |
+| Record refunds (part or full) | Both refund buttons | View |
+| Manage buses, routes and trips | Buses, layouts, routes, trip drafts, opening trips | — |
+| View reports | Reports (Phase E; screen not built yet) | View |
+| Staff management, "Update search" | Owner only | — |
+
+Each Cloud Function checks its own permission inside its transaction, so
+retries and already-open screens are re-checked. Firestore rules check the
+same permissions for every read, including search and money history.
+
+**Staff accounts.** The owner adds a coworker (name + email). The app
+shows a one-time **password setup link** for the owner to give the
+coworker privately; no email is sent and no password is stored by the
+app. A retried request can never create a second account. The owner can
+turn access off (it applies immediately, even to open screens), change
+permissions, promote/demote owners (never themselves; at least one active
+owner always remains), and see the staff change history.
+
+Tests (2026-12-07, final run):
+
+| Suite | Result |
+|---|---|
+| `npm run lint`, `npm run build` | Pass |
+| Unit tests (`npm run test:unit`) | 55 / 55 |
+| Emulator handler + rules tests (`npm run test:emulator`) | 85 / 85 |
+| `flutter analyze` / `flutter test` | No issues / 30 / 30 |
+| `flutter build web` | Builds |
+| HTTP with real sign-in tokens (`e2e`: `npm run http`) | 5 / 5 |
+| Real app in Chrome (`e2e`: `npm run ui`) | 24 / 24 |
+
+New coverage includes: part + part + rest; full in one step; advance-only
+refunds; zero/negative/fractional/excessive amounts; concurrent refunds;
+retried and lost responses; same request ID with other details; stale
+"Return full balance"; legacy `full_refund` data and payloads; refund
+pending search; cancel → rebook → several refunds; each permission allowed
+and denied on its own; cancel without refund permission; permission removed
+while the refund dialog is open; disabled coworker retrying; duplicate
+account creation; self-change and last-owner protection; per-permission
+rules; owner creates a coworker who sets a password with the link, signs in,
+can book but not cancel or take payments, and is locked out live when the
+owner turns access off; phone-sized Bookings, refund and staff screens.
+
+Found and fixed during browser testing: the setup link was not readable by
+screen readers (shown as plain text now).
+
+Still unverified / limitations:
+- **Forged sign-in tokens** cannot be tested on the emulator (it skips
+  signature checks); must be checked on a staging project (Phase G).
+- **Setup links** come from the Auth emulator here, which has no password
+  page (add `&newPassword=...` to the link; see docs/TESTING.md). In
+  production the same
+  link comes from Firebase Auth; its expiry and the sign-in page must be
+  checked on staging. A new link can be made from the staff page only for
+  accounts the same owner created in the app.
+- **Disabled login:** turning access off also disables the Auth login and
+  ends sessions; if that extra step fails, the app says so, and the staff
+  profile already blocks every protected action.
+- "View reports" has no screen yet (Phase E).
+- Firestore indexes for search and staff history must be deployed before
+  real use (`firestore.indexes.json`, 13 indexes).
+- Android not tested.

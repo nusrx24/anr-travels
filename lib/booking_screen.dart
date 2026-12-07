@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'common/format.dart';
 import 'models/booking.dart';
 import 'payment_screen.dart';
+import 'staff/staff_access.dart';
 
 class BookingScreen extends StatefulWidget {
   const BookingScreen({super.key, required this.tripId});
@@ -173,6 +174,7 @@ class _BookingScreenState extends State<BookingScreen> {
 
   Future<void> submit() async {
     if (busy || !localTest || !storageReady) return;
+    if (pending == null && !canCreate(context)) return;
     if (FirebaseAuth.instance.currentUser?.uid != uid) {
       setState(() => error = 'Your login changed. Reopen this screen.');
       return;
@@ -349,9 +351,15 @@ class _BookingScreenState extends State<BookingScreen> {
     if (mounted) await load();
   }
 
+  /// Booking is open for this trip AND this person may create bookings.
+  bool canCreate(BuildContext context) =>
+      canBook && StaffAccess.of(context).can(StaffAccess.createBookings);
+
   @override
   Widget build(BuildContext context) {
     final locked = busy || pending != null;
+    final createDenied =
+        StaffAccess.of(context).deny(StaffAccess.createBookings);
     final colors = Theme.of(context).colorScheme;
     final t = trip;
     final available = cells.where((n) => n > 0).length - reserved.length;
@@ -414,7 +422,11 @@ class _BookingScreenState extends State<BookingScreen> {
                         Text(closedReason,
                             style: const TextStyle(
                                 fontWeight: FontWeight.w600)),
-                      if (canBook || pending != null) ...[
+                      if (canBook && createDenied != null && pending == null)
+                        Text('New bookings: $createDenied',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w600)),
+                      if (canCreate(context) || pending != null) ...[
                         Text('New booking',
                             style: Theme.of(context).textTheme.titleLarge),
                         TextField(
@@ -494,7 +506,7 @@ class _BookingScreenState extends State<BookingScreen> {
         ? 'Finish the unconfirmed booking above first.'
         : !canBook
             ? 'Cancellation closed: $closedReason'
-            : null;
+            : StaffAccess.of(context).deny(StaffAccess.cancelBookings);
     return Card(
       color: b.isCancelled ? colors.surfaceContainerHighest : null,
       child: Padding(
@@ -568,7 +580,7 @@ class _BookingScreenState extends State<BookingScreen> {
           disabledForegroundColor: Colors.black54,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
-        onPressed: locked || booked || !canBook ? null : () {
+        onPressed: locked || booked || !canCreate(context) ? null : () {
           setState(() {
             if (!selected.add(number)) selected.remove(number);
           });
