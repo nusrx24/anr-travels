@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "147245563753",
+    "project_id": "anrbus-bd70a",
+    "storage_bucket": "anrbus-bd70a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:147245563753:android:36d3e708ce6195aa83c7f8",
+        "android_client_info": {
+          "package_name": "com.example.anr_travels"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBYqIbp44lEfVJaYVMi9mLc0ExCR-k5twE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

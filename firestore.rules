@@ -1,0 +1,129 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'owner';
+    }
+    match /staff/{userId} {
+      allow get: if request.auth != null && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+    match /buses/{busId} {
+      function validBus() {
+        let d = request.resource.data;
+        return d.keys().hasAll(['registration', 'name', 'isAc', 'seatCount', 'createdBy', 'createdAt'])
+          && d.keys().hasOnly(['registration', 'name', 'isAc', 'seatCount', 'createdBy', 'createdAt'])
+          && busId.matches('^[A-Z0-9]+$')
+          && d.registration is string && d.registration.size() > 0 && d.registration.size() <= 40
+          && d.registration.replace('[^A-Z0-9]', '') == busId
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+          && d.isAc is bool
+          && d.seatCount is int && d.seatCount >= 1 && d.seatCount <= 100
+          && d.createdBy == request.auth.uid && d.createdAt == request.time;
+      }
+      allow read: if isOwner();
+      allow create: if isOwner() && validBus();
+      allow update, delete: if false;
+    }
+    match /bus_layout_drafts/{busId} {
+      function validDraft() {
+        let d = request.resource.data;
+        let bus = get(/databases/$(database)/documents/buses/$(busId));
+        return d.keys().hasAll(['status', 'columns', 'cells', 'seatCount', 'revision', 'updatedBy', 'updatedAt'])
+          && d.keys().hasOnly(['status', 'columns', 'cells', 'seatCount', 'revision', 'updatedBy', 'updatedAt'])
+          && d.status == 'draft' && d.columns == 6
+          && d.cells is list && d.cells.size() >= 6 && d.cells.size() <= 180 && d.cells.size() % 6 == 0
+          && d.seatCount is int && d.seatCount >= 1 && d.seatCount <= 100
+          && d.seatCount == bus.data.seatCount
+          && d.revision is int && d.revision >= 1
+          && d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+      }
+      // Draft cells are fully checked by the callable before opening a trip.
+      allow read: if isOwner();
+      allow create: if isOwner() && validDraft() && request.resource.data.revision == 1;
+      allow update: if isOwner() && validDraft()
+        && request.resource.data.revision == resource.data.revision + 1;
+      allow delete: if false;
+    }
+    match /routes/{routeId} {
+      function validStop(stops, index) {
+        return stops.size() <= index || (stops[index] is string
+          && stops[index].size() > 0 && stops[index].size() <= 100);
+      }
+      function validRoute() {
+        let d = request.resource.data;
+        return d.keys().hasAll(['name', 'stops', 'active', 'createdBy', 'createdAt'])
+          && d.keys().hasOnly(['name', 'stops', 'active', 'createdBy', 'createdAt'])
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+          && d.stops is list && d.stops.size() >= 2 && d.stops.size() <= 12
+          && d.stops.toSet().size() == d.stops.size()
+          && validStop(d.stops, 0) && validStop(d.stops, 1)
+          && validStop(d.stops, 2) && validStop(d.stops, 3)
+          && validStop(d.stops, 4) && validStop(d.stops, 5)
+          && validStop(d.stops, 6) && validStop(d.stops, 7)
+          && validStop(d.stops, 8) && validStop(d.stops, 9)
+          && validStop(d.stops, 10) && validStop(d.stops, 11)
+          && d.active == true
+          && d.createdBy == request.auth.uid && d.createdAt == request.time;
+      }
+      allow read: if isOwner();
+      allow create: if isOwner() && validRoute();
+      allow update, delete: if false;
+    }
+    match /trip_drafts/{tripId} {
+      function validTripDraft() {
+        let d = request.resource.data;
+        return d.keys().hasAll(['routeId', 'busId', 'departureAt', 'arrivalAt', 'fareMinor', 'status', 'createdBy', 'createdAt'])
+          && d.keys().hasOnly(['routeId', 'busId', 'departureAt', 'arrivalAt', 'fareMinor', 'status', 'createdBy', 'createdAt'])
+          && d.routeId is string && d.routeId.size() > 0
+          && d.busId is string && d.busId.size() > 0
+          && exists(/databases/$(database)/documents/routes/$(d.routeId))
+          && get(/databases/$(database)/documents/routes/$(d.routeId)).data.active == true
+          && exists(/databases/$(database)/documents/buses/$(d.busId))
+          && d.departureAt is timestamp && d.arrivalAt is timestamp
+          && d.arrivalAt > d.departureAt
+          && d.fareMinor is int && d.fareMinor > 0 && d.fareMinor <= 100000000
+          && d.status == 'draft'
+          && d.createdBy == request.auth.uid && d.createdAt == request.time;
+      }
+      allow read: if isOwner();
+      allow create: if isOwner() && validTripDraft();
+      allow update, delete: if false;
+    }
+    // Opened trips are written only by the authenticated backend callable.
+    match /trips/{tripId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+    match /trips/{tripId}/bookings/{bookingId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+    match /trips/{tripId}/seat_reservations/{seatId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+    match /trips/{tripId}/bookings/{bookingId}/payments/{paymentId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+    match /trips/{tripId}/bookings/{bookingId}/refunds/{refundId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+    match /activity_logs/{logId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+    match /bus_assignment_locks/{busId} {
+      allow read, write: if false;
+    }
+    // Bookings are created by the callable; direct client writes stay blocked.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
