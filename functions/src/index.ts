@@ -179,5 +179,5 @@ export {sendQueuedMessage, sweepMessageQueue, resendMessage,
   reviewMessageOutcome, approveTestMessage, processMessageQueue,
   smsSettingsStatus, checkSmsAccount} from "./sms_queue";
 export {customerPage} from "./customer_page";
-export {createCustomerLink, revokeCustomerLinks}
+export {createCustomerLink, revokeCustomerLinks, openSimulatedCustomerPage}
   from "./customer_links_admin";

@@ -822,3 +822,33 @@ Limitations / still to do:
 - Staff can see that a message has a link, never the token; only the owner
   can create or revoke links.
 - Payment-after-departure policy (confirmed 2026-12-08) unchanged.
+
+### Customer links: main workflow confirmed (2026-12-08)
+
+Staff confirm a booking ONCE. The backend queues the confirmation SMS in
+the same transaction, creates the private link when the message is sent
+and puts it in the text. Staff never press "Create a link to share", copy
+a link or approve messages in normal operation; owner approval exists
+only in the controlled SMS test mode (production sending is still
+disabled). The same link shows later payments and receipts after
+Refresh; payments never change or revoke it. "Create a link to share"
+remains an optional fallback.
+
+New: "Open test customer page" (owner, simulated mode on the local demo
+only) opens the link the simulated SMS itself carried, from a
+server-only `simulated_inbox` (never written for real sends; rules deny
+all client access).
+
+Verified on throwaway emulators through the Hosting route: one booking →
+automatic simulated SMS with a link, no approval → that link opens the
+page → after Rs. 500 and Rs. 1,100 payments the same page shows "Fully
+paid" with receipts P1 and P2; one link only for the booking; the token
+did not appear in the emulator output or debug log.
+
+| Suite | Result |
+|---|---|
+| Unit tests | 83 / 83 |
+| Emulator handler + rules tests | 150 / 150 |
+| `flutter analyze` / `flutter test` | No issues / 67 / 67 |
+| HTTP with real sign-in tokens | 7 / 7 |
+| Real app in Chrome | 50 / 50 |

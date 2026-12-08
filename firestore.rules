@@ -205,6 +205,11 @@ service cloud.firestore {
     match /customer_links/{linkId} {
       allow read, write: if false;
     }
+    // Simulated text messages as the phone would have received them (local
+    // demo only; contains private links). Server-only.
+    match /simulated_inbox/{messageId} {
+      allow read, write: if false;
+    }
     match /bus_assignment_locks/{busId} {
       allow read, write: if false;
     }

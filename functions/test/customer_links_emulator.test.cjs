@@ -19,7 +19,9 @@ const q = require('../lib/sms_queue.js');
 const {readSmsConfig} = require('../lib/sms_config.js');
 const {customerAnswer, allowRequest, resetRateLimits} =
   require('../lib/customer_page.js');
-const {createLink, revokeLinks} = require('../lib/customer_links_admin.js');
+const {createLink, revokeLinks, simulatedLink} =
+  require('../lib/customer_links_admin.js');
+const {simulatedProvider} = require('../lib/sms_provider.js');
 const {tokenHash, LINK_MARK} = require('../lib/customer_link.js');
 const db = getFirestore();
 const suffix = Date.now().toString(36);
@@ -285,6 +287,61 @@ test('A link made for a send that was refused or will be retried is ' +
   const second = tokenIn(later.calls[0]);
   assert.notEqual(second, first);
   assert.equal((await answer(second)).status, 200);
+});
+
+test('Main workflow: staff confirm once; the SMS is sent automatically with ' +
+  'a working link; the same link shows later payments and receipts',
+async () => {
+  const f = await fixture(); // the booking: the ONLY staff action
+  const id = `${f.tripId}~b1~confirmed`;
+  // The background worker (trigger) sends it: no approval, no copying.
+  assert.equal(await q.processMessage(db, id, deps(simulatedProvider())),
+    'accepted');
+  const m = (await f.msg('confirmed').get()).data();
+  assert.equal(m.linkState, 'created');
+  assert.equal(m.testApprovedAt, null);
+  assert.equal(m.provider, 'simulated');
+  // Owner opens the simulated message's own link (no new link is made).
+  const {url} = await simulatedLink(db, owner, {messageId: id});
+  assert.ok(url.startsWith(`${BASE}/#`));
+  const token = url.split('#')[1];
+  assert.equal(tokenHash(token), m.linkId);
+  assert.doesNotMatch(JSON.stringify(m), new RegExp(token));
+  assert.equal((await answer(token)).body.paymentState,
+    'No payment received yet');
+  await call(recordPayment, {tripId: f.tripId, bookingId: 'b1',
+    amountMinor: 100000, expectedPaidMinor: 0, method: 'cash',
+    reference: ''});
+  await call(recordPayment, {tripId: f.tripId, bookingId: 'b1',
+    amountMinor: 220000, expectedPaidMinor: 100000, method: 'bank',
+    reference: 'X'});
+  const after = (await answer(token)).body;
+  assert.equal(after.paymentState, 'Fully paid');
+  assert.deepEqual(after.payments.map((p) => p.receiptNo),
+    [`${after.reference}-P1`, `${after.reference}-P2`]);
+  assert.equal((await db.collection('customer_links')
+    .where('bookingKey', '==', `${f.tripId}/b1`).get()).size, 1);
+  // Owner only; simulated mode only; messages without a link say so.
+  const coworker = 'links_cw2_' + suffix;
+  await db.collection('staff').doc(coworker).set({active: true,
+    role: 'coworker', name: 'Co', permissions: {viewBookings: true,
+      resendMessages: true}});
+  await assert.rejects(simulatedLink(db, coworker, {messageId: id}),
+    /owner/);
+  const before = process.env.SMS_MODE;
+  process.env.SMS_MODE = 'test';
+  try {
+    await assert.rejects(simulatedLink(db, owner, {messageId: id}),
+      /Only available for simulated/);
+  } finally {
+    if (before === undefined) delete process.env.SMS_MODE;
+    else process.env.SMS_MODE = before;
+  }
+  const plain = await fixture(null);
+  await q.processMessage(db, `${plain.tripId}~b1~confirmed`,
+    deps(simulatedProvider()));
+  await assert.rejects(simulatedLink(db, owner,
+    {messageId: `${plain.tripId}~b1~confirmed`}), /no customer link/);
 });
 
 test('Too many requests from one client are refused for a minute', () => {

@@ -8,6 +8,7 @@ import {linkBase, linkExpiry, linkFor, newToken, tokenHash}
   from "./customer_link";
 import {belongsHere, demoData} from "./environment";
 import {eventBase} from "./events";
+import {readSmsConfig} from "./sms_config";
 import {assertLocalDemo, requireActiveOwner, requireSignedIn}
   from "./guards";
 
@@ -117,6 +118,50 @@ export async function revokeLinks(db: Firestore, uid: string, data: unknown,
     return {revoked: count, alreadyDone: false};
   });
 }
+
+/**
+ * Owner, SIMULATED mode on the local demo only: the customer link that a
+ * simulated text message carried, so the automatic flow can be inspected
+ * without creating another link. Real sends are never kept.
+ * @param {Firestore} db Firestore.
+ * @param {string} uid Caller.
+ * @param {unknown} data {messageId}.
+ * @return {Promise<Object>} The link.
+ */
+export async function simulatedLink(db: Firestore, uid: string,
+  data: unknown): Promise<{url: string}> {
+  const d = (data ?? {}) as Record<string, unknown>;
+  if (typeof d.messageId !== "string" ||
+      !/^[A-Za-z0-9_~-]{1,450}$/.test(d.messageId)) {
+    throw new HttpsError("invalid-argument", "Choose a message.");
+  }
+  if (readSmsConfig(process.env, {}).mode !== "simulated" || !demoData()) {
+    throw new HttpsError("failed-precondition",
+      "Only available for simulated text messages on the local demo.");
+  }
+  const messageId = d.messageId;
+  return db.runTransaction(async (tx) => {
+    await requireActiveOwner(tx, db, uid);
+    const sent = (await tx.get(db.collection("simulated_inbox")
+      .doc(messageId))).data();
+    const url = typeof sent?.text === "string" ?
+      / Details: (\S+\/#[A-Za-z0-9_-]{22})$/.exec(sent.text)?.[1] : undefined;
+    if (!url) {
+      throw new HttpsError("failed-precondition", "This simulated message " +
+        "has no customer link (no address was configured when it was " +
+        "sent).");
+    }
+    return {url};
+  });
+}
+
+export const openSimulatedCustomerPage = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 30,
+}, async (request) => {
+  assertLocalDemo();
+  const uid = requireSignedIn(request);
+  return simulatedLink(getFirestore(), uid, request.data);
+});
 
 export const createCustomerLink = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 30,

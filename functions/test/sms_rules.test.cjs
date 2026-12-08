@@ -79,6 +79,16 @@ test('Customer links are server-only (no client can read or write them)',
     }
   });
 
+test('The simulated inbox (holds private links) is server-only', async () => {
+  const path = 'simulated_inbox/t~b~confirmed_' + stamp;
+  await env.withSecurityRulesDisabled((ctx) => setDoc(
+    doc(ctx.firestore(), path), {text: 'x', testOnly: true}));
+  for (const db of [as(owner), as(viewer)]) {
+    await assertFails(getDoc(doc(db, path)));
+    await assertFails(setDoc(doc(db, path), {text: 'forged'}));
+  }
+});
+
 test('Test send counters are server-only', async () => {
   await assertFails(getDoc(doc(as(owner), counterPath)));
   await assertFails(setDoc(doc(as(owner), counterPath), {count: 0}));

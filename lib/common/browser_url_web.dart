@@ -7,3 +7,8 @@ void clearAddressBarQuery() {
   if (location.search.isEmpty) return;
   web.window.history.replaceState(null, '', location.pathname);
 }
+
+/// Opens [url] in a new tab without sending this page as the referrer.
+void openInNewTab(String url) {
+  web.window.open(url, '_blank', 'noopener,noreferrer');
+}

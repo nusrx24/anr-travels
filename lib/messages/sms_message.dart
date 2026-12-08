@@ -56,6 +56,10 @@ class SmsMessage {
   /// (functions/src/customer_link.ts). The real token is never stored.
   static const linkMark = '@@CUSTOMERLINKTOKEN@@@';
 
+  /// A simulated message that carried a customer link (the owner may open
+  /// it on the local demo to inspect the automatic flow).
+  bool get hasSimulatedLink => simulated && d['linkState'] == 'created';
+
   /// The text as staff may see it: the private link is not shown.
   String get displayText => text.replaceAll(linkMark, '[private link]');
 

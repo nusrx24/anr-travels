@@ -158,6 +158,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('"Open test customer page": owner only, simulated messages '
+      'with a link only; no approval needed for simulated messages',
+      (tester) async {
+    final sim = message({'provider': 'simulated', 'linkState': 'created',
+      'mode': 'simulated'});
+    expect(sim.awaitingApproval, isFalse);
+    await showDetails(tester, resender, sim);
+    expect(find.text('Open test customer page'), findsNothing);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await showDetails(tester, owner, sim);
+    expect(find.text('Open test customer page'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await showDetails(tester, owner, message({'linkState': 'created'}));
+    expect(find.text('Open test customer page'), findsNothing); // real send
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await showDetails(tester, owner, message({'provider': 'simulated',
+      'linkState': 'none', 'linkOmittedReason': 'not_configured'}));
+    expect(find.text('Open test customer page'), findsNothing);
+  });
+
   testWidgets('Only the owner reviews unknown outcomes; no resend while '
       'queued', (tester) async {
     await showDetails(tester, owner,

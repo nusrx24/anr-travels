@@ -414,6 +414,11 @@ deployment, rebuild `build\web` as a release build (STAGING_RUNBOOK).
       valid". A changed or made-up link also says "Link not valid".
 - [ ] New simulated messages end with "Details:
       http://127.0.0.1:5000/t/#[private link]" and show 2 SMS parts.
+- [ ] Main workflow (no extra staff work): make a booking, open its
+      **Booking confirmation · Simulated (not sent)** message, press
+      **Open test customer page** (owner, simulated only): the page from
+      that SMS's own link opens. Record payments; **Refresh** on the same
+      page shows each payment and its receipt.
 
 ## Troubleshooting: "Could not create the PDF"
 

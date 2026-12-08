@@ -25,7 +25,7 @@ const callables = ['openTrip', 'bookSeats', 'cancelBooking', 'recordPayment',
   'createStaffAccount', 'updateStaffAccess', 'issueStaffSetupLink',
   'resendMessage', 'reviewMessageOutcome', 'approveTestMessage',
   'processMessageQueue', 'smsSettingsStatus', 'checkSmsAccount',
-  'createCustomerLink', 'revokeCustomerLinks'];
+  'createCustomerLink', 'revokeCustomerLinks', 'openSimulatedCustomerPage'];
 
 /**
  * Call the customer page handler with a minimal request/response pair.

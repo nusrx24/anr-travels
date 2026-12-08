@@ -374,6 +374,13 @@ export async function claimMessage(db: Firestore, id: string,
       }
     }
     const attemptId = randomUUID();
+    if (deps.provider?.name === "simulated" && deps.local && demoData()) {
+      // SIMULATED mode on the local demo only: keep what the passenger's
+      // phone would have received (including the private link), so the
+      // owner can open it. Never written for real sends; server-only.
+      tx.set(db.collection("simulated_inbox").doc(id), {text, bookingKey,
+        attemptId, at, testOnly: true});
+    }
     tx.update(ref, {...link, status: "processing", statusReason: null,
       attemptId,
       attempts: Number(m.attempts ?? 0) + 1, lastAttemptAt: at,

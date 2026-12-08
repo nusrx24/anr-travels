@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import '../common/browser_url.dart';
 import '../history/booking_history.dart';
 import '../staff/staff_access.dart';
 import 'sms_message.dart';
@@ -119,6 +120,11 @@ class MessageDetailsDialog extends StatelessWidget {
           ),
       ]))),
       actions: [
+        if (m.hasSimulatedLink && access.isOwner)
+          TextButton(
+            onPressed: () => _openTestPage(context, m),
+            child: const Text('Open test customer page'),
+          ),
         if (m.awaitingApproval && access.isOwner)
           FilledButton.tonal(
             onPressed: () => _approve(context, m),
@@ -160,6 +166,23 @@ class MessageDetailsDialog extends StatelessWidget {
     } catch (_) {
       messenger.showSnackBar(const SnackBar(content: Text('Result unknown. '
           'Refresh and check the list before trying again.')));
+    }
+  }
+
+  /// Simulated mode only: open the customer page from THIS message's own
+  /// link (as the passenger would), without creating another link.
+  Future<void> _openTestPage(BuildContext context, SmsMessage m) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final result = await _fn('openSimulatedCustomerPage')
+          .call({'messageId': m.id});
+      openInNewTab('${(result.data as Map)['url']}');
+    } on FirebaseFunctionsException catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('Cannot open: ${e.message ?? e.code}')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Could not open the customer page.')));
     }
   }
 

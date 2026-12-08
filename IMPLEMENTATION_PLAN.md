@@ -389,6 +389,18 @@ phone without signing in and sees the booking and billing details.
   placeholder. Queue, approval, retry and mode-separation safeguards are
   unchanged; old bookings are not messaged.
 
+- **Staff workflow (confirmed 2026-12-08):** staff confirm the booking
+  once; the backend queues the SMS, creates the link when sending and
+  puts it in the message. No "Create a link", no copying, and no
+  per-message approval in normal operation: approval exists ONLY in the
+  controlled SMS test mode. The same link shows later payments and
+  receipts after Refresh (payments never change or revoke links).
+  "Create a link to share" stays an optional fallback.
+- **Simulated inspection:** in simulated mode on the local demo only,
+  `simulated_inbox/{messageId}` (server-only) keeps the text the phone
+  would have received; the owner's "Open test customer page" opens that
+  message's own link. Real sends are never kept.
+
 Remaining: hosting domain decision; enable and verify on staging with a
 real phone before launch (docs/PHASE_G_CHECKLIST.md §14).
 
