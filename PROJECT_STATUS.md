@@ -952,3 +952,61 @@ sent) → short link → SMS.
 
 **Blocked until staging:** a real TinyURL test needs a public HTTPS
 customer page (domain + staging), which does not exist yet.
+
+### TinyURL review before any real test (2026-12-08)
+
+**1. Evidence.** The previous report relied on third-party sources (a
+GitHub copy of an OpenAPI file and blogs). Now checked against TinyURL's
+OFFICIAL sources: the OpenAPI file `https://tinyurl.com/openapi/v2.json`
+(2.4.2) and tinyurl.com help/plan pages.
+- Confirmed (official): `POST https://api.tinyurl.com/create`; only `url`
+  required, `domain` optional; short link at `data.tiny_url`, `code` 0 =
+  OK; errors 401, 405 (permission denied), 422, 5xx; Bearer token (the
+  official example uses the header only); token needs the "Create
+  TinyURL" permission; free plan may use the API.
+- Plan limits (official help pages): `expires_at`, `tags` and
+  `description` work only on paid plans (we send none of them); free
+  links never expire; editing/deleting links is a paid (Pro) feature.
+- NOT documented anywhere: rate limits (429 kept as a precaution),
+  monthly caps, the auto-generated code length/characters, and whether a
+  preview page reveals the destination.
+- Fixed: HTTP 405 is now reported as "not permitted" (was "unexpected").
+
+**2. Security of the short link.** A TinyURL link redirects to the full
+link and is therefore itself a bearer credential. Its code length and
+randomness are undocumented, it is stored by a third party and, on the
+free plan, it can never be deleted. The 128-bit token does not protect
+access once a short redirect exposes it. Mitigation implemented: a link
+that was sent SHORT also needs the last 4 digits of the booking's
+mobile number; five wrong tries (counted in a transaction) revoke the
+link for good; nothing about the booking is returned before. Full-length
+links (local, or shared by the owner) are unchanged. Alternative for
+ANR to consider: an app-owned short route on its own domain.
+
+**3. Expiry, revocation, unknown outcomes.** The short link only reaches
+the app's page, which checks the app's link: expired, revoked and
+locked links stay closed even with the right digits (tested). Messages
+with an unknown outcome (timeout, lost answer, interrupted attempt) keep
+their link valid, since the passenger may have it (tested).
+
+**4. Links across retries.** Before: each attempt made a new link and
+shortened again. Now the short link of a message is kept in a
+server-only record (`message_links`, rules deny all clients, never
+logged); a retry reuses the same link and short link (shortened once,
+tested). The link is withdrawn and the record removed only when the
+message finally fails. Full-length links (no shortener) still get a
+fresh link per attempt, as the token itself is never stored.
+
+**5. "Open test customer page"** opens the original local page
+(`http://127.0.0.1:5000/t/#…`), never a simulated short link (tested);
+local links are never shortened and need no digits.
+
+| Suite | Result |
+|---|---|
+| Unit tests | 90 / 90 |
+| Emulator handler + rules tests | 157 / 157 |
+| HTTP with real sign-in tokens | 7 / 7 |
+| Real app in Chrome (incl. the 4-digit step on a phone) | 51 / 51 |
+| Acceptance rehearsal | all steps passed |
+
+Nothing deployed; TinyURL not called; no SMS sent.

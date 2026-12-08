@@ -404,10 +404,11 @@ phone without signing in and sees the booking and billing details.
 - **Short links (TinyURL, approved by ANR 2026-12-08):** setting
   `SHORT_LINKS=tinyurl`; secret `TINYURL_API_TOKEN`. Only a public HTTPS
   customer link is shortened, at send time; failure sends the full link.
-  Simulated text messages use a simulated shortener. Trade-off: TinyURL
-  stores the full link (with its token) and its short codes are easier to
-  guess than the 128-bit token; revoking or expiring the app's link
-  still stops the page.
+  Simulated text messages use a simulated shortener. TinyURL stores the
+  full link, its code format is undocumented and free-plan links cannot
+  be deleted, so a link sent SHORT also needs the last 4 digits of the
+  booking's mobile number (5 wrong tries revoke it). Retries reuse the
+  same link and short link (server-only `message_links`).
 
 Remaining: hosting domain decision; enable and verify on staging with a
 real phone before launch (docs/PHASE_G_CHECKLIST.md §14).
