@@ -912,3 +912,43 @@ Staging readiness: docs/STAGING_READINESS.md.
   suite 50 / 50 (with logo on the staff tickets).
 
 **Still missing business assets:** phone number, address, footer text.
+
+### Short customer links with TinyURL (2026-12-08)
+
+ANR approved TinyURL for the links in booking text messages. The flow
+stays automatic: booking → secure customer link (made when the SMS is
+sent) → short link → SMS.
+
+- Only a public HTTPS customer link is shortened; local links never are.
+- Simulated text messages use a simulated shortener (no network). TinyURL
+  is called only for messages actually sent in the controlled test mode,
+  each approved by the owner; production sending stays disabled.
+- A shortening failure sends the full link (never blocked, never broken)
+  and records the reason.
+- The short link, the full link and the token are never stored in
+  message records or logs; staff see only "sent as a short link".
+- Secret `TINYURL_API_TOKEN`: `functions\.secret.local` locally
+  (placeholder `not-set`, Git-ignored; enter it with
+  `scripts\set-local-secret.ps1`), Secret Manager on staging.
+- TinyURL API used as documented in its OpenAPI spec (2.4.2): POST
+  /create, Bearer token header, `data.tiny_url`. No expiry is sent
+  (format and plan limits unclear); the app's own expiry and revocation
+  still apply.
+- **Trade-off:** TinyURL stores the full link (with its token) as the
+  redirect target, and anyone with the short link can open the page; its
+  codes are far easier to guess than the 128-bit token. Revoking or
+  expiring the app's link stops the page. Recorded for ANR's decision.
+- The token that was exposed in chat must be revoked in TinyURL and
+  replaced; it was not used anywhere.
+
+| Suite | Result |
+|---|---|
+| Unit tests | 90 / 90 |
+| Emulator handler + rules tests | 153 / 153 |
+| `flutter analyze` / `flutter test` | No issues / 69 / 69 |
+| HTTP with real sign-in tokens | 7 / 7 |
+| Real app in Chrome | 50 / 50 |
+| Acceptance rehearsal | all steps passed |
+
+**Blocked until staging:** a real TinyURL test needs a public HTTPS
+customer page (domain + staging), which does not exist yet.

@@ -22,11 +22,13 @@ firebase.cmd use --add                       # choose the STAGING project, alias
 firebase.cmd functions:secrets:set NOTIFYLK_USER_ID   --project <staging-id>
 firebase.cmd functions:secrets:set NOTIFYLK_API_KEY   --project <staging-id>
 firebase.cmd functions:secrets:set SMS_TEST_RECIPIENTS --project <staging-id>
+firebase.cmd functions:secrets:set TINYURL_API_TOKEN   --project <staging-id>
 ```
 - Type secret values only at the prompt; use a NEW Notify.lk API key.
 - Create `functions\.env.<staging-id>` (git-ignored) with `APP_ENV=staging`,
   `SMS_MODE=simulated` (or `test` for an approved test) and
-  `CUSTOMER_LINK_BASE_URL=https://<staging-domain>/t` (HTTPS, public host).
+  `CUSTOMER_LINK_BASE_URL=https://<staging-domain>/t` (HTTPS, public host)
+  and `SHORT_LINKS=tinyurl`.
 
 ## 2. Rules and indexes
 

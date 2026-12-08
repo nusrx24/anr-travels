@@ -401,6 +401,14 @@ phone without signing in and sees the booking and billing details.
   would have received; the owner's "Open test customer page" opens that
   message's own link. Real sends are never kept.
 
+- **Short links (TinyURL, approved by ANR 2026-12-08):** setting
+  `SHORT_LINKS=tinyurl`; secret `TINYURL_API_TOKEN`. Only a public HTTPS
+  customer link is shortened, at send time; failure sends the full link.
+  Simulated text messages use a simulated shortener. Trade-off: TinyURL
+  stores the full link (with its token) and its short codes are easier to
+  guess than the 128-bit token; revoking or expiring the app's link
+  still stops the page.
+
 Remaining: hosting domain decision; enable and verify on staging with a
 real phone before launch (docs/PHASE_G_CHECKLIST.md §14).
 

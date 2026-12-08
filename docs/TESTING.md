@@ -425,6 +425,22 @@ deployment, rebuild `build\web` as a release build (STAGING_RUNBOOK).
       that SMS's own link opens. Record payments; **Refresh** on the same
       page shows each payment and its receipt.
 
+## 14. TinyURL token (local, private)
+
+Never paste the token into chat, code or screenshots. From the project
+folder, in PowerShell:
+
+```powershell
+.\scripts\set-local-secret.ps1 -Name TINYURL_API_TOKEN
+```
+
+Typing is hidden; only that line of `functions\.secret.local` changes.
+Restart the emulators afterwards. To remove it again:
+`.\scripts\set-local-secret.ps1 -Name TINYURL_API_TOKEN -Clear`.
+TinyURL is still NOT called locally: local links are never shortened
+and simulated messages use a simulated shortener. A real TinyURL test
+needs a public HTTPS customer page (staging) and test mode.
+
 ## Troubleshooting: "Could not create the PDF"
 
 The message ends with "Details for support: …". If it says "printing plugin

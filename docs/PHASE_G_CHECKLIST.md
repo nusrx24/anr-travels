@@ -144,6 +144,13 @@ go / no-go (13). Production follows the same steps after staging passes.
 - [ ] Expired and revoked links refused; request limits behave under a
       burst; consider Cloud Armor or App Check limits.
 - [ ] ANR approves the page wording and receipt labels.
+- [ ] TinyURL: revoke the token that was exposed in chat; create a new
+      one; set `TINYURL_API_TOKEN` in Secret Manager and
+      `SHORT_LINKS=tinyurl`. Controlled test (test mode, owner-approved
+      message) to a public HTTPS link: the SMS shows a tinyurl.com link
+      that opens the booking page; revoked link → "Link not valid".
+- [ ] Decide whether the TinyURL trade-off is acceptable for launch
+      (third party stores the full link; shorter, more guessable codes).
 
 ## 13. Go / no-go
 - [ ] All items above done or explicitly accepted as a risk by the owner.
