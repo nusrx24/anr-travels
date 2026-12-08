@@ -94,6 +94,7 @@ export const recordRefund = onCall({
       text: refundText({company: sms.company,
         ref: shortRef(input.bookingId), amountMinor: totals.amountMinor,
         method: input.method, recordedAtMs: Date.now(),
+        totalReturnedMinor: totals.refundedMinorAfter,
         remainingMinor: totals.remainingMinorAfter, link: sms.link})});
     return {refundId: input.requestId, alreadyRecorded: false,
       amountMinor: totals.amountMinor,

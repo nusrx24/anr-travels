@@ -53,35 +53,34 @@ test('Expiry: 30 days after the trip ends, at least 30 days', () => {
 test('SMS with the full link: estimated honestly, link never shortened',
   () => {
     const url = link.linkFor('https://book.example.lk/t', link.LINK_MARK);
-    const t = text.confirmedText({company: 'ANR Travels', ref: 'XYZ123',
+    const facts = {company: 'ANR Travels', ref: 'XYZ123',
       routeName: 'Eravur → Colombo', departureMs: Date.UTC(2026, 11, 8, 16, 30),
-      seats: [1, 2], passengerName: 'Fathima Rizna', totalMinor: 320000,
-      paidMinor: 0, link: url});
-    assert.ok(t.endsWith(` Details: ${url}`));
+      seats: [1, 2], totalMinor: 320000, paidMinor: 0};
+    const t = text.confirmedText({...facts, link: url});
+    // The link sits alone on its own line, under its label.
+    assert.ok(t.includes(`\nView your booking:\n${url}\n`));
     const len = text.smsLength(t);
     assert.equal(len.encoding, 'gsm7');
     assert.equal(len.units, t.length);
-    assert.equal(len.segments, 2); // ~200 characters: two parts, not one
+    assert.equal(len.segments, Math.ceil(t.length / 153));
+    assert.ok(len.segments >= 3); // a full-link message is several parts
     const real = link.withToken(t, link.newToken());
     assert.equal(text.smsLength(real).units, len.units);
     assert.equal(link.baseInText(t), 'https://book.example.lk/t');
-    assert.equal(link.withoutLink(t), text.confirmedText({company:
-      'ANR Travels', ref: 'XYZ123', routeName: 'Eravur → Colombo',
-    departureMs: Date.UTC(2026, 11, 8, 16, 30), seats: [1, 2],
-    passengerName: 'Fathima Rizna', totalMinor: 320000, paidMinor: 0}));
-    // Long Unicode text: shortened, but the link stays whole.
-    const long = text.confirmedText({company: 'ANR Travels', ref: 'XYZ123',
-      routeName: 'ஏறாவூர் → கொழும்பு '.repeat(6), departureMs: 0,
-      seats: Array.from({length: 30}, (_, i) => i + 1),
-      passengerName: 'சுரேஷ் குமார் '.repeat(8), totalMinor: 1, paidMinor: 0,
-      link: url});
-    assert.ok(long.endsWith(url));
+    assert.equal(link.withoutLink(t), text.confirmedText(facts));
+    // Long Unicode route: left out, but the link stays whole.
+    const long = text.confirmedText({...facts,
+      routeName: 'ஏறாவூர் → கொழும்பு '.repeat(6),
+      seats: Array.from({length: 30}, (_, i) => i + 1), link: url});
+    assert.ok(long.includes(`\n${url}`));
     assert.ok(text.withinProviderLimit(long));
     for (const t2 of [text.cancelledText({company: 'A', ref: 'R',
-      routeName: 'X', departureMs: 0, seats: [1], refundOwedMinor: 5,
-      link: url}), text.refundText({company: 'A', ref: 'R', amountMinor: 5,
-      method: 'cash', recordedAtMs: 0, remainingMinor: 0, link: url})]) {
-      assert.ok(t2.endsWith(` Details: ${url}`));
+      routeName: 'X', departureMs: 0, seats: [1], paidMinor: 5,
+      refundOwedMinor: 5, link: url}), text.refundText({company: 'A',
+      ref: 'R', amountMinor: 5, method: 'cash', recordedAtMs: 0,
+      totalReturnedMinor: 5, remainingMinor: 0, link: url})]) {
+      assert.ok(t2.includes(`\nView your booking:\n${url}\n`));
+      assert.equal(link.baseInText(t2), 'https://book.example.lk/t');
     }
   });
 

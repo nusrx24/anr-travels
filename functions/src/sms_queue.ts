@@ -84,6 +84,8 @@ export function messageId(tripId: string, bookingId: string, event: string):
 export type QueueInput = {
   kind: SmsKind;
   eventId: string;
+  /** Payment receipt ID: its link opens that receipt first. */
+  paymentId?: string;
   phone: unknown;
   text: string;
   actorUid: string;
@@ -105,7 +107,7 @@ export type QueueInput = {
  */
 export async function prepareMessage(tx: Transaction, db: Firestore,
   tripId: string, bookingId: string, event: string):
-  Promise<{company: string; link: string | null;
+  Promise<{company: string; phone: string; link: string | null;
     queue: (m: QueueInput) => void}> {
   const ref = db.collection(OUTBOX).doc(messageId(tripId, bookingId, event));
   const [existing, settings] = await tx.getAll(ref,
@@ -114,6 +116,9 @@ export async function prepareMessage(tx: Transaction, db: Firestore,
   return {
     company: typeof name === "string" && name.trim() ? name.trim() :
       "ANR Travels",
+    // Shown as "Bookings: ..." on confirmations (company settings).
+    phone: typeof settings.get("phone") === "string" ?
+      String(settings.get("phone")).trim() : "",
     link: queuedLink(),
     queue(m) {
       if (existing.exists) return;
@@ -161,6 +166,7 @@ function newMessage(tripId: string, bookingId: string, m: QueueInput,
       linkBase(process.env.CUSTOMER_LINK_BASE_URL, currentMode()).problem,
     linkId: null,
     testApprovedAt: null, testApprovedBy: null, testApprovedByName: null,
+    paymentId: m.paymentId ?? null,
     resendOf: null, review: null, testOnly: demoData(),
     ...resend,
   };
@@ -405,6 +411,8 @@ export async function claimMessage(db: Firestore, id: string,
           tripId: m.tripId, bookingId: m.bookingId, bookingKey,
           source: "sms", messageId: id, createdAt: at, expiresAt,
           verify: willShorten ? "phone_last4" : null,
+          focusPaymentId: typeof m.paymentId === "string" ? m.paymentId :
+            null,
           revokedAt: null, testOnly: demoData()});
         text = withToken(text, token); // the token is not stored anywhere
         usedBase = baseInText(text) ?? undefined;

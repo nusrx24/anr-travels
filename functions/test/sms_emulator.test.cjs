@@ -95,8 +95,10 @@ test('Booking: ONE queued message with every seat; retries add none; ' +
   assert.equal(docs[0].id, f.id('confirmed'));
   assert.equal(m.kind, 'booking_confirmed');
   assert.equal(m.status, 'queued');
-  assert.match(m.text, /Seats 01, 02 and 03/);
-  assert.match(m.text, /No payment received yet/);
+  assert.match(m.text, /^Booking confirmed!\n/);
+  assert.match(m.text, /\nSeats: 01, 02, 03\n/);
+  assert.match(m.text, /Booking Total: Rs\. 4,800\.00\nAmount Paid: Rs\. 0\.00\nBalance Due: Rs\. 4,800\.00/);
+  assert.doesNotMatch(m.text, /receipt/i);
   assert.doesNotMatch(m.text, /localhost|http/);
   assert.equal(m.recipientMasked.includes(f.phone.slice(3, 6)), false);
   assert.equal(m.segments >= 1, true);
@@ -111,24 +113,83 @@ test('Cancellation and part/full refunds: one message each, accurate wording',
     await call(cancelBooking, f.cancel);
     await call(cancelBooking, f.cancel); // repeat
     const cancelled = await data(f.msg('cancelled'));
-    assert.match(cancelled.text, /cancelled/);
-    assert.match(cancelled.text, /Refund owed to you: Rs\. 3,200\.00 \(not yet returned\)/);
+    assert.match(cancelled.text, /^Booking cancelled\n/);
+    assert.match(cancelled.text, /Seats released: 01, 02/);
+    assert.match(cancelled.text, /Refund Owed: Rs\. 3,200\.00 \(not yet returned\)/);
     await call(recordRefund, f.refund(100000, 0, 'r1', 'part'));
     await call(recordRefund, f.refund(100000, 0, 'r1', 'part')); // repeat
     await call(recordRefund, f.refund(220000, 100000, 'r2', 'full_balance'));
     const part = await data(f.msg('refund_r1'));
-    assert.match(part.text, /Refund of Rs\. 1,000\.00 .* recorded as returned/);
-    assert.match(part.text, /Still owed: Rs\. 2,200\.00/);
+    assert.match(part.text, /Refund Returned: Rs\. 1,000\.00\n/);
+    assert.match(part.text, /Total Returned: Rs\. 1,000\.00\nRefund Still Owed: Rs\. 2,200\.00/);
     const full = await data(f.msg('refund_r2'));
-    assert.match(full.text, /Rs\. 2,200\.00/);
-    assert.match(full.text, /Your refund is complete/);
-    assert.equal((await forBooking(f)).length, 4);
+    assert.match(full.text, /Refund Returned: Rs\. 2,200\.00\n/);
+    assert.match(full.text, /Total Returned: Rs\. 3,200\.00\nRefund complete: nothing more owed/);
+    // Confirmation, payment, cancellation and two refunds.
+    assert.equal((await forBooking(f)).length, 5);
   });
 
 test('Unpaid cancellation says no refund is due', async () => {
   const f = await fixture();
   await call(cancelBooking, f.cancel);
-  assert.match((await data(f.msg('cancelled'))).text, /no refund is due/);
+  assert.match((await data(f.msg('cancelled'))).text,
+    /Refund: none due \(nothing was paid\)/);
+});
+
+test('Payments: ONE message per payment, keyed by the receipt; retries and ' +
+  'concurrent payments add none', async () => {
+  const f = await fixture();
+  const pay = (amountMinor, expectedPaidMinor, method = 'cash') =>
+    call(recordPayment, {tripId: f.tripId, bookingId: 'b1', amountMinor,
+      expectedPaidMinor, method,
+      reference: method === 'bank' ? 'BOC-REF-7' : ''});
+  await pay(100000, 0);
+  await pay(100000, 0); // the same request retried
+  // Two tabs record different payments from the same balance: one wins.
+  const results = await Promise.allSettled([pay(50000, 100000),
+    pay(70000, 100000, 'bank')]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.match(String(results.find((r) => r.status === 'rejected').reason),
+    /already recorded from this balance|aborted|contention/i);
+  const payments = (await forBooking(f)).filter((d) =>
+    d.get('kind') === 'payment_received');
+  assert.deepEqual(payments.map((d) => d.id).sort(),
+    [f.id('payment_received_0'), f.id('payment_received_100000')]);
+  const first = await data(f.msg('payment_received_0'));
+  assert.equal(first.paymentId, 'received_0');
+  assert.equal(first.status, 'queued');
+  assert.match(first.text, /\nAmount Received: Rs\. 1,000\.00\n/);
+  assert.match(first.text,
+    /\nTotal Received: Rs\. 1,000\.00\nBalance Due: Rs\. 2,200\.00/);
+  const second = await data(f.msg('payment_received_100000'));
+  const won = (await f.ref.get()).get('paidMinor') - 100000;
+  assert.ok(won === 50000 || won === 70000);
+  assert.ok(second.text.includes(
+    `Total Received: Rs. ${won === 50000 ? '1,500' : '1,700'}.00\n`));
+  // Honest length estimate for a multi-line message.
+  assert.equal(first.encoding, 'gsm7');
+  assert.equal(first.segments, Math.ceil(first.units / 153));
+  assert.ok(first.segments >= 2);
+});
+
+test('Delayed messages go out in order: confirmation, payment, then ' +
+  'cancellation; the payment receipt is still sent', async () => {
+  const f = await fixture({paid: 100000});
+  await call(cancelBooking, f.cancel);
+  const p = fake();
+  // Newer messages wait while an older one for the booking is queued.
+  assert.equal(await q.processMessage(db, f.id('cancelled'),
+    deps({provider: p})), 'waiting');
+  assert.equal(await q.processMessage(db, f.id('payment_received_0'),
+    deps({provider: p})), 'waiting');
+  assert.equal(p.calls.length, 0);
+  // The confirmation is superseded; the rest follow in order.
+  assert.equal(await q.processMessage(db, f.id('confirmed'),
+    deps({provider: p})), 'skipped');
+  assert.deepEqual(p.calls.map((c) => c.text.split('\n')[0]),
+    ['Thank you for your payment!', 'Booking cancelled']);
+  assert.match(p.calls[1].text,
+    /Refund Owed: Rs\. 1,000\.00 \(not yet returned\)/);
 });
 
 test('Simulated sending: accepted with a simulated reference, no network',

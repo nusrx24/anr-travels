@@ -112,13 +112,18 @@ export function withToken(text: string, token: string): string {
   return text.split(LINK_MARK).join(token);
 }
 
+// In a message the link stands alone on its own line, after a label line
+// such as "View your booking:".
+const LINK_LINE = /^(\S+)\/#\S+$/m;
+
 /**
- * Remove the link sentence (never send a broken or placeholder link).
+ * Remove the link and its label line (never send a broken or placeholder
+ * link).
  * @param {string} text Message text.
- * @return {string} Text without " Details: <link>".
+ * @return {string} Text without the link.
  */
 export function withoutLink(text: string): string {
-  return text.replace(/ Details: \S+$/, "");
+  return text.replace(/\n[^\n]*:\n\S+\/#\S+(?=\n|$)/, "");
 }
 
 /**
@@ -127,6 +132,6 @@ export function withoutLink(text: string): string {
  * @return {string|null} Base address used.
  */
 export function baseInText(text: string): string | null {
-  const m = / Details: (\S+)\/#\S+$/.exec(text);
+  const m = LINK_LINE.exec(text);
   return m ? m[1] : null;
 }

@@ -100,8 +100,9 @@ export const bookSeats = onCall({
       actorUid: uid, staff, departureMs: trip.departureAt.toMillis(),
       text: confirmedText({company: sms.company, ref: shortRef(requestId),
         routeName: String(trip.route?.name ?? ""),
-        departureMs: trip.departureAt.toMillis(), seats, passengerName,
-        totalMinor, paidMinor: 0, link: sms.link})});
+        departureMs: trip.departureAt.toMillis(), seats,
+        totalMinor, paidMinor: 0, bookingsPhone: sms.phone,
+        link: sms.link})});
     return {bookingId: requestId, totalMinor, alreadyBooked: false};
   });
 });

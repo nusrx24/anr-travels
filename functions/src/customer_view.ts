@@ -16,8 +16,10 @@ export type ViewInput = {
   trip: Record<string, unknown> | undefined;
   departureMs: number | null;
   arrivalMs: number | null;
-  payments: (Money & {balanceAfterMinor: number | null})[];
+  payments: (Money & {balanceAfterMinor: number | null; id?: string})[];
   refunds: Money[];
+  /** The payment a payment-SMS link was sent for (opened first). */
+  focusPaymentId?: string | null;
 };
 
 const str = (v: unknown, max = 200): string =>
@@ -158,6 +160,12 @@ export function customerView(v: ViewInput): Record<string, unknown> {
       amount: formatRupees(r.amountMinor),
       method: method(r.method),
     })),
+    // Receipt number of the payment this link was sent for (no IDs).
+    focusReceipt: (() => {
+      const i = payments.findIndex((p) => v.focusPaymentId &&
+        p.id === v.focusPaymentId);
+      return i < 0 ? null : `${ref}-P${i + 1}`;
+    })(),
     generatedAt: sriLankaTime(v.nowMs),
     linkExpires: sriLankaTime(v.linkExpiresMs),
   };

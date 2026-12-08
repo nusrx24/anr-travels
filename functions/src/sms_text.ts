@@ -2,8 +2,8 @@
 // Pure functions, unit tested. No links are included: public ticket links
 // are not built.
 
-export type SmsKind =
-  "booking_confirmed" | "booking_cancelled" | "refund_recorded";
+export type SmsKind = "booking_confirmed" | "payment_received" |
+  "booking_cancelled" | "refund_recorded";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug",
   "Sep", "Oct", "Nov", "Dec"];
@@ -143,21 +143,89 @@ function clip(value: string, max: number): string {
 }
 
 /**
- * Use the first candidate that fits the provider's limit (together with
- * the link, which is never shortened), else a clipped last candidate.
- * @param {string[]} candidates Messages, preferred first.
- * @param {string|null|undefined} link Customer link, kept whole at the end.
- * @return {string} Chosen message.
+ * "8 Dec 2026" (Sri Lankan date).
+ * @param {number} ms Instant.
+ * @return {string} Date.
  */
-function firstThatFits(candidates: string[], link?: string | null): string {
-  const tail = link ? ` Details: ${link}` : "";
-  for (const c of candidates) {
-    if (withinProviderLimit(c + tail)) return c + tail;
+export function sriLankaDate(ms: number): string {
+  const d = new Date(ms + SRI_LANKA_OFFSET_MS);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+/**
+ * "01, 02, 55" (every seat, zero-padded like the tickets).
+ * @param {number[]} seats Seat numbers.
+ * @return {string} Seat list.
+ */
+export function seatList(seats: number[]): string {
+  return seats.map((n) => String(n).padStart(2, "0")).join(", ");
+}
+
+/**
+ * "CASH", "BANK TRANSFER".
+ * @param {string} method Saved method.
+ * @return {string} Label.
+ */
+function methodLabel(method: string): string {
+  return method === "cash" ? "CASH" : method === "bank" ? "BANK TRANSFER" :
+    "OTHER";
+}
+
+const RULE = "------------------------------";
+
+type Layout = {
+  title: string;
+  /** Fact lines; a "Route: " line may be shortened or left out if needed. */
+  facts: string[];
+  /** Optional block (earlier payments), dropped first if too long. */
+  extra?: string[];
+  linkLabel: string;
+  link?: string | null;
+  footer: string[];
+};
+
+type Fit = {rules: boolean; extra: boolean; footer: boolean;
+  routeMax: number | null};
+
+/**
+ * One rendering of a message: lines joined by newlines; the link alone on
+ * its own line.
+ * @param {Layout} l Message parts.
+ * @param {Fit} o What to include.
+ * @return {string} Text.
+ */
+function render(l: Layout, o: Fit): string {
+  const facts = l.facts.flatMap((line) => !line.startsWith("Route: ") ?
+    [line] : o.routeMax === null ? [] :
+      [`Route: ${clip(line.slice(7), o.routeMax)}`]);
+  const lines = [l.title, ...(o.rules ? [RULE] : []), ...facts,
+    ...(o.extra && l.extra ? l.extra : []), ...(o.rules ? [RULE] : [])];
+  if (l.link) lines.push(l.linkLabel, l.link);
+  if (o.footer && l.footer.length) lines.push("", ...l.footer);
+  return lines.join("\n");
+}
+
+/**
+ * The fullest rendering within the provider's limit. Only decoration, the
+ * optional block and the route name can be shortened: amounts, references
+ * and the link are never cut.
+ * @param {Layout} l Message parts.
+ * @return {string} Message text.
+ */
+function fit(l: Layout): string {
+  const options: Fit[] = [
+    {rules: true, extra: true, footer: true, routeMax: 100},
+    {rules: true, extra: false, footer: true, routeMax: 100},
+    {rules: false, extra: false, footer: false, routeMax: 100},
+    {rules: false, extra: false, footer: false, routeMax: 30},
+    {rules: false, extra: false, footer: false, routeMax: null},
+  ];
+  let text = "";
+  for (const o of options) {
+    text = render(l, o);
+    if (withinProviderLimit(text)) return text;
   }
-  const last = candidates[candidates.length - 1];
-  const max = smsLength(last + tail).encoding === "gsm7" ?
-    MAX_GSM_CHARS : MAX_UNICODE_CHARS;
-  return clip(last, max - Array.from(tail).length) + tail;
+  return text;
 }
 
 export type TripFacts = {
@@ -171,88 +239,117 @@ export type TripFacts = {
 };
 
 /**
- * "Eravur to Colombo, 8 Dec 2026, 10:00 PM".
+ * Company name and the shared trip lines.
  * @param {TripFacts} f Facts.
- * @param {number} routeMax Longest route name to use.
- * @return {string} Trip text.
+ * @param {string} seatsLabel "Seats" or "Seats released".
+ * @return {Object} Company name, closing line and lines.
  */
-function tripText(f: TripFacts, routeMax: number): string {
-  const route = clip(plainText(f.routeName) || "your trip", routeMax);
-  return f.departureMs === null ? route :
-    `${route}, ${sriLankaTime(f.departureMs)}`;
+function tripLines(f: TripFacts, seatsLabel: string):
+  {company: string; closing: string; lines: string[]} {
+  const company = clip(plainText(f.company) || "ANR Travels", 40);
+  const short = company.replace(/\s+travels$/i, "") || company;
+  return {
+    company,
+    closing: `Thank you for travelling with ${short}!`,
+    lines: [company, `Booking: ${f.ref}`,
+      `Route: ${plainText(f.routeName) || "Not recorded"}`,
+      `Departure: ${f.departureMs === null ? "Not recorded" :
+        sriLankaTime(f.departureMs)}`,
+      `${seatsLabel}: ${seatList(f.seats)}`],
+  };
 }
 
 /**
- * Booking confirmed: one message for the whole booking, all seats. Says
- * clearly whether money has been received; it is not a payment receipt.
+ * Booking confirmed: the whole booking, all seats. Not a payment receipt:
+ * it states what has been paid so far (usually nothing).
  * @param {Object} f Facts saved with the booking.
  * @return {string} Message text.
  */
 export function confirmedText(f: TripFacts & {
-  passengerName: string; totalMinor: number; paidMinor: number;
+  totalMinor: number; paidMinor: number; bookingsPhone?: string;
 }): string {
-  const company = clip(plainText(f.company) || "ANR Travels", 40);
-  const money = f.paidMinor <= 0 ?
-    `Total ${formatRupees(f.totalMinor)}. No payment received yet.` :
-    f.paidMinor >= f.totalMinor ?
-      `Total ${formatRupees(f.totalMinor)}, received in full.` :
-      `Total ${formatRupees(f.totalMinor)}. Received ` +
-        `${formatRupees(f.paidMinor)}, balance ` +
-        `${formatRupees(f.totalMinor - f.paidMinor)}.`;
-  const build = (name: boolean, countOnly: boolean, routeMax: number) =>
-    `${company}: Booking ${f.ref} confirmed` +
-    (name ? ` for ${clip(plainText(f.passengerName), 60)}` : "") +
-    `. ${tripText(f, routeMax)}. ` +
-    `${seatText(f.seats, countOnly)}. ${money}`;
-  // A name in Tamil or Sinhala switches the whole SMS to Unicode (about
-  // twice the parts). The name is on the customer page, so leave it out of
-  // the SMS when it is the only reason for Unicode.
-  const nameForcesUnicode = smsLength(build(true, false, 100)).encoding ===
-    "unicode" && smsLength(build(false, false, 100)).encoding === "gsm7";
-  return firstThatFits([...(nameForcesUnicode ? [] :
-    [build(true, false, 100)]), build(false, false, 100),
-  build(false, true, 100), build(false, true, 30)], f.link);
+  const t = tripLines(f, "Seats");
+  const phone = plainText(f.bookingsPhone ?? "");
+  return fit({title: "Booking confirmed!", facts: [...t.lines,
+    `Booking Total: ${formatRupees(f.totalMinor)}`,
+    `Amount Paid: ${formatRupees(f.paidMinor)}`,
+    `Balance Due: ${formatRupees(Math.max(0, f.totalMinor - f.paidMinor))}`],
+  linkLabel: "View your booking:", link: f.link,
+  footer: [...(phone ? [`Bookings: ${phone}`] : []), t.closing]});
+}
+
+export type EarlierPayment = {atMs: number; amountMinor: number;
+  method: string};
+
+/**
+ * Payment received: THIS payment's amount, date and method, the booking
+ * total, everything received so far (including this payment) and the
+ * balance still due — all as at the moment of this payment.
+ * @param {Object} f Facts captured with the payment.
+ * @return {string} Message text.
+ */
+export function paymentText(f: TripFacts & {
+  amountMinor: number; method: string; receivedAtMs: number;
+  totalMinor: number; totalReceivedMinor: number;
+  earlier?: EarlierPayment[];
+}): string {
+  const t = tripLines(f, "Seats");
+  const earlier = (f.earlier ?? []).slice(0, 3);
+  return fit({title: "Thank you for your payment!", facts: [...t.lines,
+    `Amount Received: ${formatRupees(f.amountMinor)}`,
+    `Date: ${sriLankaDate(f.receivedAtMs)}`,
+    `Method: ${methodLabel(f.method)}`,
+    `Booking Total: ${formatRupees(f.totalMinor)}`,
+    `Total Received: ${formatRupees(f.totalReceivedMinor)}`,
+    `Balance Due: ${formatRupees(Math.max(0,
+      f.totalMinor - f.totalReceivedMinor))}`],
+  extra: earlier.length ? ["Earlier payments:", ...earlier.map((p) =>
+    `${sriLankaDate(p.atMs)}: ${formatRupees(p.amountMinor)} ` +
+    methodLabel(p.method))] : undefined,
+  linkLabel: "View your receipt:", link: f.link, footer: [t.closing]});
 }
 
 /**
- * Booking cancelled: states the refund OWED (not yet returned).
+ * Booking cancelled: seats released and the refund OWED (not yet
+ * returned).
  * @param {Object} f Facts at cancellation.
  * @return {string} Message text.
  */
-export function cancelledText(f: TripFacts & {refundOwedMinor: number}):
-  string {
-  const company = clip(plainText(f.company) || "ANR Travels", 40);
-  const refund = f.refundOwedMinor > 0 ?
-    `Refund owed to you: ${formatRupees(f.refundOwedMinor)} ` +
-      "(not yet returned)." :
-    "No payment was received, so no refund is due.";
-  const build = (countOnly: boolean, routeMax: number) =>
-    `${company}: Booking ${f.ref} is cancelled ` +
-    `(${tripText(f, routeMax)}; ${seatText(f.seats, countOnly)}). ${refund}`;
-  return firstThatFits([build(false, 100), build(true, 100), build(true, 30)],
-    f.link);
+export function cancelledText(f: TripFacts & {paidMinor: number;
+  refundOwedMinor: number}): string {
+  const t = tripLines(f, "Seats released");
+  return fit({title: "Booking cancelled", facts: [...t.lines,
+    `Amount Paid: ${formatRupees(f.paidMinor)}`,
+    f.refundOwedMinor > 0 ?
+      `Refund Owed: ${formatRupees(f.refundOwedMinor)} (not yet returned)` :
+      "Refund: none due (nothing was paid)"],
+  linkLabel: "View your booking:", link: f.link, footer: [t.closing]});
 }
 
 /**
- * Refund recorded: the amount staff recorded as RETURNED, and what is
- * still owed afterwards.
+ * Refund recorded: the amount RETURNED this time, everything returned so
+ * far and what is still owed.
  * @param {Object} f Facts of this refund instalment.
  * @return {string} Message text.
  */
 export function refundText(f: {
   company: string; ref: string; amountMinor: number; method: string;
-  recordedAtMs: number; remainingMinor: number; link?: string | null;
+  recordedAtMs: number; totalReturnedMinor: number; remainingMinor: number;
+  link?: string | null;
 }): string {
   const company = clip(plainText(f.company) || "ANR Travels", 40);
-  const how = f.method === "bank" ? "by bank transfer" :
-    f.method === "cash" ? "in cash" : "";
-  return firstThatFits([`${company}: Refund of ` +
-    `${formatRupees(f.amountMinor)} for booking ${f.ref} recorded as ` +
-    `returned to you${how ? " " + how : ""} on ` +
-    `${sriLankaTime(f.recordedAtMs)}. ` +
-    (f.remainingMinor > 0 ?
-      `Still owed: ${formatRupees(f.remainingMinor)}.` :
-      "Your refund is complete.")], f.link);
+  const short = company.replace(/\s+travels$/i, "") || company;
+  return fit({title: "Refund recorded", facts: [company,
+    `Booking: ${f.ref}`,
+    `Refund Returned: ${formatRupees(f.amountMinor)}`,
+    `Date: ${sriLankaDate(f.recordedAtMs)}`,
+    `Method: ${methodLabel(f.method)}`,
+    `Total Returned: ${formatRupees(f.totalReturnedMinor)}`,
+    f.remainingMinor > 0 ?
+      `Refund Still Owed: ${formatRupees(f.remainingMinor)}` :
+      "Refund complete: nothing more owed"],
+  linkLabel: "View your booking:", link: f.link,
+  footer: [`Thank you for travelling with ${short}!`]});
 }
 
 /**

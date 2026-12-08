@@ -1,4 +1,7 @@
-import {FieldValue, getFirestore} from "firebase-admin/firestore";
+import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
+import {shortRef} from "./booking_search";
+import {prepareMessage} from "./sms_queue";
+import {paymentText} from "./sms_text";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validatePayment, paymentTotals} from "./payment_validation";
 import {assertLocalDemo, requirePermission, requireSignedIn}
@@ -59,6 +62,17 @@ export const recordPayment = onCall({
       throw new HttpsError("failed-precondition",
         e instanceof Error ? e.message : "Review the booking balance.");
     }
+    // Optional "Earlier payments" block in the SMS (off by default).
+    const earlier = process.env.SMS_SHOW_EARLIER_PAYMENTS === "true" ?
+      (await tx.get(bookingRef.collection("payments"))).docs
+        .map((p) => ({atMs: p.get("recordedAt") instanceof Timestamp ?
+          p.get("recordedAt").toMillis() : 0,
+        amountMinor: Number(p.get("amountMinor") ?? 0),
+        method: String(p.get("method") ?? "")}))
+        .sort((a, b) => b.atMs - a.atMs).slice(0, 3) : [];
+    // One "payment received" SMS per payment receipt (receipt ID = key).
+    const sms = await prepareMessage(tx, db, input.tripId, input.bookingId,
+      "payment_" + paymentId);
     const now = FieldValue.serverTimestamp();
     tx.create(paymentRef, {
       amountMinor: input.amountMinor, method: input.method,
@@ -81,6 +95,18 @@ export const recordPayment = onCall({
       paidMinorAfter: totals.paidMinor, balanceMinorAfter: totals.balanceMinor,
       paymentStatusAfter: totals.paymentStatus,
     });
+    // Figures as at THIS payment; later changes never rewrite them.
+    sms.queue({kind: "payment_received", eventId: paymentId, paymentId,
+      phone: booking.phone, actorUid: uid, staff, departureMs: null,
+      text: paymentText({company: sms.company,
+        ref: shortRef(input.bookingId),
+        routeName: String(trip.route?.name ?? ""),
+        departureMs: trip.departureAt instanceof Timestamp ?
+          trip.departureAt.toMillis() : null,
+        seats: Array.isArray(booking.seats) ? booking.seats : [],
+        amountMinor: input.amountMinor, method: input.method,
+        receivedAtMs: Date.now(), totalMinor: Number(booking.totalMinor),
+        totalReceivedMinor: totals.paidMinor, earlier, link: sms.link})});
     return {paymentId, alreadyRecorded: false};
   });
 });

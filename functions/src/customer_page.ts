@@ -82,7 +82,9 @@ export async function customerAnswer(db: Firestore, token: unknown,
     nowMs: now, linkExpiresMs: expires, company: company.data(),
     bookingId: link.bookingId, booking: b, trip: t,
     departureMs: ms(t?.departureAt), arrivalMs: ms(t?.arrivalAt),
-    payments: payments.docs.map((p) => ({
+    focusPaymentId: typeof link.focusPaymentId === "string" ?
+      link.focusPaymentId : null,
+    payments: payments.docs.map((p) => ({id: p.id,
       amountMinor: Number(p.get("amountMinor") ?? 0),
       method: p.get("method"), atMs: ms(p.get("recordedAt")),
       balanceAfterMinor: Number.isSafeInteger(p.get("balanceMinorAfter")) ?

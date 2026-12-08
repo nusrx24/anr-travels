@@ -30,86 +30,134 @@ test('Rupees, Sri Lankan times and seats are formatted like the app', () => {
   assert.equal(text.seatText([1, 2, 55], true), '3 seats');
 });
 
-test('Booking confirmed: one message with every seat; not a payment', () => {
-  const t = text.confirmedText({...trip, passengerName: 'Fathima Rizna',
-    totalMinor: 320000, paidMinor: 0});
-  assert.equal(t, 'ANR Travels: Booking XYZ123 confirmed for Fathima ' +
-    'Rizna. Eravur to Colombo, 8 Dec 2026, 10:00 PM. Seats 01 and 02. ' +
-    'Total Rs. 3,200.00. No payment received yet.');
-  assert.doesNotMatch(t, /http|www\.|localhost/i);
+const RULE = '------------------------------';
+const LINK = 'https://tinyurl.com/abc123xy';
+// 10 Dec 2026, 7:30 PM in Sri Lanka = 14:00 UTC.
+const ex = {company: 'ANR Travels', ref: 'ABC123',
+  routeName: 'Eravur → Colombo', departureMs: Date.parse('2026-12-10T14:00:00Z'),
+  seats: [50, 51], link: LINK};
+const on8Dec = Date.parse('2026-12-08T06:00:00Z'); // 11:30 AM, 8 Dec
+const parts = (t) => {
   const len = text.smsLength(t);
-  assert.equal(len.encoding, 'gsm7');
-  assert.equal(len.segments, 1);
-  assert.match(text.confirmedText({...trip, passengerName: 'A',
-    totalMinor: 100, paidMinor: 40}), /Received Rs\. 0\.40, balance Rs\. 0\.60/);
-  assert.match(text.confirmedText({...trip, passengerName: 'A',
-    totalMinor: 100, paidMinor: 100}), /received in full/);
+  return {len, expected: len.encoding === 'gsm7' ?
+    (len.units <= 160 ? 1 : Math.ceil(len.units / 153)) :
+    (len.units <= 70 ? 1 : Math.ceil(len.units / 67))};
+};
+
+test('Booking confirmed: the agreed ANR layout, all seats, not a receipt',
+  () => {
+    const t = text.confirmedText({...ex, totalMinor: 200000, paidMinor: 0,
+      bookingsPhone: '077 93 93 967 / 076 01 62 610'});
+    assert.equal(t, ['Booking confirmed!', RULE, 'ANR Travels',
+      'Booking: ABC123', 'Route: Eravur to Colombo',
+      'Departure: 10 Dec 2026, 7:30 PM', 'Seats: 50, 51',
+      'Booking Total: Rs. 2,000.00', 'Amount Paid: Rs. 0.00',
+      'Balance Due: Rs. 2,000.00', RULE, 'View your booking:', LINK, '',
+      'Bookings: 077 93 93 967 / 076 01 62 610',
+      'Thank you for travelling with ANR!'].join('\n'));
+    assert.doesNotMatch(t, /receipt/i);
+    const {len, expected} = parts(t);
+    assert.equal(len.encoding, 'gsm7');
+    assert.equal(len.segments, expected);
+    assert.ok(len.segments >= 2, 'detailed messages take several parts');
+    // No booking phone configured: the line is left out, never invented.
+    assert.doesNotMatch(text.confirmedText({...ex, totalMinor: 1,
+      paidMinor: 0}), /Bookings:/);
+  });
+
+test('Payment received: THIS payment, total received so far and balance',
+  () => {
+    const t = text.paymentText({...ex, amountMinor: 50000, method: 'cash',
+      receivedAtMs: on8Dec, totalMinor: 200000, totalReceivedMinor: 150000});
+    assert.equal(t, ['Thank you for your payment!', RULE, 'ANR Travels',
+      'Booking: ABC123', 'Route: Eravur to Colombo',
+      'Departure: 10 Dec 2026, 7:30 PM', 'Seats: 50, 51',
+      'Amount Received: Rs. 500.00', 'Date: 8 Dec 2026', 'Method: CASH',
+      'Booking Total: Rs. 2,000.00', 'Total Received: Rs. 1,500.00',
+      'Balance Due: Rs. 500.00', RULE, 'View your receipt:', LINK, '',
+      'Thank you for travelling with ANR!'].join('\n'));
+    assert.equal(parts(t).len.segments, parts(t).expected);
+    const bank = text.paymentText({...ex, amountMinor: 200000,
+      method: 'bank', receivedAtMs: on8Dec, totalMinor: 200000,
+      totalReceivedMinor: 200000});
+    assert.match(bank, /Method: BANK TRANSFER\nBooking Total: Rs\. 2,000\.00/);
+    assert.match(bank, /Balance Due: Rs\. 0\.00/);
+  });
+
+test('Optional earlier payments: at most 3, off unless given', () => {
+  const earlier = [1, 2, 3, 4].map((d) => ({atMs: Date.parse(
+    `2026-12-0${d}T06:00:00Z`), amountMinor: d * 10000, method: 'cash'}))
+    .reverse();
+  const t = text.paymentText({...ex, amountMinor: 50000, method: 'bank',
+    receivedAtMs: on8Dec, totalMinor: 200000, totalReceivedMinor: 150000,
+    earlier});
+  assert.match(t, /Balance Due: Rs\. 500\.00\nEarlier payments:\n4 Dec 2026: Rs\. 400\.00 CASH\n3 Dec 2026: Rs\. 300\.00 CASH\n2 Dec 2026: Rs\. 200\.00 CASH\n-{30}/);
+  assert.doesNotMatch(t, /1 Dec 2026/);
+  assert.doesNotMatch(text.paymentText({...ex, amountMinor: 1,
+    method: 'cash', receivedAtMs: on8Dec, totalMinor: 2,
+    totalReceivedMinor: 1}), /Earlier payments/);
 });
 
-test('Cancelled: refund OWED, clearly not yet returned', () => {
-  const owed = text.cancelledText({...trip, refundOwedMinor: 100000});
-  assert.match(owed, /is cancelled/);
-  assert.match(owed, /Refund owed to you: Rs\. 1,000\.00 \(not yet returned\)/);
-  const none = text.cancelledText({...trip, refundOwedMinor: 0});
-  assert.match(none, /no refund is due/);
-  assert.doesNotMatch(none, /owed/);
+test('Cancelled: seats released and refund OWED (not returned)', () => {
+  const t = text.cancelledText({...ex, paidMinor: 150000,
+    refundOwedMinor: 150000});
+  assert.equal(t, ['Booking cancelled', RULE, 'ANR Travels',
+    'Booking: ABC123', 'Route: Eravur to Colombo',
+    'Departure: 10 Dec 2026, 7:30 PM', 'Seats released: 50, 51',
+    'Amount Paid: Rs. 1,500.00',
+    'Refund Owed: Rs. 1,500.00 (not yet returned)', RULE,
+    'View your booking:', LINK, '', 'Thank you for travelling with ANR!']
+    .join('\n'));
+  const none = text.cancelledText({...ex, paidMinor: 0, refundOwedMinor: 0});
+  assert.match(none, /Refund: none due \(nothing was paid\)/);
+  assert.doesNotMatch(none, /Owed|Returned/);
 });
 
-test('Refund recorded: amount RETURNED and what is still owed', () => {
-  const part = text.refundText({company: 'ANR Travels', ref: 'XYZ123',
-    amountMinor: 100000, method: 'cash', recordedAtMs: departure,
-    remainingMinor: 220000});
-  assert.equal(part, 'ANR Travels: Refund of Rs. 1,000.00 for booking ' +
-    'XYZ123 recorded as returned to you in cash on 8 Dec 2026, 10:00 PM. ' +
-    'Still owed: Rs. 2,200.00.');
-  const full = text.refundText({company: 'ANR Travels', ref: 'XYZ123',
-    amountMinor: 220000, method: 'bank', recordedAtMs: departure,
-    remainingMinor: 0});
-  assert.match(full, /by bank transfer/);
-  assert.match(full, /Your refund is complete\./);
+test('Refund recorded: returned THIS time, total returned, still owed', () => {
+  const part = text.refundText({company: 'ANR Travels', ref: 'ABC123',
+    amountMinor: 50000, method: 'cash', recordedAtMs: on8Dec,
+    totalReturnedMinor: 100000, remainingMinor: 50000, link: LINK});
+  assert.equal(part, ['Refund recorded', RULE, 'ANR Travels',
+    'Booking: ABC123', 'Refund Returned: Rs. 500.00', 'Date: 8 Dec 2026',
+    'Method: CASH', 'Total Returned: Rs. 1,000.00',
+    'Refund Still Owed: Rs. 500.00', RULE, 'View your booking:', LINK, '',
+    'Thank you for travelling with ANR!'].join('\n'));
+  const full = text.refundText({company: 'ANR Travels', ref: 'ABC123',
+    amountMinor: 50000, method: 'bank', recordedAtMs: on8Dec,
+    totalReturnedMinor: 150000, remainingMinor: 0, link: LINK});
+  assert.match(full, /Method: BANK TRANSFER/);
+  assert.match(full, /Total Returned: Rs\. 1,500\.00\nRefund complete: nothing more owed/);
+  assert.doesNotMatch(full, /Still Owed/);
 });
 
-test('A Tamil/Sinhala NAME alone does not make the SMS Unicode (it is on ' +
-  'the customer page)', () => {
-  for (const name of ['சுரேஷ் குமார்', 'නිමල් පෙරේරා']) {
-    const t = text.confirmedText({...trip, passengerName: name,
-      totalMinor: 320000, paidMinor: 0});
-    assert.doesNotMatch(t, new RegExp(name));
-    assert.equal(text.smsLength(t).encoding, 'gsm7');
-    assert.match(t, /^ANR Travels: Booking XYZ123 confirmed\. /);
-  }
-  assert.match(text.confirmedText({...trip, passengerName: 'Fathima Rizna',
-    totalMinor: 1, paidMinor: 0}), /confirmed for Fathima Rizna\./);
-});
-
-test('Unicode is detected and estimated, never assumed to be one SMS', () => {
-  // A Tamil ROUTE name needs Unicode; the name then stays in as well.
-  const tamil = text.confirmedText({...trip, routeName: 'ஏறாவூர் → கொழும்பு',
-    passengerName: 'சுரேஷ் குமார்', totalMinor: 320000, paidMinor: 0});
-  assert.match(tamil, /சுரேஷ் குமார்/);
-  const len = text.smsLength(tamil);
-  assert.equal(len.encoding, 'unicode');
-  assert.equal(len.units, tamil.length);
-  assert.ok(len.segments >= 2, 'Unicode takes more than one SMS here');
+test('Unicode route: left out rather than exceed the provider limit; ' +
+  'amounts and the link are never cut', () => {
+  const tamil = text.paymentText({...ex, routeName: 'ஏறாவூர் → கொழும்பு',
+    amountMinor: 50000, method: 'cash', receivedAtMs: on8Dec,
+    totalMinor: 200000, totalReceivedMinor: 150000});
+  const {len, expected} = parts(tamil);
+  assert.equal(len.segments, expected);
   assert.ok(text.withinProviderLimit(tamil));
+  // The Tamil route alone would make ~6 Unicode parts (over Notify.lk's
+  // 268-character Unicode limit); it stays on the customer page instead.
+  assert.doesNotMatch(tamil, /Route:/);
+  for (const must of ['Booking: ABC123', 'Seats: 50, 51',
+    'Amount Received: Rs. 500.00', 'Total Received: Rs. 1,500.00',
+    'Balance Due: Rs. 500.00', 'View your receipt:\n' + LINK]) {
+    assert.ok(tamil.includes(must), must);
+  }
+  const long = text.confirmedText({...ex,
+    routeName: 'ஏறாவூர் → கொழும்பு '.repeat(8), totalMinor: 3200000,
+    paidMinor: 0, seats: Array.from({length: 20}, (_, i) => i + 1)});
+  assert.ok(text.withinProviderLimit(long));
+  assert.match(long, /Booking Total: Rs\. 32,000\.00/);
+  assert.ok(long.endsWith(LINK));
   assert.equal(text.smsLength('x'.repeat(160)).segments, 1);
   assert.equal(text.smsLength('x'.repeat(161)).segments, 2);
   assert.equal(text.smsLength('x'.repeat(306)).segments, 2);
   assert.equal(text.smsLength('€'.repeat(80)).units, 160); // 2 each
   assert.equal(text.smsLength('ஆ'.repeat(70)).segments, 1);
   assert.equal(text.smsLength('ஆ'.repeat(71)).segments, 2);
-});
-
-test('Long Unicode messages are shortened to fit the provider limit', () => {
-  const seats = Array.from({length: 20}, (_, i) => i + 1);
-  const t = text.confirmedText({...trip, seats,
-    routeName: 'ஏறாவூர் → கொழும்பு '.repeat(4),
-    passengerName: 'சுரேஷ் குமார் '.repeat(6), totalMinor: 3200000,
-    paidMinor: 0});
-  assert.ok(text.withinProviderLimit(t), `${t.length} units`);
-  assert.match(t, /20 seats/);
-  assert.match(t, /Booking XYZ123 confirmed/);
-  assert.match(t, /Rs\. 32,000\.00/);
 });
 
 test('Typographic characters do not force Unicode', () => {

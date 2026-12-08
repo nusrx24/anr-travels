@@ -44,7 +44,7 @@ function fake(answer = {result: 'accepted', providerRef: null}) {
 }
 const deps = (provider) => ({config: readSmsConfig({}, {}), provider,
   now: Date.now, local: true});
-const tokenIn = (sent) => /\/#([A-Za-z0-9_-]{22})$/.exec(sent.text)?.[1];
+const tokenIn = (sent) => /\/#([A-Za-z0-9_-]{22})$/m.exec(sent.text)?.[1];
 const answer = (token, check) => customerAnswer(db, token, Date.now(),
   check);
 const last4 = (phone) => phone.replace(/\D/g, '').slice(-4);
@@ -93,14 +93,15 @@ test('The link is made when the SMS is sent; only its hash is stored',
   async () => {
     const f = await fixture();
     const queued = (await f.msg('confirmed').get()).data();
-    assert.ok(queued.text.endsWith(`Details: ${BASE}/#${LINK_MARK}`));
+    assert.ok(queued.text.includes(
+      `\nView your booking:\n${BASE}/#${LINK_MARK}\n`));
     assert.equal(queued.linkState, 'pending');
     assert.equal((await db.collection('customer_links')
       .where('bookingKey', '==', `${f.tripId}/b1`).get()).size, 0);
     const sent = await f.send('confirmed');
     const token = tokenIn(sent);
     assert.ok(token, sent.text);
-    assert.ok(sent.text.startsWith('ANR Travels: Booking'));
+    assert.ok(sent.text.startsWith('Booking confirmed!\n'));
     const m = (await f.msg('confirmed').get()).data();
     assert.equal(m.linkState, 'created');
     assert.equal(m.linkId, tokenHash(token));
@@ -113,6 +114,51 @@ test('The link is made when the SMS is sent; only its hash is stored',
     const arrival = (await f.trip.get()).get('arrivalAt').toMillis();
     assert.equal(l.expiresAt.toMillis(), arrival + 30 * 86400000);
   });
+
+test('A payment SMS opens THAT payment\'s receipt, with the full history; ' +
+  'each message keeps the amounts as at its payment', async () => {
+  const f = await fixture();
+  const booked = await answer(tokenIn(await f.send('confirmed')));
+  assert.equal(booked.body.focusReceipt, null);
+  const pay = (amountMinor, expectedPaidMinor, method) => withBase(BASE,
+    () => call(recordPayment, {tripId: f.tripId, bookingId: 'b1',
+      amountMinor, expectedPaidMinor, method,
+      reference: method === 'bank' ? 'BOC-REF-9' : ''}));
+  await pay(100000, 0, 'cash');
+  await pay(50000, 100000, 'bank');
+  // Queued text captured at each payment; a later payment changes nothing.
+  const queued = (await f.msg('payment_received_0').get()).data();
+  assert.equal(queued.kind, 'payment_received');
+  assert.equal(queued.paymentId, 'received_0');
+  // Sending the first sends the booking's next message too, in order.
+  const p = fake();
+  await q.processMessage(db, `${f.tripId}~b1~payment_received_0`, deps(p));
+  assert.equal(p.calls.length, 2);
+  const [first, second] = p.calls;
+  assert.match(first.text, /^Thank you for your payment!\n/);
+  assert.match(first.text, /\nAmount Received: Rs\. 1,000\.00\n/);
+  assert.match(first.text, /\nMethod: CASH\n/);
+  assert.match(first.text,
+    /\nTotal Received: Rs\. 1,000\.00\nBalance Due: Rs\. 2,200\.00\n/);
+  assert.match(second.text, /\nAmount Received: Rs\. 500\.00\n/);
+  assert.match(second.text, /\nMethod: BANK TRANSFER\n/);
+  assert.match(second.text,
+    /\nTotal Received: Rs\. 1,500\.00\nBalance Due: Rs\. 1,700\.00\n/);
+  assert.match(first.text, /\nView your receipt:\nhttps:\/\/book\.example/);
+  const a = await answer(tokenIn(first));
+  const b = await answer(tokenIn(second));
+  assert.equal(a.status, 200);
+  assert.equal(a.body.focusReceipt, a.body.payments[0].receiptNo);
+  assert.equal(b.body.focusReceipt, b.body.payments[1].receiptNo);
+  // Both links show every payment, with the amounts as recorded.
+  for (const r of [a, b]) {
+    assert.deepEqual(r.body.payments.map((p) => p.amount),
+      ['Rs. 1,000.00', 'Rs. 500.00']);
+    assert.deepEqual(r.body.payments.map((p) => p.balanceAfter),
+      ['Rs. 2,200.00', 'Rs. 1,700.00']);
+  }
+  assert.doesNotMatch(JSON.stringify(b.body), /received_|payment_/);
+});
 
 test('The page always shows the CURRENT booking: payment, cancellation and ' +
   'refunds after the link was opened', async () => {
@@ -143,8 +189,14 @@ test('The page always shows the CURRENT booking: payment, cancellation and ' +
   assert.equal(r.body.status, 'CANCELLED');
   assert.match(r.body.seatsNote, /released/);
   assert.equal(r.body.refund.stillOwed, 'Rs. 3,200.00');
-  // The cancellation SMS carries a (new) link to the same page.
-  const cancelToken = tokenIn(await f.send('cancelled'));
+  // The cancellation SMS carries a (new) link to the same page. It goes
+  // out after the two payment messages queued before it.
+  const p = fake();
+  await q.processMessage(db, `${f.tripId}~b1~payment_received_0`, deps(p));
+  assert.deepEqual(p.calls.map((c) => c.text.split('\n')[0]),
+    ['Thank you for your payment!', 'Thank you for your payment!',
+      'Booking cancelled']);
+  const cancelToken = tokenIn(p.calls[2]);
   assert.ok(cancelToken);
   assert.notEqual(cancelToken, token);
   assert.equal((await answer(cancelToken)).body.reference,
@@ -253,9 +305,9 @@ test('No usable address: no link in the SMS (never a broken one); a link ' +
     const m = (await f.msg('confirmed').get()).data();
     assert.equal(m.linkState, 'none');
     assert.equal(m.linkOmittedReason, reason);
-    assert.doesNotMatch(m.text, /Details:|http|@@/);
+    assert.doesNotMatch(m.text, /View your|http|@@/);
     const sent = await f.send('confirmed');
-    assert.doesNotMatch(sent.text, /Details:|http/);
+    assert.doesNotMatch(sent.text, /View your|http/);
   }
   // Test mode never accepts a local address.
   const before = process.env.SMS_MODE;
@@ -357,7 +409,7 @@ test('Automatic short link: booking → secure link → short link → SMS; the 
     shortenerFor({SHORT_LINKS: 'tinyurl'}, 'simulated', base, 'x')};
   assert.equal(await q.processMessage(db, id, sim), 'accepted');
   const inbox = (await db.collection('simulated_inbox').doc(id).get()).data();
-  assert.match(inbox.text, / Details: https:\/\/tinyurl\.invalid\/sim\w+$/);
+  assert.match(inbox.text, /\nView your booking:\nhttps:\/\/tinyurl\.invalid\/sim\w+\n/);
   assert.doesNotMatch(inbox.text, /book\.example\.lk/);
   const m = (await f.msg('confirmed').get()).data();
   assert.equal(m.shortLinkState, 'shortened');
@@ -509,7 +561,7 @@ test('Short link failure: the full link is sent (never blocked or broken); ' +
   await q.processMessage(db, `${f.tripId}~b1~confirmed`,
     {...deps(p), shortener: () => failing});
   assert.match(p.calls[0].text, new RegExp(
-    `Details: ${BASE.replace(/\./g, '\\.')}/#[A-Za-z0-9_-]{22}$`));
+    `\nView your booking:\n${BASE.replace(/\./g, '\\.')}/#[A-Za-z0-9_-]{22}\n`));
   const m = (await f.msg('confirmed').get()).data();
   assert.equal(m.status, 'accepted');
   assert.equal(m.shortLinkState, 'failed_full_link_sent');
@@ -524,7 +576,7 @@ test('Short link failure: the full link is sent (never blocked or broken); ' +
       return shortenerFor({SHORT_LINKS: 'tinyurl'}, 'simulated', base, 'x');
     }});
   assert.ok(asked >= 1); // consulted, and it declined (local address)
-  assert.match(p2.calls[0].text, /Details: http:\/\/127\.0\.0\.1:5000\/t\/#/);
+  assert.match(p2.calls[0].text, /\nhttp:\/\/127\.0\.0\.1:5000\/t\/#/);
   assert.equal((await local.msg('confirmed').get()).get('shortLinkState'),
     'not_used');
 });

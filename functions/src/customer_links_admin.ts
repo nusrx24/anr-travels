@@ -147,7 +147,7 @@ export async function simulatedLink(db: Firestore, uid: string,
     // The full link (a simulated short link never resolves).
     const url = typeof sent?.longUrl === "string" ? sent.longUrl :
       typeof sent?.text === "string" ?
-        / Details: (\S+\/#[A-Za-z0-9_-]{22})$/.exec(sent.text)?.[1] :
+        /^(\S+\/#[A-Za-z0-9_-]{22})$/m.exec(sent.text)?.[1] :
         undefined;
     if (!url) {
       throw new HttpsError("failed-precondition", "This simulated message " +

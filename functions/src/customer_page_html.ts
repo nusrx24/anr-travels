@@ -71,6 +71,8 @@ label{display:block;font-weight:700;margin:12px 0 4px}
 input{font:inherit;font-size:1.3rem;letter-spacing:.3em;width:8ch;
 padding:8px 10px;border:1.5px solid #9aa3ad;border-radius:10px}
 .msg{color:var(--bad);font-weight:600;min-height:1.5em}
+.focus{border:2px solid var(--ok);background:#f4fbf6}
+.focus .amount{font-size:1.5rem;font-weight:800}
 #docs{display:none}
 .doc{max-width:640px;margin:0 auto}
 .doc .brand{background:none;color:#000;border-radius:0;padding:0 0 8px;
@@ -201,6 +203,22 @@ const SCRIPT = `
       el("div", v.reference, "ref")]),
       el("div", v.status, "pill " + (v.cancelled ? "bad" : "ok"))]);
     main.appendChild(summary);
+    var fi = -1;
+    v.payments.forEach(function (p, i) {
+      if (p.receiptNo === v.focusReceipt) fi = i;
+    });
+    if (fi >= 0) {
+      var fp = v.payments[fi];
+      main.appendChild(add(el("section", null, "card focus"), [
+        el("h2", "Your payment"), el("div", fp.amount, "amount"),
+        el("div", fp.date + " (Sri Lankan time) · " + fp.method),
+        el("div", "Receipt " + fp.receiptNo +
+          (fp.balanceAfter ? " · Balance after this payment: " +
+            fp.balanceAfter : "")),
+        button("Print this receipt", function () {
+          printDoc("receipt-" + fi);
+        }, "primary")]));
+    }
     if (v.cancelled) {
       main.appendChild(el("div", "This booking was cancelled and is not " +
         "valid for travel. " + (v.seatsNote || ""), "alert"));
