@@ -4,7 +4,8 @@
 // Real sign-ins and the same HTTP calls the app makes. Text messages must be
 // SIMULATED (checked first). Saves preview screenshots of customer pages and
 // documents in e2e/screenshots/ and a report in acceptance-report.txt.
-import {writeFile, mkdir} from "node:fs/promises";
+import {writeFile, mkdir, readFile} from "node:fs/promises";
+import {renderPdf} from "./pdf_preview.mjs";
 import {randomBytes} from "node:crypto";
 import {join, dirname} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -83,6 +84,23 @@ try {
     expect(s.mode === "simulated", "SMS mode is " + s.mode);
     return "mode simulated";
   });
+
+  if (process.env.ACCEPTANCE_LOGO_FILE) {
+    await step("Company logo from Settings (optimized file supplied)",
+      async () => {
+        const bytes = await readFile(process.env.ACCEPTANCE_LOGO_FILE);
+        expect(bytes.length <= 150000, "logo over 150 KB");
+        const type = bytes[0] === 0xff ? "jpeg" : bytes[0] === 0x89 ? "png" :
+          "webp";
+        // Same field as Settings → Logo; phone and address left blank.
+        await db.collection("settings").doc("company").set({
+          businessName: "ANR Travels", phone: "", address: "", footer: "",
+          logoDataUrl: `data:image/${type};base64,` +
+            bytes.toString("base64"),
+          updatedBy: "acceptance", updatedAt: Timestamp.now()});
+        return `${bytes.length} bytes`;
+      });
+  }
 
   await step("Owner opens two trips", async () => {
     Object.assign(A, await seedTripDraft("acca" + tag, 30));
@@ -368,14 +386,28 @@ try {
             .classList.add("printing"), doc);
           await p.emulateMedia({media: "print"});
         }
+        if (c0.logo) {
+          // Every logo copy (page and documents) decoded and drawable.
+          await p.waitForFunction(() => {
+            const imgs = [...document.images];
+            return imgs.length >= 2 &&
+              imgs.every((i) => i.complete && i.naturalWidth > 0);
+          }, null, {timeout: 30000});
+        }
         await p.screenshot({path: join(shots, `preview-${name}.png`),
           fullPage: true});
-        if (doc === "confirmation") {
-          await p.pdf({path: join(shots, `preview-${name}.pdf`),
-            format: "A5", printBackground: true});
+        if (doc) {
+          // The ACTUAL PDF, as printing produces it, rendered back to images
+          // in colour and in grayscale.
+          const pdf = join(shots, `preview-${name}.pdf`);
+          await p.pdf({path: pdf, format: "A5", printBackground: true});
+          const pages = await renderPdf(browser, pdf,
+            join(shots, `preview-${name}-pdf`));
+          expect(pages === 1, `${name}: ${pages} pages`);
         }
         await p.close();
       };
+      const c0 = {logo: !!process.env.ACCEPTANCE_LOGO_FILE};
       const phone = {width: 390, height: 844};
       await shoot(pages.kumar, "phone-paid", phone);
       await shoot(pages.sinhala, "phone-partly-paid-sinhala", phone);
@@ -386,7 +418,8 @@ try {
       await shoot(pages.kumar, "print-receipt", phone, "receipt-1");
       await shoot(pages.fathima, "print-cancelled", phone, "confirmation");
       await browser.close();
-      return "saved in e2e/screenshots/preview-*.png (+ A5 PDF)";
+      return "saved in e2e/screenshots/preview-*.png; each document also " +
+        "as an A5 PDF rendered in colour and grayscale (one page each)";
     });
 } catch {
   // Recorded above.

@@ -995,6 +995,17 @@ try {
       ...searchFields(c.id, c.name, "+94771234567", pdfDeparture),
     });
   }
+  if (process.env.E2E_LOGO_FILE) {
+    // The supplied logo through the same Settings field; phone and address
+    // left blank (as in the real settings until ANR provides them).
+    const bytes = await readFile(process.env.E2E_LOGO_FILE);
+    const type = bytes[0] === 0xff ? "jpeg" : bytes[0] === 0x89 ? "png" :
+      "webp";
+    await db.collection("settings").doc("company").set({
+      businessName: "ANR Travels", phone: "", address: "", footer: "",
+      logoDataUrl: `data:image/${type};base64,` + bytes.toString("base64"),
+      updatedBy: "e2e", updatedAt: Timestamp.now()});
+  }
   page = ownerPage;
   for (const c of pdfCases) {
     await check("pdf-" + c.id, async () => {
@@ -1033,6 +1044,11 @@ try {
       });
       const info = await viewer.evaluate(() => window.pdfInfo);
       await viewer.screenshot({path: join(shots, `pdf-${c.id}.png`)});
+      // Black-and-white printing.
+      await viewer.evaluate(() => {
+        document.getElementById("c").style.filter = "grayscale(1)";
+      });
+      await viewer.screenshot({path: join(shots, `pdf-${c.id}-bw.png`)});
       await viewer.close();
       if (info.pages !== 1) {
         throw new Error(`Expected one A5 page, got ${info.pages}.`);

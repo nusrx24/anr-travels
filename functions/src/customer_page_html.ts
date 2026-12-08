@@ -17,8 +17,8 @@ main{max-width:600px;margin:0 auto;padding:12px 12px 32px}
 .num,.money td:last-child,.ref{font-variant-numeric:tabular-nums}
 .brand{background:var(--brand);color:#fff;border-radius:14px;
 padding:16px 18px;display:flex;gap:14px;align-items:center}
-.brand img{max-height:52px;max-width:120px;background:#fff;
-border-radius:8px;padding:4px}
+.brand img{height:56px;width:auto;max-width:120px;border-radius:8px;
+flex:none}
 .brand .name{font-size:1.3rem;font-weight:800;letter-spacing:.14em;
 text-transform:uppercase;line-height:1.2}
 .brand .contact{font-size:.85rem;opacity:.9;margin-top:2px}
@@ -71,7 +71,7 @@ background:none;margin:0}
 .doc{max-width:640px;margin:0 auto}
 .doc .brand{background:none;color:#000;border-radius:0;padding:0 0 8px;
 border-bottom:2px solid #000}
-.doc .brand img{background:none;padding:0}
+.doc .brand img{height:15mm;border-radius:2mm}
 .doc .title{display:flex;justify-content:space-between;align-items:baseline;
 gap:12px;margin:12px 0 4px}
 .doc .label{font-weight:800;font-size:1.05rem;letter-spacing:.06em}
