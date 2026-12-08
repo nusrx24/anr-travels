@@ -1136,3 +1136,45 @@ lines would bring them back to 3 parts if ANR wants (not changed).
 | Acceptance rehearsal (ANR details and logo) | all steps passed |
 
 SMS simulated throughout; TinyURL not called; nothing deployed.
+
+### Priority: real SMS → TinyURL → receipt on staging (prepared 2026-12-09)
+
+ANR made the end-to-end test on a real phone the priority (before
+Android, desktop or more visual work). **Prepared locally; nothing is
+deployed, no project created, no billing enabled, no SMS sent.**
+
+**Code changes (reviewed by tests)**
+- Staging is allowed only in the ONE project named by
+  `STAGING_PROJECT_ID` (with `APP_ENV=staging`, deployed, not an
+  emulator). Never the production project `anrbus-bd70a`, never a
+  `demo-*` project. Production and `SMS_MODE=production` stay refused.
+- All callables, the SMS worker and the customer page use that rule;
+  the simulated inbox and the search backfill stay local-only.
+- New owner action in test mode: **"Don't send…"** leaves a held test
+  message unsent (no credit), so the booking's held confirmation does not
+  block its payment SMS when only one message is allowed.
+- Staff app: `--dart-define=APP_ENV=staging` uses only the staging
+  project's settings (`lib/firebase_options_staging.dart`, empty until
+  the project exists; the build refuses to start rather than fall back
+  to production) and shows "STAGING test". Bookings, payments, refunds
+  and opening trips work in local and staging builds only.
+- Scripts: `scripts/staging-copy-secrets.ps1` (copies the 4 secrets from
+  `functions\.secret.local` to Secret Manager through standard input,
+  values never shown); `functions/scripts/staging_seed.cjs` (fresh
+  staging records: company details + logo, test bus, route, trip draft).
+- Runbook with the exact steps and the controlled test:
+  docs/STAGING_RUNBOOK.md.
+
+**Estimate for the planned test SMS** (1 seat Rs. 1,000, cash payment
+Rs. 500, TinyURL link): about 445 characters, 3 SMS parts. Actual
+Notify.lk result and credits will be recorded separately after the test.
+
+| Suite | Result |
+|---|---|
+| Lint, Flutter analyze | clean |
+| Unit tests (incl. staging rule) | 92 / 92 |
+| Emulator tests (incl. decline + one approved payment SMS, staging-only sending) | 162 / 162 |
+| Flutter tests | 70 / 70 |
+| HTTP with real sign-in tokens | 7 / 7 |
+| Real app in Chrome | 51 / 51 |
+| Staging web build compiles (refuses to start without staging settings) | yes |

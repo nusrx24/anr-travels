@@ -476,6 +476,13 @@ real phone before launch (docs/PHASE_G_CHECKLIST.md §14).
 
 ## Phase G — pilot preparation
 
+- **PRIORITY (ANR, 2026-12-09), before Android, desktop or more visual
+  work:** the real SMS → TinyURL → customer receipt flow on a staging
+  project (`<id>.web.app`), with one owner-approved test SMS opened on
+  the owner's phone over mobile data. Code and scripts prepared locally;
+  steps in docs/STAGING_RUNBOOK.md. Complete only when the owner receives
+  the SMS and its TinyURL opens the correct receipt.
+
 - Replace the `testOnly === true` checks with an explicit environment mode
   (`demo` / `production`) so the same code serves both. The emulator keeps
   writing `testOnly: true`; production writes `testOnly: false` and refuses

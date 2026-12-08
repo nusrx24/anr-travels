@@ -1,80 +1,116 @@
-# Staging runbook (prepared, NOT run)
+# Staging runbook: real SMS → TinyURL → customer receipt
 
-Every command below changes a real Firebase/Google Cloud project. Run
-nothing here without the owner's explicit approval for that step. Use a
-**separate staging project**; never the production one for testing.
+Goal of the first staging test (owner's priority, 2026-12-09):
 
-> The repository's default project (`.firebaserc`) is `anrbus-bd70a`, a
-> real project. Always name the project explicitly with `--project`.
+> Record a payment → the payment SMS is prepared automatically → a real
+> TinyURL is created → ONE approved test SMS is sent → the owner opens the
+> TinyURL on their phone over mobile data → the branded payment receipt
+> appears (logo, booking numbers, amount received, balance).
 
-## 0. Before staging can work
+Every command below changes a real Google Cloud / Firebase project. Run
+nothing here without the owner's explicit approval. Always name the
+project with `--project`: the repository default (`.firebaserc`) is the
+REAL production project `anrbus-bd70a`, which this test never touches.
 
-- Owner decisions in docs/PHASE_G_CHECKLIST.md §1 (Blaze plan, region,
-  staging project).
-- A reviewed code change that allows `APP_ENV=staging` (today every
-  callable refuses staging and production) and keeps production text
-  messages refused.
+## What the code allows (prepared locally, 2026-12-09)
 
-## 1. Project and settings (once)
+- **Staging is enabled only in the one project named by
+  `STAGING_PROJECT_ID`** (`functions/.env.<project>`), with
+  `APP_ENV=staging`, deployed (never on an emulator). The production
+  project and `demo-*` projects can never qualify
+  (functions/src/environment.ts `stagingAllowed`). Production stays
+  refused; `SMS_MODE=production` stays refused.
+- Staging records are new (`testOnly: false`); local emulator data is
+  never copied or changed.
+- Unchanged: sign-in, permissions, customer-link verification (last 4
+  phone digits for short links, 5 tries), expiry, revocation, rate
+  limits, the unknown-outcome rules and owner approval in test mode.
+- Test mode: every message is held until the owner approves it. New:
+  **"Don't send…"** (owner, test mode) leaves a held message unsent, so
+  the booking's held confirmation does not block its payment SMS.
+- The staff app: a build with `--dart-define=APP_ENV=staging` uses only
+  `lib/firebase_options_staging.dart` (refuses to start while it is
+  empty; never falls back to production) and shows "STAGING test".
+
+## Staging settings
+
+`functions/.env.<staging-id>` (Git-ignored; deployed with the functions;
+no secrets in it):
+
+```
+APP_ENV=staging
+STAGING_PROJECT_ID=<staging-id>
+SMS_MODE=test
+SMS_TEST_DAILY_LIMIT=1
+CUSTOMER_LINK_BASE_URL=https://<staging-id>.web.app/t
+SHORT_LINKS=tinyurl
+```
+
+Secrets (Secret Manager; values never shown):
+`NOTIFYLK_USER_ID`, `NOTIFYLK_API_KEY`, `SMS_TEST_RECIPIENTS` (only the
+owner's approved phone), `TINYURL_API_TOKEN`, copied from
+`functions\.secret.local` by:
 
 ```powershell
-firebase.cmd use --add                       # choose the STAGING project, alias "staging"
-firebase.cmd functions:secrets:set NOTIFYLK_USER_ID   --project <staging-id>
-firebase.cmd functions:secrets:set NOTIFYLK_API_KEY   --project <staging-id>
-firebase.cmd functions:secrets:set SMS_TEST_RECIPIENTS --project <staging-id>
-firebase.cmd functions:secrets:set TINYURL_API_TOKEN   --project <staging-id>
+.\scripts\staging-copy-secrets.ps1 -Project <staging-id> -ConfirmProject <staging-id>
 ```
-- Type secret values only at the prompt; use a NEW Notify.lk API key.
-- Create `functions\.env.<staging-id>` (git-ignored) with `APP_ENV=staging`,
-  `SMS_MODE=simulated` (or `test` for an approved test) and
-  `CUSTOMER_LINK_BASE_URL=https://<staging-domain>/t` (HTTPS, public host)
-  and `SHORT_LINKS=tinyurl`.
 
-## 2. Rules and indexes
+## Steps (after approval)
 
-```powershell
-firebase.cmd deploy --only firestore:rules,firestore:indexes --project <staging-id>
-```
-Wait until all indexes show "Enabled" in the console (21 composite,
-3 field overrides).
+| # | Who | Step |
+|---|---|---|
+| 1 | Claude | `firebase.cmd projects:create <staging-id>`; alias `staging` in `.firebaserc` (default stays unchanged) |
+| 2 | Owner | Firebase console → the staging project → upgrade to **Blaze**; Billing → Budgets → alert (e.g. USD 5) |
+| 3 | Owner | Console → Authentication → Get started → **Email/Password** → Enable |
+| 4 | Claude | `firebase.cmd firestore:databases:create "(default)" --location <region> --project <staging-id>` |
+| 5 | Claude | `firebase.cmd apps:create WEB "ANR staging" --project <staging-id>`; fill `lib/firebase_options_staging.dart` from `apps:sdkconfig` (public identifiers) |
+| 6 | Claude | Write `functions/.env.<staging-id>`; run `staging-copy-secrets.ps1` |
+| 7 | Claude | `npm test` in functions; deploy `firestore:rules,firestore:indexes`, then `functions`, then `flutter build web --release --dart-define=APP_ENV=staging` and `deploy --only hosting` — all with `--project <staging-id>` |
+| 8 | Claude | Check `https://<staging-id>.web.app/` and `/t/` headers (no-store, noindex, CSP, no-referrer, HSTS) |
+| 9 | Owner | `gcloud auth application-default login`, then `cd functions; node scripts/bootstrap_owner.cjs --project <staging-id> --email <you> --name "<name>" --confirm-project <staging-id>`; open the printed setup link (private) and set a password |
+| 10 | Owner/Claude | `node scripts/staging_seed.cjs --project <staging-id> --confirm-project <staging-id>`: company details + logo, test bus, route, trip draft (fresh records) |
 
-## 3. Functions and the app
+## The controlled test (owner, on staging)
 
-```powershell
-cd functions; npm run lint; npm run build; npm test; cd ..
-firebase.cmd deploy --only functions --project <staging-id>
-flutter build web --release --dart-define=APP_ENV=staging
-firebase.cmd hosting:channel:deploy preview --project <staging-id>
-```
-- The app's Firebase settings (`lib/firebase_options.dart`) must point at
-  the staging project for this build (`flutterfire configure`).
-- Check the security headers on the preview URL (the local emulator
-  ignores them): `curl.exe -I https://<preview-url>/` and
-  `curl.exe -I https://<preview-url>/t/` (customer page: no-store,
-  noindex, CSP, no-referrer).
+1. Sign in at `https://<staging-id>.web.app` (shows "STAGING test").
+2. Trips → the staging trip → review → **Open**.
+3. Book 1 seat for yourself with the **approved phone number**.
+4. More → Text Messages → the held **Booking confirmation** →
+   **Don't send…** (no credit used).
+5. Record a **cash payment of Rs. 500** (of Rs. 1,000).
+6. **Before spending an SMS:** booking → **Create a link to share…** →
+   open that full link on your phone **over mobile data** (Wi-Fi off):
+   logo, "Bookings: 077 93 93 967 / 076 01 62 610", CITY OF ERAVUR,
+   Rs. 500 received, Rs. 500 balance, receipt. (This link needs no
+   digits.)
+7. Text Messages → **Payment received** → check the preview (estimate
+   ~445 characters, 3 SMS parts) → **Send this test message…**.
+8. On the phone (mobile data): the SMS shows a `https://tinyurl.com/…`
+   link (never `127.0.0.1` or `.invalid`). Open it → enter the last 4
+   digits of your phone → **"Your payment"** shows Rs. 500.00, receipt
+   P1, balance Rs. 500.00, logo and booking numbers.
+9. Record a second payment (Rs. 500) in the app. Do **not** approve its
+   SMS (limit 1; leave it or press **Don't send…**). On the phone press
+   **Refresh**: both payments, balance Rs. 0.00.
+10. Record results in PROJECT_STATUS.md: provider answer (accepted /
+    reference), the Notify.lk log entry and credits actually charged,
+    next to the app's estimate; whether line breaks display correctly.
 
-## 4. First owner
+Messages older than 6 hours are not sent automatically: approve the
+payment SMS within 6 hours of recording the payment.
 
-```powershell
-cd functions
-node scripts/bootstrap_owner.cjs --project <staging-id> --email <owner email> --name "<name>" --confirm-project <staging-id>
-```
-Needs Google credentials allowed to administer the project
-(`gcloud auth application-default login`). Share the printed setup link
-privately with the owner; it is not stored.
+## Afterwards
 
-## 5. Backups and restore (rehearse on staging)
+- Keep `SMS_MODE=test` and the limit of 1 until the owner decides more.
+- Free TinyURL links cannot be deleted: to close the test link, press
+  **Revoke all links…** on the booking (the short link then leads to
+  "Link not valid").
+- Backups/restore rehearsal, monitoring and the remaining Phase G items:
+  docs/PHASE_G_CHECKLIST.md.
 
-```powershell
-gcloud firestore export gs://<staging-backup-bucket>/manual-$(Get-Date -Format yyyyMMdd-HHmm) --project <staging-id>
-gcloud firestore import gs://<staging-backup-bucket>/<export-folder> --project <staging-id>
-```
-Then set up scheduled backups (Firestore scheduled backups or a scheduled
-export) with a retention period, and write down who may restore.
+## Rollback
 
-## 6. Rollback
-
-- App: Firebase console → Hosting → release history → "Rollback" on the
-  previous release (or rebuild and redeploy the previous Git commit).
-- Functions: redeploy the previous Git commit.
-- Data: restore from the latest export (§5) only after the owner decides.
+- App: Firebase console → Hosting → release history → Rollback.
+- Functions: redeploy the previous Git commit (`--project <staging-id>`).
+- The whole test: delete the staging project (Firebase console → Project
+  settings → Delete project). Production and local data are unaffected.
