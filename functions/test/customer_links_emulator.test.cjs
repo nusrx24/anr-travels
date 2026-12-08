@@ -22,6 +22,7 @@ const {customerAnswer, allowRequest, resetRateLimits} =
 const {createLink, revokeLinks, simulatedLink} =
   require('../lib/customer_links_admin.js');
 const {simulatedProvider} = require('../lib/sms_provider.js');
+const {shortenerFor} = require('../lib/shortener.js');
 const {tokenHash, LINK_MARK} = require('../lib/customer_link.js');
 const db = getFirestore();
 const suffix = Date.now().toString(36);
@@ -342,6 +343,57 @@ async () => {
     deps(simulatedProvider()));
   await assert.rejects(simulatedLink(db, owner,
     {messageId: `${plain.tripId}~b1~confirmed`}), /no customer link/);
+});
+
+test('Automatic short link: booking → secure link → short link → SMS; the ' +
+  'short link, full link and token are never stored', async () => {
+  const f = await fixture(); // public HTTPS address
+  const id = `${f.tripId}~b1~confirmed`;
+  const sim = {...deps(simulatedProvider()), shortener: (base) =>
+    shortenerFor({SHORT_LINKS: 'tinyurl'}, 'simulated', base, 'x')};
+  assert.equal(await q.processMessage(db, id, sim), 'accepted');
+  const inbox = (await db.collection('simulated_inbox').doc(id).get()).data();
+  assert.match(inbox.text, / Details: https:\/\/tinyurl\.invalid\/sim\w+$/);
+  assert.doesNotMatch(inbox.text, /book\.example\.lk/);
+  const m = (await f.msg('confirmed').get()).data();
+  assert.equal(m.shortLinkState, 'shortened');
+  assert.equal(m.shortLinkBy, 'simulated');
+  assert.ok(m.sentUnits < m.units, 'the short link makes the SMS shorter');
+  const stored = JSON.stringify(m);
+  assert.doesNotMatch(stored, /tinyurl\.invalid|book\.example\.lk\/t\/#[^@]/);
+  // The owner's test page opens the full link, which works.
+  const {url} = await simulatedLink(db, owner, {messageId: id});
+  assert.ok(url.startsWith(`${BASE}/#`));
+  assert.equal((await answer(url.split('#')[1])).status, 200);
+});
+
+test('Short link failure: the full link is sent (never blocked or broken); ' +
+  'local links are never shortened', async () => {
+  const f = await fixture();
+  const p = fake();
+  const failing = {name: 'tinyurl',
+    async shorten() { return {ok: false, code: 'unavailable'}; }};
+  await q.processMessage(db, `${f.tripId}~b1~confirmed`,
+    {...deps(p), shortener: () => failing});
+  assert.match(p.calls[0].text, new RegExp(
+    `Details: ${BASE.replace(/\./g, '\\.')}/#[A-Za-z0-9_-]{22}$`));
+  const m = (await f.msg('confirmed').get()).data();
+  assert.equal(m.status, 'accepted');
+  assert.equal(m.shortLinkState, 'failed_full_link_sent');
+  assert.equal(m.shortLinkProblem, 'unavailable');
+  // A local address: the factory refuses, nothing is shortened.
+  const local = await fixture('http://127.0.0.1:5000/t');
+  const p2 = fake();
+  let asked = 0;
+  await q.processMessage(db, `${local.tripId}~b1~confirmed`,
+    {...deps(p2), shortener: (base) => {
+      asked++;
+      return shortenerFor({SHORT_LINKS: 'tinyurl'}, 'simulated', base, 'x');
+    }});
+  assert.equal(asked, 1);
+  assert.match(p2.calls[0].text, /Details: http:\/\/127\.0\.0\.1:5000\/t\/#/);
+  assert.equal((await local.msg('confirmed').get()).get('shortLinkState'),
+    'not_used');
 });
 
 test('Too many requests from one client are refused for a minute', () => {

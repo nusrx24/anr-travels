@@ -167,6 +167,19 @@ class _MessageQueueScreenState extends State<MessageQueueScreen> {
                                   .join(', ')}'
                           ' · Test sends today: ${s['testSentToday']} of '
                           '${s['dailyLimit']}'),
+                      Text('Short links: ${switch (s['shortLinks']) {
+                        'tinyurl' => 'TinyURL',
+                        'simulated' => 'simulated',
+                        'none' => 'off',
+                        _ => 'invalid setting (off)',
+                      }} · TinyURL token on the server: '
+                          '${s['tinyUrlTokenSet'] == true ? 'set' : 'not set'}'
+                          ' · Customer link address: '
+                          '${switch (s['customerLinkAddress']) {
+                            'public' => 'public HTTPS',
+                            'local' => 'local only (not shortened)',
+                            _ => 'not configured',
+                          }}'),
                       const Text('Notify.lk does not report delivery, so '
                           '"Accepted by provider" is the last status it '
                           'gives. Settings are changed on the server only.'),

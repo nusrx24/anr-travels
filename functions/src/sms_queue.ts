@@ -36,6 +36,8 @@ import {isSriLankanMobile, maskPhone, providerNumber, SmsKind, smsLength}
   from "./sms_text";
 import {baseInText, LINK_MARK, linkBase, linkExpiry, linkFor, newToken,
   tokenHash, withoutLink, withToken} from "./customer_link";
+import {Shortener, shortenerFor, shortLinkMode, ShortResult}
+  from "./shortener";
 import {demoData} from "./environment";
 
 export const OUTBOX = "message_outbox";
@@ -52,7 +54,9 @@ const MESSAGE_ID = /^[A-Za-z0-9_~-]{1,450}$/;
 export const NOTIFYLK_USER_ID = defineSecret("NOTIFYLK_USER_ID");
 export const NOTIFYLK_API_KEY = defineSecret("NOTIFYLK_API_KEY");
 export const SMS_TEST_RECIPIENTS = defineSecret("SMS_TEST_RECIPIENTS");
-const SECRETS = [NOTIFYLK_USER_ID, NOTIFYLK_API_KEY, SMS_TEST_RECIPIENTS];
+export const TINYURL_API_TOKEN = defineSecret("TINYURL_API_TOKEN");
+const SECRETS = [NOTIFYLK_USER_ID, NOTIFYLK_API_KEY, SMS_TEST_RECIPIENTS,
+  TINYURL_API_TOKEN];
 
 export type WorkerDeps = {
   config: SmsConfig;
@@ -61,6 +65,8 @@ export type WorkerDeps = {
   now: () => number;
   /** Runs on the local demo emulator (nothing is sent elsewhere). */
   local: boolean;
+  /** Shortens the customer link before sending (none when absent). */
+  shortener?: (base: string) => Shortener | null;
 };
 
 /**
@@ -202,7 +208,9 @@ function runtimeDeps(): WorkerDeps {
     userId: NOTIFYLK_USER_ID.value(), apiKey: NOTIFYLK_API_KEY.value(),
     recipients: SMS_TEST_RECIPIENTS.value()});
   return {config, provider: providerFor(config), now: Date.now,
-    local: isLocalDemo()};
+    local: isLocalDemo(),
+    shortener: (base) => shortenerFor(process.env, config.mode, base,
+      TINYURL_API_TOKEN.value())};
 }
 
 /**
@@ -299,7 +307,9 @@ function decide(m: Record<string, unknown>,
 export type Claim =
   | {claimed: false; state: string; bookingKey?: string}
   | {claimed: true; attemptId: string; bookingKey: string;
-      request: {to: string; text: string; unicode: boolean}};
+      request: {to: string; text: string; unicode: boolean};
+      /** The full customer link in the text, if any (never stored). */
+      longUrl?: string; linkBase?: string};
 
 /**
  * Claim a due message for one send attempt (or settle it without sending).
@@ -352,6 +362,8 @@ export async function claimMessage(db: Firestore, id: string,
     }
     let text = String(m.text);
     let link: Record<string, unknown> = {};
+    let longUrl: string | undefined;
+    let usedBase: string | undefined;
     if (hasLink) {
       // Re-check the address for the mode it is sent in.
       if (!linkBase(baseInText(text) ?? "", deps.config.mode).base) {
@@ -370,6 +382,8 @@ export async function claimMessage(db: Firestore, id: string,
           source: "sms", messageId: id, createdAt: at, expiresAt,
           revokedAt: null, testOnly: demoData()});
         text = withToken(text, token); // the token is not stored anywhere
+        usedBase = baseInText(text) ?? undefined;
+        longUrl = usedBase ? linkFor(usedBase, token) : undefined;
         link = {linkState: "created", linkId: hash, linkExpiresAt: expiresAt};
       }
     }
@@ -379,7 +393,7 @@ export async function claimMessage(db: Firestore, id: string,
       // phone would have received (including the private link), so the
       // owner can open it. Never written for real sends; server-only.
       tx.set(db.collection("simulated_inbox").doc(id), {text, bookingKey,
-        attemptId, at, testOnly: true});
+        attemptId, at, longUrl: longUrl ?? null, testOnly: true});
     }
     tx.update(ref, {...link, status: "processing", statusReason: null,
       attemptId,
@@ -394,7 +408,7 @@ export async function claimMessage(db: Firestore, id: string,
     }
     return {claimed: true, attemptId, bookingKey, request: {
       to: decision.send, text,
-      unicode: m.encoding === "unicode"}};
+      unicode: m.encoding === "unicode"}, longUrl, linkBase: usedBase};
   });
 }
 
@@ -405,11 +419,13 @@ export async function claimMessage(db: Firestore, id: string,
  * @param {string} attemptId Attempt.
  * @param {SendOutcome} outcome Provider outcome.
  * @param {WorkerDeps} deps Clock.
+ * @param {Object} sent What was sent (short-link state, length); never
+ *   the text or the links.
  * @return {Promise<string>} New status, or "stale".
  */
 export async function finishAttempt(db: Firestore, id: string,
-  attemptId: string, outcome: SendOutcome, deps: WorkerDeps):
-  Promise<string> {
+  attemptId: string, outcome: SendOutcome, deps: WorkerDeps,
+  sent: Record<string, unknown> = {}): Promise<string> {
   const ref = db.collection(OUTBOX).doc(id);
   return db.runTransaction(async (tx) => {
     const m = (await tx.get(ref)).data();
@@ -445,7 +461,7 @@ export async function finishAttempt(db: Firestore, id: string,
         {revokedAt: at, revokeReason: "message_not_sent"});
       update = {...update, linkId: null, linkState: "withdrawn_not_sent"};
     }
-    tx.update(ref, {...update, leaseExpiresAt: null,
+    tx.update(ref, {...sent, ...update, leaseExpiresAt: null,
       updatedAt: FieldValue.serverTimestamp(),
       attemptLog: FieldValue.arrayUnion({attempt: attempts, attemptId, at,
         outcome: outcome.result,
@@ -470,9 +486,41 @@ export async function processMessage(db: Firestore, id: string,
     state = claim.state;
     if (!["skipped", "failed"].includes(state)) return state;
   } else {
+    // Short link, outside any transaction and just before sending. On any
+    // problem the full customer link is sent instead (never blocked).
+    let request = claim.request;
+    let short: Record<string, unknown> = {shortLinkState: "not_used"};
+    const shortener = claim.longUrl && claim.linkBase && deps.shortener ?
+      deps.shortener(claim.linkBase) : null;
+    if (claim.longUrl && shortener) {
+      let result: ShortResult;
+      try {
+        result = await shortener.shorten(claim.longUrl);
+      } catch {
+        result = {ok: false, code: "error"};
+      }
+      if (result.ok) {
+        request = {...request,
+          text: request.text.split(claim.longUrl).join(result.url)};
+        short = {shortLinkState: "shortened", shortLinkBy: shortener.name};
+      } else {
+        short = {shortLinkState: "failed_full_link_sent",
+          shortLinkBy: shortener.name, shortLinkProblem: result.code};
+        // Only the reason: never the links or the token.
+        logger.warn("Short link not created", {messageId: id,
+          code: result.code});
+      }
+      if (deps.provider?.name === "simulated" && deps.local && demoData()) {
+        await db.collection("simulated_inbox").doc(id)
+          .set({text: request.text}, {merge: true});
+      }
+    }
+    const length = smsLength(request.text);
+    const sent = {...short, sentUnits: length.units,
+      sentSegments: length.segments};
     let outcome: SendOutcome;
     try {
-      outcome = await deps.provider!.send(claim.request);
+      outcome = await deps.provider!.send(request);
     } catch {
       outcome = {result: "unknown", code: "worker_error"};
     }
@@ -481,7 +529,8 @@ export async function processMessage(db: Firestore, id: string,
       logger.warn("SMS not accepted", {messageId: id, result: outcome.result,
         code: outcome.code, detail: outcome.detail ?? null});
     }
-    state = await finishAttempt(db, id, claim.attemptId, outcome, deps);
+    state = await finishAttempt(db, id, claim.attemptId, outcome, deps,
+      sent);
     if (state === "queued" || state === "stale") return state;
   }
   if (depth < 10 && claim.bookingKey) {
@@ -835,8 +884,25 @@ export const smsSettingsStatus = onCall({
   return {...maskedSummary(deps.config),
     testSentToday: Number(counter.get("count") ?? 0),
     provider: deps.config.mode === "simulated" ? "simulated" : "notifylk",
-    deliveryReports: false};
+    deliveryReports: false,
+    // Short links: the setting and whether a token is present, never the
+    // token itself; and whether the customer link address is public.
+    shortLinks: shortLinkMode(process.env),
+    tinyUrlTokenSet: tokenSet(TINYURL_API_TOKEN.value()),
+    customerLinkAddress: linkBase(process.env.CUSTOMER_LINK_BASE_URL,
+      "test").base ? "public" : linkBase(process.env.CUSTOMER_LINK_BASE_URL,
+        "simulated").base ? "local" : "not_configured"};
 });
+
+/**
+ * Whether a secret holds a real value (placeholders count as missing).
+ * @param {string|undefined} v Secret value.
+ * @return {boolean} Set.
+ */
+function tokenSet(v: string | undefined): boolean {
+  return typeof v === "string" && v.trim() !== "" &&
+    !/^(not[-_ ]?set|placeholder|changeme)$/i.test(v.trim());
+}
 
 /**
  * Owner, test mode only: ask Notify.lk whether the account is active and

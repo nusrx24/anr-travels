@@ -60,6 +60,25 @@ class SmsMessage {
   /// it on the local demo to inspect the automatic flow).
   bool get hasSimulatedLink => simulated && d['linkState'] == 'created';
 
+  /// Whether a short link was used, in plain words (the link is never
+  /// shown or stored), or null.
+  String? get shortLinkLabel => switch (d['shortLinkState']) {
+        'shortened' => d['shortLinkBy'] == 'tinyurl'
+            ? 'The link was sent as a TinyURL short link.'
+            : 'The link was sent as a simulated short link (not real).',
+        'failed_full_link_sent' => 'A short link could not be made, so the '
+            'full customer link was sent.',
+        _ => null,
+      };
+
+  /// "Sent as 1 SMS part" after a send, from the text actually sent.
+  String? get sentLengthLabel {
+    final parts = d['sentSegments'];
+    return parts is int
+        ? 'Sent as $parts SMS part${parts == 1 ? '' : 's'} (estimate).'
+        : null;
+  }
+
   /// The text as staff may see it: the private link is not shown.
   String get displayText => text.replaceAll(linkMark, '[private link]');
 

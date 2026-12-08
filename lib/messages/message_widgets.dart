@@ -92,6 +92,8 @@ class MessageDetailsDialog extends StatelessWidget {
         ),
         Text(m.lengthLabel),
         if (m.linkLabel != null) Text(m.linkLabel!),
+        if (m.shortLinkLabel != null) Text(m.shortLinkLabel!),
+        if (m.sentLengthLabel != null) Text(m.sentLengthLabel!),
         const SizedBox(height: 12),
         Text('Attempts: ${m.attempts}', style: const TextStyle(
             fontWeight: FontWeight.w600)),

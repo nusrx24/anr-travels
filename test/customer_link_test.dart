@@ -22,6 +22,21 @@ void main() {
     expect(SmsMessage('o', {}).linkLabel, isNull);
   });
 
+  test('Short links are described, never shown', () {
+    expect(SmsMessage('a', {'shortLinkState': 'shortened',
+      'shortLinkBy': 'tinyurl', 'sentSegments': 1}).shortLinkLabel,
+        'The link was sent as a TinyURL short link.');
+    expect(SmsMessage('a', {'shortLinkState': 'shortened',
+      'shortLinkBy': 'simulated'}).shortLinkLabel, contains('simulated'));
+    expect(SmsMessage('b', {'shortLinkState': 'failed_full_link_sent'})
+        .shortLinkLabel, contains('full customer link was sent'));
+    expect(SmsMessage('c', {'shortLinkState': 'not_used'}).shortLinkLabel,
+        isNull);
+    expect(SmsMessage('d', {'sentSegments': 1}).sentLengthLabel,
+        'Sent as 1 SMS part (estimate).');
+    expect(SmsMessage('e', {}).sentLengthLabel, isNull);
+  });
+
   test('A shared link uses the configured address, else the local demo page',
       () {
     expect(customerLinkUrl({'url': 'https://book.example.lk/t/#abc',
