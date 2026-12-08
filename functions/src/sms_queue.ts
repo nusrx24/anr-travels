@@ -34,6 +34,8 @@ import {notifyLkAccount, notifyLkProvider, SendOutcome, simulatedProvider,
   SmsProvider} from "./sms_provider";
 import {isSriLankanMobile, maskPhone, providerNumber, SmsKind, smsLength}
   from "./sms_text";
+import {baseInText, LINK_MARK, linkBase, linkExpiry, linkFor, newToken,
+  tokenHash, withoutLink, withToken} from "./customer_link";
 import {demoData} from "./environment";
 
 export const OUTBOX = "message_outbox";
@@ -97,7 +99,8 @@ export type QueueInput = {
  */
 export async function prepareMessage(tx: Transaction, db: Firestore,
   tripId: string, bookingId: string, event: string):
-  Promise<{company: string; queue: (m: QueueInput) => void}> {
+  Promise<{company: string; link: string | null;
+    queue: (m: QueueInput) => void}> {
   const ref = db.collection(OUTBOX).doc(messageId(tripId, bookingId, event));
   const [existing, settings] = await tx.getAll(ref,
     db.collection("settings").doc("company"));
@@ -105,6 +108,7 @@ export async function prepareMessage(tx: Transaction, db: Firestore,
   return {
     company: typeof name === "string" && name.trim() ? name.trim() :
       "ANR Travels",
+    link: queuedLink(),
     queue(m) {
       if (existing.exists) return;
       tx.create(ref, newMessage(tripId, bookingId, m, null));
@@ -145,6 +149,11 @@ function newMessage(tripId: string, bookingId: string, m: QueueInput,
     // The settings it was created under. A message is only ever sent under
     // the same mode, so switching to test mode cannot send older messages.
     mode: currentMode(),
+    // A real link (new token) is created only when the message is sent.
+    linkState: m.text.includes(LINK_MARK) ? "pending" : "none",
+    linkOmittedReason: m.text.includes(LINK_MARK) ? null :
+      linkBase(process.env.CUSTOMER_LINK_BASE_URL, currentMode()).problem,
+    linkId: null,
     testApprovedAt: null, testApprovedBy: null, testApprovedByName: null,
     resendOf: null, review: null, testOnly: demoData(),
     ...resend,
@@ -157,6 +166,17 @@ function newMessage(tripId: string, bookingId: string, m: QueueInput,
  */
 function currentMode(): string {
   return readSmsConfig(process.env, {}).mode;
+}
+
+/**
+ * The customer link for queued text: the configured public address with
+ * LINK_MARK in place of the token, or null when no usable address is set
+ * for this mode (the message then has no link; never a broken one).
+ * @return {string|null} Link with the marker, or null.
+ */
+function queuedLink(): string | null {
+  const {base} = linkBase(process.env.CUSTOMER_LINK_BASE_URL, currentMode());
+  return base ? linkFor(base, LINK_MARK) : null;
 }
 
 /**
@@ -317,6 +337,9 @@ export async function claimMessage(db: Firestore, id: string,
       .doc("test_" + sriLankaDay(now));
     const sentToday = deps.config.mode === "test" ?
       Number((await tx.get(counterRef)).get("count") ?? 0) : 0;
+    const hasLink = String(m.text ?? "").includes(LINK_MARK);
+    const trip = hasLink ? (await tx.get(db.collection("trips")
+      .doc(m.tripId))).data() : undefined;
     const decision = decide(m, booking, deps, sentToday, now);
     const at = Timestamp.fromMillis(now);
     if ("stop" in decision) {
@@ -327,8 +350,32 @@ export async function claimMessage(db: Firestore, id: string,
     if ("hold" in decision) {
       return {claimed: false, state: decision.hold, bookingKey};
     }
+    let text = String(m.text);
+    let link: Record<string, unknown> = {};
+    if (hasLink) {
+      // Re-check the address for the mode it is sent in.
+      if (!linkBase(baseInText(text) ?? "", deps.config.mode).base) {
+        text = withoutLink(text);
+        link = {linkState: "omitted",
+          linkOmittedReason: "address_not_allowed"};
+      } else {
+        const token = newToken();
+        const hash = tokenHash(token);
+        const tripEnd = trip?.arrivalAt instanceof Timestamp ?
+          trip.arrivalAt.toMillis() : trip?.departureAt instanceof Timestamp ?
+            trip.departureAt.toMillis() : null;
+        const expiresAt = Timestamp.fromMillis(linkExpiry(now, tripEnd));
+        tx.create(db.collection("customer_links").doc(hash), {
+          tripId: m.tripId, bookingId: m.bookingId, bookingKey,
+          source: "sms", messageId: id, createdAt: at, expiresAt,
+          revokedAt: null, testOnly: demoData()});
+        text = withToken(text, token); // the token is not stored anywhere
+        link = {linkState: "created", linkId: hash, linkExpiresAt: expiresAt};
+      }
+    }
     const attemptId = randomUUID();
-    tx.update(ref, {status: "processing", statusReason: null, attemptId,
+    tx.update(ref, {...link, status: "processing", statusReason: null,
+      attemptId,
       attempts: Number(m.attempts ?? 0) + 1, lastAttemptAt: at,
       leaseExpiresAt: Timestamp.fromMillis(now + LEASE_MS),
       provider: deps.provider?.name ?? null,
@@ -339,7 +386,7 @@ export async function claimMessage(db: Firestore, id: string,
         updatedAt: FieldValue.serverTimestamp()}, {merge: true});
     }
     return {claimed: true, attemptId, bookingKey, request: {
-      to: decision.send, text: String(m.text),
+      to: decision.send, text,
       unicode: m.encoding === "unicode"}};
   });
 }
@@ -382,6 +429,14 @@ export async function finishAttempt(db: Firestore, id: string,
     } else {
       update = {status: outcome.result, statusReason: outcome.code,
         finishedAt: at};
+    }
+    // Not sent (refused, or retried later with a new link): withdraw the
+    // link created for this attempt.
+    if ((outcome.result === "retry" || outcome.result === "failed") &&
+        typeof m.linkId === "string") {
+      tx.update(db.collection("customer_links").doc(m.linkId),
+        {revokedAt: at, revokeReason: "message_not_sent"});
+      update = {...update, linkId: null, linkState: "withdrawn_not_sent"};
     }
     tx.update(ref, {...update, leaseExpiresAt: null,
       updatedAt: FieldValue.serverTimestamp(),

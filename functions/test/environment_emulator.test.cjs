@@ -24,7 +24,55 @@ const callables = ['openTrip', 'bookSeats', 'cancelBooking', 'recordPayment',
   'setBusMaintenance', 'changeBusMaintenanceEnd', 'resolveBusMaintenance',
   'createStaffAccount', 'updateStaffAccess', 'issueStaffSetupLink',
   'resendMessage', 'reviewMessageOutcome', 'approveTestMessage',
-  'processMessageQueue', 'smsSettingsStatus', 'checkSmsAccount'];
+  'processMessageQueue', 'smsSettingsStatus', 'checkSmsAccount',
+  'createCustomerLink', 'revokeCustomerLinks'];
+
+/**
+ * Call the customer page handler with a minimal request/response pair.
+ * @param {string} method HTTP method.
+ * @param {Object} body JSON body.
+ * @return {Promise<Object>} Status, headers and body.
+ */
+async function page(method, body = {}) {
+  const out = {status: 200, headers: {}, body: undefined};
+  await new Promise((resolve) => {
+    const res = {
+      set(k, v) {
+        if (typeof k === 'object') Object.assign(out.headers, k);
+        else out.headers[k] = v;
+        return res;
+      },
+      status(s) { out.status = s; return res; },
+      type() { return res; },
+      send(b) { out.body = b; resolve(); return res; },
+      json(b) { out.body = b; resolve(); return res; },
+      end() { resolve(); return res; },
+      on() { return res; }, getHeader: () => undefined, setHeader() {},
+    };
+    index.customerPage({method, headers: {}, body,
+      socket: {remoteAddress: '127.0.0.1'}, get: () => undefined}, res);
+  });
+  return out;
+}
+
+test('The customer page is not available in staging or production',
+  async () => {
+    for (const value of ['staging', 'production', 'prod']) {
+      process.env.APP_ENV = value;
+      try {
+        for (const method of ['GET', 'POST']) {
+          const r = await page(method, {token: 'x'.repeat(22)});
+          assert.equal(r.status, 503, `${method} ${value}`);
+          assert.match(r.headers['Cache-Control'], /no-store/);
+        }
+      } finally {
+        delete process.env.APP_ENV;
+      }
+    }
+    const r = await page('GET');
+    assert.equal(r.status, 200);
+    assert.match(r.body, /<title>Your booking<\/title>/);
+  });
 
 test('Every callable refuses staging, production and unknown settings',
   async () => {

@@ -178,3 +178,6 @@ export {createStaffAccount, updateStaffAccess, issueStaffSetupLink}
 export {sendQueuedMessage, sweepMessageQueue, resendMessage,
   reviewMessageOutcome, approveTestMessage, processMessageQueue,
   smsSettingsStatus, checkSmsAccount} from "./sms_queue";
+export {customerPage} from "./customer_page";
+export {createCustomerLink, revokeCustomerLinks}
+  from "./customer_links_admin";

@@ -64,6 +64,21 @@ test('No client can queue, forge a status (e.g. "delivered") or delete',
       await assertFails(deleteDoc(doc(db, msgPath)));
     }
   });
+test('Customer links are server-only (no client can read or write them)',
+  async () => {
+    const path = 'customer_links/' + 'a'.repeat(64);
+    await env.withSecurityRulesDisabled((ctx) => setDoc(
+      doc(ctx.firestore(), path), {bookingKey: 't/b', testOnly: true}));
+    for (const db of [as(owner), as(viewer),
+      env.unauthenticatedContext().firestore()]) {
+      await assertFails(getDoc(doc(db, path)));
+      await assertFails(getDocs(query(collection(db, 'customer_links'),
+        where('bookingKey', '==', 't/b'))));
+      await assertFails(setDoc(doc(db, 'customer_links/forged'),
+        {bookingKey: 't/b'}));
+    }
+  });
+
 test('Test send counters are server-only', async () => {
   await assertFails(getDoc(doc(as(owner), counterPath)));
   await assertFails(setDoc(doc(as(owner), counterPath), {count: 0}));

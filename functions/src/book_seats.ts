@@ -101,7 +101,7 @@ export const bookSeats = onCall({
       text: confirmedText({company: sms.company, ref: shortRef(requestId),
         routeName: String(trip.route?.name ?? ""),
         departureMs: trip.departureAt.toMillis(), seats, passengerName,
-        totalMinor, paidMinor: 0})});
+        totalMinor, paidMinor: 0, link: sms.link})});
     return {bookingId: requestId, totalMinor, alreadyBooked: false};
   });
 });

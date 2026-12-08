@@ -97,7 +97,7 @@ export const cancelBooking = onCall({
         ref: shortRef(data.bookingId),
         routeName: String(trip.route?.name ?? ""),
         departureMs: trip.departureAt.toMillis(), seats,
-        refundOwedMinor: refundDueMinor})});
+        refundOwedMinor: refundDueMinor, link: sms.link})});
     return {bookingId: data.bookingId, status: "cancelled",
       alreadyCancelled: false, refundDueMinor};
   });

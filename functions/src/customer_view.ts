@@ -1,0 +1,123 @@
+// What a passenger sees on the customer confirmation page. Built ONLY from
+// an allow-list of customer-facing values, as display strings. Never
+// included: the full phone number, cancellation reasons, internal notes,
+// staff names or IDs, bank/payment references, audit history, document IDs.
+// Pure function; unit tested.
+import {formatRupees, maskPhone, sriLankaTime} from "./sms_text";
+
+export type Money = {amountMinor: number; method: unknown; atMs: number | null};
+
+export type ViewInput = {
+  nowMs: number;
+  linkExpiresMs: number;
+  company: Record<string, unknown> | undefined;
+  bookingId: string;
+  booking: Record<string, unknown>;
+  trip: Record<string, unknown> | undefined;
+  departureMs: number | null;
+  arrivalMs: number | null;
+  payments: (Money & {balanceAfterMinor: number | null})[];
+  refunds: Money[];
+};
+
+const str = (v: unknown, max = 200): string =>
+  typeof v === "string" ? v.trim().slice(0, max) : "";
+const int = (v: unknown): number => Number.isSafeInteger(v) ? Number(v) : 0;
+const time = (ms: number | null): string | null =>
+  ms === null ? null : sriLankaTime(ms);
+const method = (m: unknown): string =>
+  m === "cash" ? "Cash" : m === "bank" ? "Bank transfer" : "Recorded";
+
+/**
+ * "01", "01 and 02", "01, 02 and 55".
+ * @param {unknown} seats Seat numbers.
+ * @return {string} Seat list.
+ */
+function seatList(seats: unknown): string {
+  const list = Array.isArray(seats) ?
+    seats.filter((n) => Number.isInteger(n))
+      .map((n) => String(n).padStart(2, "0")) : [];
+  if (list.length <= 1) return list[0] ?? "Not recorded";
+  return `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+}
+
+/**
+ * The customer page's data.
+ * @param {ViewInput} v Saved records (times already in milliseconds).
+ * @return {Object} Display values only.
+ */
+export function customerView(v: ViewInput): Record<string, unknown> {
+  const b = v.booking;
+  const trip = v.trip ?? {};
+  const route = (trip.route && typeof trip.route === "object" ?
+    trip.route : {}) as Record<string, unknown>;
+  const bus = (trip.bus && typeof trip.bus === "object" ?
+    trip.bus : {}) as Record<string, unknown>;
+  const ref = v.bookingId.slice(-6).toUpperCase();
+  const cancelled = b.status === "cancelled";
+  const total = int(b.totalMinor);
+  const paid = int(b.paidMinor);
+  const seats = Array.isArray(b.seats) ? b.seats.length : 0;
+  const due = int(b.refundDueMinor);
+  const returned = int(b.refundedMinor);
+  const payments = [...v.payments]
+    .sort((x, y) => (x.atMs ?? 0) - (y.atMs ?? 0));
+  const refunds = [...v.refunds].sort((x, y) => (x.atMs ?? 0) - (y.atMs ?? 0));
+  const company = v.company ?? {};
+  return {
+    company: {
+      name: str(company.businessName, 100) || "ANR Travels",
+      phone: str(company.phone, 40),
+      address: str(company.address),
+      footer: str(company.footer, 300),
+    },
+    reference: ref,
+    status: cancelled ? "CANCELLED" : "CONFIRMED",
+    cancelled,
+    passengerName: str(b.passengerName, 100),
+    phoneMasked: maskPhone(b.phone),
+    route: str(route.name, 100) || "Route not recorded",
+    stops: Array.isArray(route.stops) ?
+      route.stops.filter((s) => typeof s === "string").join(" → ") : "",
+    bus: [str(bus.registration, 40),
+      typeof bus.isAc === "boolean" ? (bus.isAc ? "AC" : "Non-AC") : ""]
+      .filter((s) => s).join(" · "),
+    departure: time(v.departureMs) ?? "Not recorded",
+    arrival: time(v.arrivalMs),
+    seats: seatList(b.seats),
+    seatCount: seats,
+    seatsNote: cancelled ?
+      "These seats were released when the booking was cancelled." : null,
+    fare: Number.isSafeInteger(trip.fareMinor) ?
+      `${formatRupees(Number(trip.fareMinor))} per seat` : null,
+    total: formatRupees(total),
+    received: formatRupees(paid),
+    balance: cancelled ? null : formatRupees(Math.max(0, total - paid)),
+    paymentState: cancelled ? "Cancelled: no balance is due" :
+      paid <= 0 ? "No payment received yet" :
+        paid >= total ? "Fully paid" : "Partly paid",
+    refund: !cancelled ? null : {
+      owedTotal: formatRupees(due),
+      returned: formatRupees(returned),
+      stillOwed: formatRupees(Math.max(0, due - returned)),
+      state: due <= 0 ? "No refund due (nothing was paid)" :
+        returned >= due ? "Refunded in full" :
+          returned > 0 ? "Partly refunded" : "Refund owed (not yet returned)",
+    },
+    payments: payments.map((p, i) => ({
+      receiptNo: `${ref}-P${i + 1}`,
+      date: time(p.atMs) ?? "Not recorded",
+      amount: formatRupees(p.amountMinor),
+      method: method(p.method),
+      balanceAfter: p.balanceAfterMinor === null ? null :
+        formatRupees(p.balanceAfterMinor),
+    })),
+    refunds: refunds.map((r) => ({
+      date: time(r.atMs) ?? "Not recorded",
+      amount: formatRupees(r.amountMinor),
+      method: method(r.method),
+    })),
+    generatedAt: sriLankaTime(v.nowMs),
+    linkExpires: sriLankaTime(v.linkExpiresMs),
+  };
+}

@@ -143,16 +143,21 @@ function clip(value: string, max: number): string {
 }
 
 /**
- * Use the first candidate that fits the provider's limit, else a clipped
- * last candidate.
+ * Use the first candidate that fits the provider's limit (together with
+ * the link, which is never shortened), else a clipped last candidate.
  * @param {string[]} candidates Messages, preferred first.
+ * @param {string|null|undefined} link Customer link, kept whole at the end.
  * @return {string} Chosen message.
  */
-function firstThatFits(candidates: string[]): string {
-  for (const c of candidates) if (withinProviderLimit(c)) return c;
+function firstThatFits(candidates: string[], link?: string | null): string {
+  const tail = link ? ` Details: ${link}` : "";
+  for (const c of candidates) {
+    if (withinProviderLimit(c + tail)) return c + tail;
+  }
   const last = candidates[candidates.length - 1];
-  return clip(last, smsLength(last).encoding === "gsm7" ?
-    MAX_GSM_CHARS : MAX_UNICODE_CHARS);
+  const max = smsLength(last + tail).encoding === "gsm7" ?
+    MAX_GSM_CHARS : MAX_UNICODE_CHARS;
+  return clip(last, max - Array.from(tail).length) + tail;
 }
 
 export type TripFacts = {
@@ -161,6 +166,8 @@ export type TripFacts = {
   routeName: string;
   departureMs: number | null;
   seats: number[];
+  /** Customer page link (or one containing LINK_MARK), or none. */
+  link?: string | null;
 };
 
 /**
@@ -198,7 +205,7 @@ export function confirmedText(f: TripFacts & {
     `. ${tripText(f, routeMax)}. ` +
     `${seatText(f.seats, countOnly)}. ${money}`;
   return firstThatFits([build(true, false, 100), build(false, false, 100),
-    build(false, true, 100), build(false, true, 30)]);
+    build(false, true, 100), build(false, true, 30)], f.link);
 }
 
 /**
@@ -216,7 +223,8 @@ export function cancelledText(f: TripFacts & {refundOwedMinor: number}):
   const build = (countOnly: boolean, routeMax: number) =>
     `${company}: Booking ${f.ref} is cancelled ` +
     `(${tripText(f, routeMax)}; ${seatText(f.seats, countOnly)}). ${refund}`;
-  return firstThatFits([build(false, 100), build(true, 100), build(true, 30)]);
+  return firstThatFits([build(false, 100), build(true, 100), build(true, 30)],
+    f.link);
 }
 
 /**
@@ -227,7 +235,7 @@ export function cancelledText(f: TripFacts & {refundOwedMinor: number}):
  */
 export function refundText(f: {
   company: string; ref: string; amountMinor: number; method: string;
-  recordedAtMs: number; remainingMinor: number;
+  recordedAtMs: number; remainingMinor: number; link?: string | null;
 }): string {
   const company = clip(plainText(f.company) || "ANR Travels", 40);
   const how = f.method === "bank" ? "by bank transfer" :
@@ -238,7 +246,7 @@ export function refundText(f: {
     `${sriLankaTime(f.recordedAtMs)}. ` +
     (f.remainingMinor > 0 ?
       `Still owed: ${formatRupees(f.remainingMinor)}.` :
-      "Your refund is complete.")]);
+      "Your refund is complete.")], f.link);
 }
 
 /**

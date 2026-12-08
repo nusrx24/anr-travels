@@ -200,6 +200,11 @@ service cloud.firestore {
       allow read: if can('viewBookings');
       allow write: if false;
     }
+    // Customer confirmation links (token hashes). Server-only: customers
+    // read their booking through the customerPage function, never directly.
+    match /customer_links/{linkId} {
+      allow read, write: if false;
+    }
     match /bus_assignment_locks/{busId} {
       allow read, write: if false;
     }

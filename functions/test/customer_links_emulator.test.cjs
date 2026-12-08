@@ -1,0 +1,300 @@
+// Customer confirmation links on an isolated Firestore emulator. Providers
+// are fakes and the network is blocked: nothing is sent anywhere.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const host = process.env.FIRESTORE_EMULATOR_HOST || '';
+if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host) ||
+    process.env.GCLOUD_PROJECT !== 'demo-anr-travels') {
+  throw new Error('Use a local demo-anr-travels Firestore emulator only.');
+}
+process.env.FUNCTIONS_EMULATOR = 'true';
+process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9399';
+globalThis.fetch = async () => {
+  throw new Error('Network requests are not allowed in tests.');
+};
+const {Timestamp, getFirestore} = require('firebase-admin/firestore');
+const {bookSeats, cancelBooking, recordPayment, recordRefund} =
+  require('../lib/index.js');
+const q = require('../lib/sms_queue.js');
+const {readSmsConfig} = require('../lib/sms_config.js');
+const {customerAnswer, allowRequest, resetRateLimits} =
+  require('../lib/customer_page.js');
+const {createLink, revokeLinks} = require('../lib/customer_links_admin.js');
+const {tokenHash, LINK_MARK} = require('../lib/customer_link.js');
+const db = getFirestore();
+const suffix = Date.now().toString(36);
+const owner = 'links_owner_' + suffix;
+const call = (fn, data, uid = owner) => fn.run({data, auth: {uid}});
+const BASE = 'https://book.example.lk/t';
+let seq = 0;
+let phoneSeq = 6000;
+
+/**
+ * A provider that records what it was asked to send.
+ * @param {Object} answer Outcome.
+ * @return {Object} Provider with .calls.
+ */
+function fake(answer = {result: 'accepted', providerRef: null}) {
+  const calls = [];
+  return {name: 'notifylk', calls,
+    async send(r) { calls.push(r); return answer; }};
+}
+const deps = (provider) => ({config: readSmsConfig({}, {}), provider,
+  now: Date.now, local: true});
+const tokenIn = (sent) => /\/#([A-Za-z0-9_-]{22})$/.exec(sent.text)?.[1];
+const answer = (token) => customerAnswer(db, token, Date.now());
+
+async function withBase(value, fn) {
+  const before = process.env.CUSTOMER_LINK_BASE_URL;
+  if (value === undefined) delete process.env.CUSTOMER_LINK_BASE_URL;
+  else process.env.CUSTOMER_LINK_BASE_URL = value;
+  try {
+    return await fn();
+  } finally {
+    if (before === undefined) delete process.env.CUSTOMER_LINK_BASE_URL;
+    else process.env.CUSTOMER_LINK_BASE_URL = before;
+  }
+}
+
+async function fixture(base = BASE) {
+  const tripId = 'links_' + suffix + '_' + (++seq);
+  const trip = db.collection('trips').doc(tripId);
+  await db.collection('staff').doc(owner).set({active: true, role: 'owner',
+    name: 'Owner Links'});
+  await trip.set({status: 'open', testOnly: true,
+    departureAt: Timestamp.fromMillis(Date.now() + 2 * 86400000),
+    arrivalAt: Timestamp.fromMillis(Date.now() + 2 * 86400000 + 7 * 3600000),
+    seatNumbers: [1, 2, 3, 4], seatCount: 4, fareMinor: 160000,
+    route: {name: 'Eravur → Colombo', stops: ['Eravur', 'Colombo']},
+    bus: {registration: 'NC-1234', name: 'Express', isAc: true}});
+  const phone = '077' + String(Date.now() % 1000).padStart(3, '0') +
+    String(++phoneSeq).padStart(4, '0');
+  // null = no address configured.
+  await withBase(base ?? undefined, () => call(bookSeats, {tripId,
+    requestId: 'b1',
+    passengerName: 'Link Passenger', phone, seats: [1, 2]}));
+  const msg = (e) => db.collection(q.OUTBOX).doc(`${tripId}~b1~${e}`);
+  return {tripId, trip, phone, msg,
+    ref: trip.collection('bookings').doc('b1'),
+    send: async (e, provider = fake()) => {
+      await q.processMessage(db, `${tripId}~b1~${e}`, deps(provider));
+      return provider.calls[provider.calls.length - 1];
+    }};
+}
+
+test('The link is made when the SMS is sent; only its hash is stored',
+  async () => {
+    const f = await fixture();
+    const queued = (await f.msg('confirmed').get()).data();
+    assert.ok(queued.text.endsWith(`Details: ${BASE}/#${LINK_MARK}`));
+    assert.equal(queued.linkState, 'pending');
+    assert.equal((await db.collection('customer_links')
+      .where('bookingKey', '==', `${f.tripId}/b1`).get()).size, 0);
+    const sent = await f.send('confirmed');
+    const token = tokenIn(sent);
+    assert.ok(token, sent.text);
+    assert.ok(sent.text.startsWith('ANR Travels: Booking'));
+    const m = (await f.msg('confirmed').get()).data();
+    assert.equal(m.linkState, 'created');
+    assert.equal(m.linkId, tokenHash(token));
+    assert.doesNotMatch(JSON.stringify(m), new RegExp(token));
+    const l = (await db.collection('customer_links').doc(tokenHash(token))
+      .get()).data();
+    assert.equal(l.bookingKey, `${f.tripId}/b1`);
+    assert.doesNotMatch(JSON.stringify(l), new RegExp(token));
+    // Expiry: 30 days after arrival.
+    const arrival = (await f.trip.get()).get('arrivalAt').toMillis();
+    assert.equal(l.expiresAt.toMillis(), arrival + 30 * 86400000);
+  });
+
+test('The page always shows the CURRENT booking: payment, cancellation and ' +
+  'refunds after the link was opened', async () => {
+  const f = await fixture();
+  const token = tokenIn(await f.send('confirmed'));
+  let r = await answer(token);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.status, 'CONFIRMED');
+  assert.equal(r.body.paymentState, 'No payment received yet');
+  assert.equal(r.body.balance, 'Rs. 3,200.00');
+  await call(recordPayment, {tripId: f.tripId, bookingId: 'b1',
+    amountMinor: 100000, expectedPaidMinor: 0, method: 'bank',
+    reference: 'BOC-SECRET-1'});
+  r = await answer(token);
+  assert.equal(r.body.paymentState, 'Partly paid');
+  assert.equal(r.body.payments.length, 1);
+  assert.equal(r.body.payments[0].method, 'Bank transfer');
+  await call(recordPayment, {tripId: f.tripId, bookingId: 'b1',
+    amountMinor: 220000, expectedPaidMinor: 100000, method: 'cash',
+    reference: ''});
+  r = await answer(token);
+  assert.equal(r.body.paymentState, 'Fully paid');
+  assert.equal(r.body.balance, 'Rs. 0.00');
+  await withBase(BASE, () => call(cancelBooking, {tripId: f.tripId,
+    bookingId: 'b1', reason: 'Secret internal reason',
+    expectedPaidMinor: 320000}));
+  r = await answer(token);
+  assert.equal(r.body.status, 'CANCELLED');
+  assert.match(r.body.seatsNote, /released/);
+  assert.equal(r.body.refund.stillOwed, 'Rs. 3,200.00');
+  // The cancellation SMS carries a (new) link to the same page.
+  const cancelToken = tokenIn(await f.send('cancelled'));
+  assert.ok(cancelToken);
+  assert.notEqual(cancelToken, token);
+  assert.equal((await answer(cancelToken)).body.reference,
+    r.body.reference);
+  await withBase(BASE, () => call(recordRefund, {tripId: f.tripId,
+    bookingId: 'b1', requestId: 'r1', amountMinor: 100000,
+    expectedRefundedMinor: 0, kind: 'part', confirmedReturned: true,
+    method: 'bank', reference: 'BOC-SECRET-2'}));
+  r = await answer(token);
+  assert.equal(r.body.refund.state, 'Partly refunded');
+  assert.equal(r.body.refund.stillOwed, 'Rs. 2,200.00');
+  await withBase(BASE, () => call(recordRefund, {tripId: f.tripId,
+    bookingId: 'b1', requestId: 'r2', amountMinor: 220000,
+    expectedRefundedMinor: 100000, kind: 'full_balance',
+    confirmedReturned: true, method: 'cash', reference: ''}));
+  r = await answer(token);
+  assert.equal(r.body.refund.state, 'Refunded in full');
+  assert.equal(r.body.refunds.length, 2);
+  const json = JSON.stringify(r.body);
+  for (const secret of ['BOC-SECRET', 'Secret internal', 'Owner Links',
+    owner, f.phone.slice(1), 'b1', f.tripId]) {
+    assert.doesNotMatch(json, new RegExp(secret), secret);
+  }
+});
+
+test('Invalid, unknown, expired, revoked and other-environment links all ' +
+  'get the same "not valid" answer; a link opens only its own booking',
+async () => {
+  const a = await fixture();
+  const b = await fixture();
+  const ta = tokenIn(await a.send('confirmed'));
+  const tb = tokenIn(await b.send('confirmed'));
+  const ra = await answer(ta);
+  const rb = await answer(tb);
+  assert.notEqual(ra.body.reference, undefined);
+  assert.equal(ra.body.reference, 'B1'); // both bookings are "b1"...
+  assert.notEqual(ta, tb);
+  // ...but each token is bound to its own trip's booking.
+  await call(recordPayment, {tripId: a.tripId, bookingId: 'b1',
+    amountMinor: 1000, expectedPaidMinor: 0, method: 'cash', reference: ''});
+  assert.equal((await answer(ta)).body.received, 'Rs. 10.00');
+  assert.equal((await answer(tb)).body.received, 'Rs. 0.00');
+  assert.equal(rb.status, 200);
+  const invalid = {status: 404, body: {error: 'invalid_link'}};
+  for (const bad of [undefined, null, 42, '', 'short', 'B1',
+    'x'.repeat(23), 'has space in it 123456', '../../etc/passwd0000000',
+    'A'.repeat(22)]) {
+    assert.deepEqual(await answer(bad), invalid, String(bad));
+  }
+  await db.collection('customer_links').doc(tokenHash(ta))
+    .update({expiresAt: Timestamp.fromMillis(Date.now() - 1000)});
+  assert.deepEqual(await answer(ta), invalid);
+  await db.collection('customer_links').doc(tokenHash(tb))
+    .update({testOnly: false});
+  assert.deepEqual(await answer(tb), invalid);
+});
+
+test('Owner creates a link to share (shown once) and revokes every link',
+  async () => {
+    const f = await fixture();
+    const smsToken = tokenIn(await f.send('confirmed'));
+    const coworker = 'links_cw_' + suffix;
+    await db.collection('staff').doc(coworker).set({active: true,
+      role: 'coworker', name: 'Co', permissions: {viewBookings: true,
+        resendMessages: true}});
+    const req = {tripId: f.tripId, bookingId: 'b1', requestId: 'c1'};
+    await assert.rejects(createLink(db, coworker, req, Date.now()), /owner/);
+    await assert.rejects(revokeLinks(db, coworker, req, Date.now()), /owner/);
+    const made = await withBase(BASE, () => createLink(db, owner, req,
+      Date.now()));
+    assert.match(made.token, /^[A-Za-z0-9_-]{22}$/);
+    assert.equal(made.url, `${BASE}/#${made.token}`);
+    const again = await createLink(db, owner, req, Date.now());
+    assert.deepEqual(again, {alreadyCreated: true});
+    assert.equal((await answer(made.token)).status, 200);
+    const event = (await f.ref.collection('events').doc('customer_link_c1')
+      .get()).data();
+    assert.equal(event.action, 'customer_link_created');
+    assert.equal(event.actorName, 'Owner Links');
+    assert.doesNotMatch(JSON.stringify(event), new RegExp(made.token));
+    const local = await withBase(undefined, () => createLink(db, owner,
+      {...req, requestId: 'c2'}, Date.now()));
+    assert.equal(local.url, null); // no address configured: no URL invented
+    const revoked = await revokeLinks(db, owner,
+      {...req, requestId: 'v1'}, Date.now());
+    assert.equal(revoked.revoked, 3);
+    assert.equal((await revokeLinks(db, owner, {...req, requestId: 'v1'},
+      Date.now())).alreadyDone, true);
+    for (const t of [smsToken, made.token, local.token]) {
+      assert.equal((await answer(t)).status, 404);
+    }
+    // A later message gets a fresh, working link.
+    await withBase(BASE, () => call(cancelBooking, {tripId: f.tripId,
+      bookingId: 'b1', reason: 'x', expectedPaidMinor: 0}));
+    const fresh = tokenIn(await f.send('cancelled'));
+    assert.equal((await answer(fresh)).status, 200);
+  });
+
+test('No usable address: no link in the SMS (never a broken one); a link ' +
+  'failure never undoes the booking', async () => {
+  for (const [base, reason] of [[null, 'not_configured'],
+    ['not a url', 'invalid_address'],
+    ['http://book.example.lk/t', 'https_required']]) {
+    const f = await fixture(base);
+    assert.equal((await f.ref.get()).get('status'), 'confirmed');
+    const m = (await f.msg('confirmed').get()).data();
+    assert.equal(m.linkState, 'none');
+    assert.equal(m.linkOmittedReason, reason);
+    assert.doesNotMatch(m.text, /Details:|http|@@/);
+    const sent = await f.send('confirmed');
+    assert.doesNotMatch(sent.text, /Details:|http/);
+  }
+  // Test mode never accepts a local address.
+  const before = process.env.SMS_MODE;
+  process.env.SMS_MODE = 'test';
+  try {
+    const f = await fixture('http://127.0.0.1:5001/demo/us-central1/x');
+    const m = (await f.msg('confirmed').get()).data();
+    assert.equal(m.linkOmittedReason, 'local_address_not_allowed');
+    assert.doesNotMatch(m.text, /127\.0\.0\.1|localhost/);
+  } finally {
+    if (before === undefined) delete process.env.SMS_MODE;
+    else process.env.SMS_MODE = before;
+  }
+});
+
+test('A link made for a send that was refused or will be retried is ' +
+  'withdrawn', async () => {
+  const f = await fixture();
+  const refused = fake({result: 'failed', code: 'invalid_number'});
+  const token = tokenIn(await f.send('confirmed', refused));
+  assert.equal((await answer(token)).status, 404);
+  const m = (await f.msg('confirmed').get()).data();
+  assert.equal(m.linkState, 'withdrawn_not_sent');
+  const l = (await db.collection('customer_links').doc(tokenHash(token))
+    .get()).data();
+  assert.equal(l.revokeReason, 'message_not_sent');
+  const g = await fixture();
+  const busy = fake({result: 'retry', code: 'rate_limited'});
+  const first = tokenIn(await g.send('confirmed', busy));
+  assert.equal((await answer(first)).status, 404);
+  const later = fake();
+  await q.processMessage(db, `${g.tripId}~b1~confirmed`, {...deps(later),
+    now: () => Date.now() + 61000});
+  const second = tokenIn(later.calls[0]);
+  assert.notEqual(second, first);
+  assert.equal((await answer(second)).status, 200);
+});
+
+test('Too many requests from one client are refused for a minute', () => {
+  resetRateLimits();
+  const t0 = 1000000;
+  for (let i = 0; i < 20; i++) assert.equal(allowRequest('1.2.3.4', t0), true);
+  assert.equal(allowRequest('1.2.3.4', t0), false);
+  assert.equal(allowRequest('5.6.7.8', t0), true);
+  assert.equal(allowRequest('1.2.3.4', t0 + 60000), true);
+  resetRateLimits();
+});
+
+test.after(async () => { await db.terminate(); });
