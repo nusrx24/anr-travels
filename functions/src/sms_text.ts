@@ -204,8 +204,14 @@ export function confirmedText(f: TripFacts & {
     (name ? ` for ${clip(plainText(f.passengerName), 60)}` : "") +
     `. ${tripText(f, routeMax)}. ` +
     `${seatText(f.seats, countOnly)}. ${money}`;
-  return firstThatFits([build(true, false, 100), build(false, false, 100),
-    build(false, true, 100), build(false, true, 30)], f.link);
+  // A name in Tamil or Sinhala switches the whole SMS to Unicode (about
+  // twice the parts). The name is on the customer page, so leave it out of
+  // the SMS when it is the only reason for Unicode.
+  const nameForcesUnicode = smsLength(build(true, false, 100)).encoding ===
+    "unicode" && smsLength(build(false, false, 100)).encoding === "gsm7";
+  return firstThatFits([...(nameForcesUnicode ? [] :
+    [build(true, false, 100)]), build(false, false, 100),
+  build(false, true, 100), build(false, true, 30)], f.link);
 }
 
 /**

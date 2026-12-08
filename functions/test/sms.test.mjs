@@ -69,9 +69,24 @@ test('Refund recorded: amount RETURNED and what is still owed', () => {
   assert.match(full, /Your refund is complete\./);
 });
 
+test('A Tamil/Sinhala NAME alone does not make the SMS Unicode (it is on ' +
+  'the customer page)', () => {
+  for (const name of ['சுரேஷ் குமார்', 'නිමල් පෙරේරා']) {
+    const t = text.confirmedText({...trip, passengerName: name,
+      totalMinor: 320000, paidMinor: 0});
+    assert.doesNotMatch(t, new RegExp(name));
+    assert.equal(text.smsLength(t).encoding, 'gsm7');
+    assert.match(t, /^ANR Travels: Booking XYZ123 confirmed\. /);
+  }
+  assert.match(text.confirmedText({...trip, passengerName: 'Fathima Rizna',
+    totalMinor: 1, paidMinor: 0}), /confirmed for Fathima Rizna\./);
+});
+
 test('Unicode is detected and estimated, never assumed to be one SMS', () => {
-  const tamil = text.confirmedText({...trip,
+  // A Tamil ROUTE name needs Unicode; the name then stays in as well.
+  const tamil = text.confirmedText({...trip, routeName: 'ஏறாவூர் → கொழும்பு',
     passengerName: 'சுரேஷ் குமார்', totalMinor: 320000, paidMinor: 0});
+  assert.match(tamil, /சுரேஷ் குமார்/);
   const len = text.smsLength(tamil);
   assert.equal(len.encoding, 'unicode');
   assert.equal(len.units, tamil.length);
