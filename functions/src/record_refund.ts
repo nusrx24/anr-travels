@@ -95,7 +95,8 @@ export const recordRefund = onCall({
         ref: shortRef(input.bookingId), amountMinor: totals.amountMinor,
         method: input.method, recordedAtMs: Date.now(),
         totalReturnedMinor: totals.refundedMinorAfter,
-        remainingMinor: totals.remainingMinorAfter, link: sms.link})});
+        remainingMinor: totals.remainingMinorAfter,
+        bookingsPhone: sms.phone, link: sms.link})});
     return {refundId: input.requestId, alreadyRecorded: false,
       amountMinor: totals.amountMinor,
       refundedMinor: totals.refundedMinorAfter,

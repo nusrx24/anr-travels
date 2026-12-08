@@ -191,6 +191,10 @@ async function type(label, value) {
   }
   throw new Error(`Could not type into "${label}" (field holds ${actual}).`);
 }
+// ANR's two booking numbers (Settings → Company). Each number may use
+// non-breaking spaces so it never wraps in the middle.
+const BOOKING_NUMBERS =
+  /Bookings: 077\s93\s93\s967 \/ 076\s01\s62\s610/;
 /** Waits until text matching `pattern` is exposed anywhere on the page:
  *  visible text, accessibility labels or (selectable-text) input values. */
 async function see(pattern, timeout = 30000) {
@@ -642,8 +646,8 @@ try {
     await navTab("More").click();
     await chip("Settings");
     await see("Printed on booking confirmations");
-    await type("Phone number", "065 222 2222");
-    await type("Address", "Main Street, Eravur");
+    await type("Phone number", "077 93 93 967 / 076 01 62 610");
+    await type("Address", "CITY OF ERAVUR");
     await click("Save company details");
     await see("Saved. New confirmations use these details.");
     await page.goBack();
@@ -659,7 +663,8 @@ try {
     await see("Reference:");
     await see("CONFIRMED");
     await see("Coworker Passenger");
-    await see("Tel: 065 222 2222");
+    await see(BOOKING_NUMBERS);
+    await see("CITY OF ERAVUR");
     await see("This is a booking confirmation, not a payment receipt. " +
       "Balance due: Rs. 1,600.00.");
     const [download] = await Promise.all([
@@ -906,7 +911,8 @@ try {
     await see("Refunded in full");
     await see(/Rs\. 1,000\.00 returned \(Cash\)/);
     await see(/Print receipt \w{6}-P1/);
-    await see("Tel: 065 222 2222");
+    await see(BOOKING_NUMBERS);
+    await see("CITY OF ERAVUR");
     const shown = await page.evaluate(() => document.body.innerText);
     for (const secret of ["Passenger changed plans", "E2E Owner",
       "+94771234567", "0771234567"]) {

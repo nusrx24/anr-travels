@@ -85,22 +85,24 @@ try {
     return "mode simulated";
   });
 
-  if (process.env.ACCEPTANCE_LOGO_FILE) {
-    await step("Company logo from Settings (optimized file supplied)",
-      async () => {
+  await step("ANR company details from Settings (logo if supplied)",
+    async () => {
+      let logo = null;
+      if (process.env.ACCEPTANCE_LOGO_FILE) {
         const bytes = await readFile(process.env.ACCEPTANCE_LOGO_FILE);
         expect(bytes.length <= 150000, "logo over 150 KB");
         const type = bytes[0] === 0xff ? "jpeg" : bytes[0] === 0x89 ? "png" :
           "webp";
-        // Same field as Settings → Logo; phone and address left blank.
-        await db.collection("settings").doc("company").set({
-          businessName: "ANR Travels", phone: "", address: "", footer: "",
-          logoDataUrl: `data:image/${type};base64,` +
-            bytes.toString("base64"),
-          updatedBy: "acceptance", updatedAt: Timestamp.now()});
-        return `${bytes.length} bytes`;
-      });
-  }
+        logo = `data:image/${type};base64,` + bytes.toString("base64");
+      }
+      // Same fields as Settings → Company; the footer is left blank.
+      await db.collection("settings").doc("company").set({
+        businessName: "ANR Travels", phone: "077 93 93 967 / 076 01 62 610",
+        address: "CITY OF ERAVUR", footer: "",
+        ...(logo ? {logoDataUrl: logo} : {}),
+        updatedBy: "acceptance", updatedAt: Timestamp.now()});
+      return logo ? "with the supplied logo" : "no logo file supplied";
+    });
 
   await step("Owner opens two trips", async () => {
     Object.assign(A, await seedTripDraft("acca" + tag, 30));

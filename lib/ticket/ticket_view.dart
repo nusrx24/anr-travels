@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 import 'ticket.dart';
 
+/// "077 93 93 967 / 076 01 62 610" with non-breaking spaces inside each
+/// number, so a line can wrap only between numbers.
+String bookingNumbers(String phone) => phone.split('/')
+    .map((n) => n.trim().replaceAll(' ', ' '))
+    .where((n) => n.isNotEmpty).join(' / ');
+
 /// The printable booking confirmation. Black on white, fixed width, so the
 /// on-screen preview and the PDF look the same. Drawn by Flutter so Tamil and
 /// Sinhala names are shaped correctly.
@@ -49,7 +55,8 @@ class TicketView extends StatelessWidget {
               Text(d.company.businessName.toUpperCase(),
                   style: s(20, w: FontWeight.w800)),
               if (d.company.phone.isNotEmpty)
-                Text('Tel: ${d.company.phone}', style: s(11, c: muted)),
+                Text('Bookings: ${bookingNumbers(d.company.phone)}',
+                    style: s(11, c: muted)),
               if (d.company.address.isNotEmpty)
                 Text(d.company.address, style: s(11, c: muted)),
             ])),

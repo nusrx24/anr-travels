@@ -106,7 +106,8 @@ export const recordPayment = onCall({
         seats: Array.isArray(booking.seats) ? booking.seats : [],
         amountMinor: input.amountMinor, method: input.method,
         receivedAtMs: Date.now(), totalMinor: Number(booking.totalMinor),
-        totalReceivedMinor: totals.paidMinor, earlier, link: sms.link})});
+        totalReceivedMinor: totals.paidMinor, earlier,
+        bookingsPhone: sms.phone, link: sms.link})});
     return {paymentId, alreadyRecorded: false};
   });
 });

@@ -236,21 +236,36 @@ export type TripFacts = {
   seats: number[];
   /** Customer page link (or one containing LINK_MARK), or none. */
   link?: string | null;
+  /** Booking numbers from Settings → Company (left out when blank). */
+  bookingsPhone?: string;
 };
+
+/**
+ * Closing lines: "Bookings: <numbers>" (only when the company phone is
+ * set; never invented) and the thank-you line.
+ * @param {string} company Company name as shown.
+ * @param {string} phone Company booking numbers, or blank.
+ * @return {string[]} Footer lines.
+ */
+function footerLines(company: string, phone?: string): string[] {
+  const short = company.replace(/\s+travels$/i, "") || company;
+  const numbers = clip(plainText(phone ?? ""), 40);
+  return [...(numbers ? [`Bookings: ${numbers}`] : []),
+    `Thank you for travelling with ${short}!`];
+}
 
 /**
  * Company name and the shared trip lines.
  * @param {TripFacts} f Facts.
  * @param {string} seatsLabel "Seats" or "Seats released".
- * @return {Object} Company name, closing line and lines.
+ * @return {Object} Company name, footer lines and trip lines.
  */
 function tripLines(f: TripFacts, seatsLabel: string):
-  {company: string; closing: string; lines: string[]} {
+  {company: string; footer: string[]; lines: string[]} {
   const company = clip(plainText(f.company) || "ANR Travels", 40);
-  const short = company.replace(/\s+travels$/i, "") || company;
   return {
     company,
-    closing: `Thank you for travelling with ${short}!`,
+    footer: footerLines(company, f.bookingsPhone),
     lines: [company, `Booking: ${f.ref}`,
       `Route: ${plainText(f.routeName) || "Not recorded"}`,
       `Departure: ${f.departureMs === null ? "Not recorded" :
@@ -266,16 +281,15 @@ function tripLines(f: TripFacts, seatsLabel: string):
  * @return {string} Message text.
  */
 export function confirmedText(f: TripFacts & {
-  totalMinor: number; paidMinor: number; bookingsPhone?: string;
+  totalMinor: number; paidMinor: number;
 }): string {
   const t = tripLines(f, "Seats");
-  const phone = plainText(f.bookingsPhone ?? "");
   return fit({title: "Booking confirmed!", facts: [...t.lines,
     `Booking Total: ${formatRupees(f.totalMinor)}`,
     `Amount Paid: ${formatRupees(f.paidMinor)}`,
     `Balance Due: ${formatRupees(Math.max(0, f.totalMinor - f.paidMinor))}`],
   linkLabel: "View your booking:", link: f.link,
-  footer: [...(phone ? [`Bookings: ${phone}`] : []), t.closing]});
+  footer: t.footer});
 }
 
 export type EarlierPayment = {atMs: number; amountMinor: number;
@@ -306,7 +320,7 @@ export function paymentText(f: TripFacts & {
   extra: earlier.length ? ["Earlier payments:", ...earlier.map((p) =>
     `${sriLankaDate(p.atMs)}: ${formatRupees(p.amountMinor)} ` +
     methodLabel(p.method))] : undefined,
-  linkLabel: "View your receipt:", link: f.link, footer: [t.closing]});
+  linkLabel: "View your receipt:", link: f.link, footer: t.footer});
 }
 
 /**
@@ -323,7 +337,7 @@ export function cancelledText(f: TripFacts & {paidMinor: number;
     f.refundOwedMinor > 0 ?
       `Refund Owed: ${formatRupees(f.refundOwedMinor)} (not yet returned)` :
       "Refund: none due (nothing was paid)"],
-  linkLabel: "View your booking:", link: f.link, footer: [t.closing]});
+  linkLabel: "View your booking:", link: f.link, footer: t.footer});
 }
 
 /**
@@ -335,10 +349,9 @@ export function cancelledText(f: TripFacts & {paidMinor: number;
 export function refundText(f: {
   company: string; ref: string; amountMinor: number; method: string;
   recordedAtMs: number; totalReturnedMinor: number; remainingMinor: number;
-  link?: string | null;
+  link?: string | null; bookingsPhone?: string;
 }): string {
   const company = clip(plainText(f.company) || "ANR Travels", 40);
-  const short = company.replace(/\s+travels$/i, "") || company;
   return fit({title: "Refund recorded", facts: [company,
     `Booking: ${f.ref}`,
     `Refund Returned: ${formatRupees(f.amountMinor)}`,
@@ -349,7 +362,7 @@ export function refundText(f: {
       `Refund Still Owed: ${formatRupees(f.remainingMinor)}` :
       "Refund complete: nothing more owed"],
   linkLabel: "View your booking:", link: f.link,
-  footer: [`Thank you for travelling with ${short}!`]});
+  footer: footerLines(company, f.bookingsPhone)});
 }
 
 /**

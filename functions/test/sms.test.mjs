@@ -130,6 +130,41 @@ test('Refund recorded: returned THIS time, total returned, still owed', () => {
   assert.doesNotMatch(full, /Still Owed/);
 });
 
+test('Every message ends with the booking numbers (when set) and the ' +
+  'thank-you line; part estimates for the real text', () => {
+  const bookingsPhone = '077 93 93 967 / 076 01 62 610';
+  const at = {amountMinor: 50000, method: 'cash'};
+  const all = {
+    confirmed: text.confirmedText({...ex, bookingsPhone, totalMinor: 200000,
+      paidMinor: 0}),
+    payment: text.paymentText({...ex, ...at, bookingsPhone,
+      receivedAtMs: on8Dec, totalMinor: 200000, totalReceivedMinor: 150000}),
+    cancelled: text.cancelledText({...ex, bookingsPhone, paidMinor: 150000,
+      refundOwedMinor: 150000}),
+    refund: text.refundText({company: 'ANR Travels', ref: 'ABC123', ...at,
+      bookingsPhone, recordedAtMs: on8Dec, totalReturnedMinor: 100000,
+      remainingMinor: 50000, link: LINK}),
+  };
+  // Measured with a TinyURL link: characters and SMS parts (GSM-7).
+  const expected = {confirmed: [379, 3], payment: [451, 3],
+    cancelled: [382, 3], refund: [346, 3]};
+  for (const [kind, t] of Object.entries(all)) {
+    assert.ok(t.endsWith(`${LINK}\n\nBookings: ${bookingsPhone}\n` +
+      'Thank you for travelling with ANR!'), kind);
+    const len = text.smsLength(t);
+    assert.equal(len.encoding, 'gsm7', kind);
+    assert.deepEqual([len.units, len.segments], expected[kind], kind);
+    assert.equal(len.segments, parts(t).expected, kind);
+  }
+  // Blank company phone: no "Bookings:" line on any message.
+  for (const t of [text.paymentText({...ex, ...at, receivedAtMs: on8Dec,
+    totalMinor: 1, totalReceivedMinor: 1}), text.refundText({company: 'A',
+    ref: 'R', ...at, recordedAtMs: 0, totalReturnedMinor: 1,
+    remainingMinor: 0})]) {
+    assert.doesNotMatch(t, /Bookings:/);
+  }
+});
+
 test('Unicode route: left out rather than exceed the provider limit; ' +
   'amounts and the link are never cut', () => {
   const tamil = text.paymentText({...ex, routeName: 'ஏறாவூர் → கொழும்பு',

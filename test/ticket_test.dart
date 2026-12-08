@@ -106,6 +106,13 @@ void main() {
     expect(find.text('சுரேஷ் குமார்'), findsOneWidget);
     expect(find.text('Booking confirmation'), findsOneWidget);
     expect(find.text('Reference: XYZ123'), findsOneWidget);
-    expect(find.text('Tel: 065 222 2222'), findsOneWidget);
+    expect(find.text('Bookings: 065 222 2222'), findsOneWidget);
+  });
+
+  test('Both booking numbers are kept whole; a line breaks only between them',
+      () {
+    expect(bookingNumbers('077 93 93 967 / 076 01 62 610'),
+        '077 93 93 967 / 076 01 62 610');
+    expect(bookingNumbers('065 222 2222'), '065 222 2222');
   });
 }

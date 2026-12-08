@@ -22,6 +22,7 @@ flex:none}
 .brand .name{font-size:1.3rem;font-weight:800;letter-spacing:.14em;
 text-transform:uppercase;line-height:1.2}
 .brand .contact{font-size:.85rem;opacity:.9;margin-top:2px}
+.nowrap{white-space:nowrap}
 .card{background:#fff;border:1px solid var(--line);border-radius:14px;
 padding:16px;margin:12px 0}
 .summary{display:flex;justify-content:space-between;align-items:center;
@@ -164,9 +165,17 @@ const SCRIPT = `
       b.appendChild(img);
     }
     var text = add(el("div"), [el("div", c.name, "name")]);
-    var contact = [c.phone ? "Tel: " + c.phone : "", c.address]
-      .filter(function (x) { return x; }).join(" · ");
-    if (contact) text.appendChild(el("div", contact, "contact"));
+    // Booking numbers on their own line; a line may break only between
+    // numbers ("077 93 93 967 / 076 01 62 610"), never inside one.
+    if (c.phone) {
+      var tel = el("div", "Bookings: ", "contact");
+      c.phone.split("/").forEach(function (n, i) {
+        if (i) tel.appendChild(document.createTextNode(" / "));
+        tel.appendChild(el("span", n.trim(), "nowrap"));
+      });
+      text.appendChild(tel);
+    }
+    if (c.address) text.appendChild(el("div", c.address, "contact"));
     b.appendChild(text);
     return b;
   }
