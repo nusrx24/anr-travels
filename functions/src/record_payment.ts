@@ -25,10 +25,12 @@ export const recordPayment = onCall({
   // both add payments. Valid here because payments are positive and immutable;
   // cancellation refunds use separate totals and NEVER decrease paidMinor.
   // Reopening cancelled bookings or reversing payments is not supported.
-  // PROVISIONAL POLICY (2026-12-07, pending ANR confirmation): money received
-  // after departure may still be recorded for CONFIRMED bookings on an open
-  // trip (balances collected at boarding). Cancelled bookings are rejected
-  // by paymentTotals().
+  // CONFIRMED POLICY (ANR, 2026-12-08): authorised staff may record
+  // outstanding payments after departure, including after arrival, for
+  // CONFIRMED bookings (balances collected at boarding or later). There is
+  // deliberately no time limit. Permission, duplicate and overpayment checks
+  // and the audit event still apply; cancelled bookings are rejected by
+  // paymentTotals().
   const paymentId = "received_" + input.expectedPaidMinor;
   const paymentRef = bookingRef.collection("payments").doc(paymentId);
   const fingerprint = JSON.stringify({uid, ...input});

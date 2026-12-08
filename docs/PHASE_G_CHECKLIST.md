@@ -18,7 +18,11 @@ go / no-go (13). Production follows the same steps after staging passes.
       region nearer Sri Lanka, e.g. `asia-south1`, is faster). Firestore's
       location cannot be changed later.
 - [ ] Who is the first production owner.
-- [ ] Payment after departure: confirm or change the provisional policy.
+- [x] Payment after departure: **confirmed by ANR (2026-12-08)**.
+      Authorised staff may record outstanding payments after departure,
+      including after arrival, for confirmed bookings; cancelled
+      bookings reject payments. On staging, check it once with a trip
+      whose arrival time has passed.
 - [ ] Company phone, address, footer and logo for confirmations.
 - [ ] Public ticket links: wanted or not (not built).
 - [ ] SMS: paid Notify.lk account, approved ANR sender ID, approved message

@@ -668,8 +668,8 @@ docs/TESTING.md §12 (masked number, no credentials).
 **Remaining staging and production blockers** (details and order in
 docs/PHASE_G_CHECKLIST.md):
 1. Owner decisions: Blaze plan and budget alerts, separate staging
-   project, region, first owner, payment-after-departure policy, company
-   details, public ticket links.
+   project, region, first owner, company details, public ticket links.
+   (Payment after departure: confirmed by ANR on 2026-12-08.)
 2. Code still runs only on the local emulator (`assertLocalDemo`,
    `testOnly`); an explicit environment setting and an owner bootstrap
    script are needed.
@@ -746,3 +746,20 @@ Tests (final run, 2026-12-08):
 | HTTP with real sign-in tokens | 6 / 6 |
 | Real app in Chrome (desktop, phone, PDF) | 47 / 47 |
 | Release web build | Compiles |
+
+### Payment after departure: policy confirmed (2026-12-08)
+
+ANR confirmed the policy that was provisional since Phase B: **authorised
+staff may record outstanding payments after departure, including after
+arrival, for confirmed bookings.** The code already behaved this way, so
+no rule changed; only the "provisional" notes were updated.
+
+Unchanged: the "Record customer payments" permission, no overpayment, one
+payment per prior balance (retries are never counted twice), the payment
+history event with who recorded it, and **cancelled bookings still reject
+payments** (refunds remain available after departure).
+
+Test: the emulator test now uses a trip that has departed AND arrived and
+checks the missing permission, a part payment, a retried request, an
+overpayment, the final payment, the history events and a cancelled
+booking (server tests 76/76 unit, 139/139 emulator).

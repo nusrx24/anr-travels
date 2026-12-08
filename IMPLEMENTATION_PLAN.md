@@ -389,7 +389,9 @@ Remaining (needs ANR / staging):
 11. Deploy `firestore.indexes.json` and wait for the indexes to finish
     building before staff use the Bookings tab; then run "Update search"
     once if any bookings existed before search.
-12. Payment-after-departure policy is provisional until ANR confirms it.
+12. (Resolved 2026-12-08: ANR confirmed that authorised staff may record
+    outstanding payments after departure, including after arrival, for
+    confirmed bookings; cancelled bookings still reject payments.)
 13. Coworker password-setup links: check on staging that the link opens
     Firebase's password page, how long it stays valid, and that a
     disabled coworker cannot sign in. Consider a custom domain/action URL.

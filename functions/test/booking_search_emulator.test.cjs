@@ -143,17 +143,52 @@ test('Pagination returns every booking exactly once', async () => {
   assert.equal(new Set(seen).size, 5);
 });
 
-test('Payment after departure is allowed for a confirmed booking only ' +
-  '(provisional policy)', async () => {
+// CONFIRMED POLICY (ANR, 2026-12-08): authorised staff may record outstanding
+// payments after departure, including after arrival, for confirmed
+// bookings; every other payment rule still applies.
+test('Payment after departure and after arrival: allowed for confirmed ' +
+  'bookings with all normal checks; cancelled bookings refused', async () => {
   const tripId = await trip(slTime(6, 9, 0));
-  await book(tripId, 'boarding_' + suffix, 'Boarding ' + surname, [1]);
+  const bookingId = 'boarding_' + suffix;
+  await book(tripId, bookingId, 'Boarding ' + surname, [1]);
   await book(tripId, 'gone_' + suffix, 'Gone ' + surname, [2]);
   await call(cancelBooking, {tripId, bookingId: 'gone_' + suffix,
     reason: 'Cancelled', expectedPaidMinor: 0});
-  await db.collection('trips').doc(tripId)
-    .update({departureAt: Timestamp.fromMillis(Date.now() - 60000)});
-  await call(recordPayment, {tripId, bookingId: 'boarding_' + suffix,
-    amountMinor: 100000, expectedPaidMinor: 0, method: 'cash', reference: ''});
+  // The trip departed 8 hours ago and ARRIVED an hour ago.
+  await db.collection('trips').doc(tripId).update({
+    departureAt: Timestamp.fromMillis(Date.now() - 8 * 3600000),
+    arrivalAt: Timestamp.fromMillis(Date.now() - 3600000)});
+  const pay = (amountMinor, expectedPaidMinor, uid) => call(recordPayment,
+    {tripId, bookingId, amountMinor, expectedPaidMinor, method: 'cash',
+      reference: ''}, uid);
+  const booking = () => db.collection('trips').doc(tripId)
+    .collection('bookings').doc(bookingId).get().then((s) => s.data());
+
+  // Permission still required.
+  const viewer = 'search_viewer_' + suffix;
+  await db.collection('staff').doc(viewer).set({active: true,
+    role: 'coworker', name: 'Viewer', permissions: {viewBookings: true}});
+  await assert.rejects(pay(40000, 0, viewer), /permission/);
+
+  // Part payment, then a retried request: counted once.
+  await pay(40000, 0);
+  assert.equal((await pay(40000, 0)).alreadyRecorded, true);
+  assert.equal((await booking()).paidMinor, 40000);
+  // Overpayment refused (balance is Rs. 600.00).
+  await assert.rejects(pay(60001, 40000));
+  // The rest is accepted; the booking is then fully paid.
+  await pay(60000, 40000);
+  const b = await booking();
+  assert.equal(b.paidMinor, 100000);
+  assert.equal(b.paymentStatus, 'paid');
+  await assert.rejects(pay(1, 100000));
+  // Audit history: one event per payment, with who recorded it.
+  const events = await db.collection('trips').doc(tripId)
+    .collection('bookings').doc(bookingId).collection('events')
+    .where('action', '==', 'payment_recorded').get();
+  assert.equal(events.size, 2);
+  assert.ok(events.docs.every((e) => e.get('actorUid') === owner));
+  // Cancelled bookings still reject payments.
   await assert.rejects(call(recordPayment, {tripId, bookingId: 'gone_' + suffix,
     amountMinor: 100, expectedPaidMinor: 0, method: 'cash', reference: ''}));
 });
