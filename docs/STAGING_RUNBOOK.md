@@ -24,8 +24,9 @@ firebase.cmd functions:secrets:set NOTIFYLK_API_KEY   --project <staging-id>
 firebase.cmd functions:secrets:set SMS_TEST_RECIPIENTS --project <staging-id>
 ```
 - Type secret values only at the prompt; use a NEW Notify.lk API key.
-- Create `functions\.env.<staging-id>` (git-ignored) with `APP_ENV=staging`
-  and `SMS_MODE=simulated` (or `test` for an approved test).
+- Create `functions\.env.<staging-id>` (git-ignored) with `APP_ENV=staging`,
+  `SMS_MODE=simulated` (or `test` for an approved test) and
+  `CUSTOMER_LINK_BASE_URL=https://<staging-domain>/t` (HTTPS, public host).
 
 ## 2. Rules and indexes
 
@@ -46,7 +47,9 @@ firebase.cmd hosting:channel:deploy preview --project <staging-id>
 - The app's Firebase settings (`lib/firebase_options.dart`) must point at
   the staging project for this build (`flutterfire configure`).
 - Check the security headers on the preview URL (the local emulator
-  ignores them): `curl.exe -I https://<preview-url>/`.
+  ignores them): `curl.exe -I https://<preview-url>/` and
+  `curl.exe -I https://<preview-url>/t/` (customer page: no-store,
+  noindex, CSP, no-referrer).
 
 ## 4. First owner
 

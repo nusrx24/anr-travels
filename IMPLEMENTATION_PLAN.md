@@ -347,6 +347,51 @@ Remaining (needs ANR / staging):
 - Deploy the 3 new `message_outbox` indexes; the 5-minute schedule needs
   Cloud Scheduler (Blaze plan).
 
+## Customer confirmation links (REQUIRED FOR LAUNCH; built locally 2026-12-08)
+
+The booking SMS carries a short HTTPS link; the passenger opens it on a
+phone without signing in and sees the booking and billing details.
+
+- **Link:** `https://<domain>/t/#<token>` (domain NOT decided; set with
+  `CUSTOMER_LINK_BASE_URL`, e.g. `https://<domain>/t`). The token is 128
+  random bits (22 characters), never the booking reference. It sits after
+  `#`, which browsers never send to servers, so it cannot appear in
+  hosting/CDN/Cloud Run request logs or Referer headers; the page posts it
+  once in a request body. No third-party shortener.
+- **Storage:** only the SHA-256 hash, in `customer_links/{hash}` (rules:
+  no client access). The token exists only in the SMS, or is shown once
+  to the owner who creates a link to share by hand.
+- **Expiry and revocation:** 30 days after the trip's arrival (at least 30
+  days after creation). The owner can revoke every link of a booking; a
+  link made for an SMS that was refused or will be retried is withdrawn.
+- **Page** (`customerPage` function; Hosting routes `/t` and `/t/**` to
+  it): reads the CURRENT booking with the Admin SDK and returns an
+  allow-list only: company details, reference, route, bus, times, seats
+  (shown as released when cancelled), fare, payments, balance, status,
+  prominent CANCELLED, refunds returned and owed; printable confirmation
+  ("not a payment receipt") and payment receipts only for recorded
+  payments, each stamped with its generation time. View only: no payment,
+  booking change, cancellation or refund actions. Never shown: full phone
+  number, notes, cancellation reasons, staff identities, bank references,
+  audit records, internal IDs.
+- **Protection:** one self-contained page (no external files, no
+  analytics), nonce CSP, `no-store`, `noindex`, `no-referrer`; uniform
+  "not valid" answer; malformed tokens rejected without a database read;
+  per-client request limit (best effort per instance, at most 2 instances).
+  Like every callable, it is refused outside the local demo until Phase G.
+- **SMS:** confirmation, cancellation and refund messages end with
+  " Details: <link>" when a usable address is configured: HTTPS on a
+  public host for real messages, a local address only for simulated ones.
+  The token is created when the message is SENT (outside the business
+  transaction, so a link problem can never undo a booking) and is never
+  stored. SMS-part estimates include the full link (a typical
+  confirmation becomes 2 parts). No address configured → no link, never a
+  placeholder. Queue, approval, retry and mode-separation safeguards are
+  unchanged; old bookings are not messaged.
+
+Remaining: hosting domain decision; enable and verify on staging with a
+real phone before launch (docs/PHASE_G_CHECKLIST.md §14).
+
 ## Phase G — pilot preparation
 
 - Replace the `testOnly === true` checks with an explicit environment mode
@@ -363,6 +408,9 @@ Remaining (needs ANR / staging):
 - Prepared locally (2026-12-08): `APP_ENV` environment switch (staging
   and production still refused), owner bootstrap script, Hosting
   settings, log review; staging commands in docs/STAGING_RUNBOOK.md.
+- Customer confirmation links (required for launch): decide the
+  hosting domain, set CUSTOMER_LINK_BASE_URL, enable and verify the
+  customer page on staging with a real phone (checklist §14).
 - Full checklist: docs/PHASE_G_CHECKLIST.md (staging authentication,
   password setup, indexes, hosting, backups/restore, secrets,
   permissions, monitoring, customer acceptance).
@@ -399,6 +447,9 @@ Remaining (needs ANR / staging):
     a one-time bootstrap script (no password in source); all other staff
     are then added in the app.
 9. No backup/restore procedure for production data yet.
+15. Customer confirmation links: hosting domain not decided; the customer
+    page must be enabled and verified on staging with a real phone
+    before launch.
 10. Browser tests cover desktop and phone-sized Chrome; Android devices
     and real printers still need manual checks.
 

@@ -13,7 +13,7 @@ This builds the Functions, runs the pure validation tests, then starts a
 **separate, temporary** Firestore emulator (port 8185) and Auth emulator
 (port 9399) and runs the transaction, permission and security-rule tests
 against them. It never touches your working emulators (8085 / 9099), so it
-is safe to run while the app is running. Expect about 76 unit and 139
+is safe to run while the app is running. Expect about 83 unit and 148
 emulator tests, all `pass`, and `Script exited successfully`.
 
 Flutter checks:
@@ -46,7 +46,7 @@ npm run build
 cd ..\e2e
 npm run http        # server actions over HTTP with real sign-in tokens
 npm run build-app   # builds a test copy of the app (about 1 minute)
-npm run ui          # drives the app in Chrome: expect "47 UI checks passed"
+npm run ui          # drives the app in Chrome: expect "50 UI checks passed"
 # Both refuse to start if functions\.env.local sets SMS_MODE=test.
 ```
 
@@ -382,6 +382,28 @@ SMS_TEST_DAILY_LIMIT=1
 | Text identical to the preview? | |
 | Balance after; credits used | |
 | Back in simulated mode (verified) | |
+
+## 13. Manual checklist: customer confirmation links (local)
+
+- [ ] As owner, open a booking's details → **Create a link to share…**.
+      The dialog warns that anyone with the link can see the booking.
+      Press **Copy link** and open it in a new browser tab (no sign-in).
+- [ ] The page shows the booking: status, route, bus, times, seats, fare,
+      received, balance; the phone number is masked.
+- [ ] Record a payment in the app, then press **Refresh** on the page: the
+      payment appears and the balance drops. A **Print receipt** button
+      appears for it.
+- [ ] **Print or save confirmation**: says "not a payment receipt" and
+      shows when it was generated. The receipt says "PAYMENT RECEIPT".
+- [ ] Cancel the booking: the page shows a large **CANCELLED**, the seats
+      as released and the refund owed; no cancellation reason.
+- [ ] **Revoke all links…** in the app: the page now says "Link not
+      valid". A changed or made-up link also says "Link not valid".
+- [ ] Optional, SMS text with a link (simulated only): add to
+      `functions\.env.local` the line
+      `CUSTOMER_LINK_BASE_URL=http://127.0.0.1:5001/demo-anr-travels/us-central1/customerPage`
+      and restart the emulators. New messages end with "Details:
+      [private link]" and show 2 SMS parts. Remove the line afterwards.
 
 ## Troubleshooting: "Could not create the PDF"
 

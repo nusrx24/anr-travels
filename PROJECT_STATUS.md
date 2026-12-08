@@ -763,3 +763,62 @@ Test: the emulator test now uses a trip that has departed AND arrived and
 checks the missing permission, a part payment, a retried request, an
 overpayment, the final payment, the history events and a cancelled
 booking (server tests 76/76 unit, 139/139 emulator).
+
+### Customer confirmation links (2026-12-08)
+
+**Status: built and tested on the local emulator. Required for launch. Not
+deployed; the hosting domain is NOT decided (outstanding decision); real
+customer access must be verified on staging.**
+
+What works locally:
+- The owner can create a link for a booking ("Create a link to share…",
+  shown once) or revoke all its links. Text messages include a link once a
+  public address is configured (`CUSTOMER_LINK_BASE_URL`); none is
+  configured yet, so messages currently have no link (never a broken one).
+- The passenger page (phone-friendly, no sign-in) shows the CURRENT
+  booking: status (big CANCELLED when cancelled), route, bus, times, seats
+  (released when cancelled), fare, payments, balance, refunds owed and
+  returned. Print or save the confirmation ("not a payment receipt") and
+  a receipt for each recorded payment; both show when they were generated.
+- Privacy: 128-bit token after "#" (never sent to servers, so not in
+  request logs or referrers); only its hash stored; Firestore stays closed
+  to clients; only customer-facing values returned; no third-party content;
+  not cached or indexed; uniform "not valid" answer; request limit; expiry
+  30 days after the trip; revocation.
+
+Found and fixed while testing: opening a second link in the same browser
+tab kept showing the first booking (only the "#…" part changed); the page
+now reloads the new booking.
+
+Tests (final run, 2026-12-08):
+
+| Suite | Result |
+|---|---|
+| `npm run lint`, `npm run build`, `flutter analyze` | Pass / no issues |
+| Unit tests | 83 / 83 |
+| Emulator handler + rules tests | 148 / 148 |
+| `flutter test` | 66 / 66 |
+| HTTP with real sign-in tokens | 7 / 7 |
+| Real app in Chrome (desktop, phone, PDF, customer page) | 50 / 50 |
+
+Covered: valid, malformed, unknown, expired, revoked and other-environment
+links (same answer); a link opens only its own booking; unpaid, partly
+paid, paid, cancelled with refund owed, part and full refund; payments,
+cancellation and refunds after the page was opened (also in the browser,
+with Refresh); no full phone, reasons, staff, bank references or internal
+IDs in the answer or on the page; headers (no-store, noindex, CSP,
+no-referrer); no third-party requests; phone layout; print views and a
+saved PDF; SMS length with the full link (2 parts for a typical
+confirmation); links made at send time and withdrawn when the send is
+refused or retried; owner-only create/revoke; rules; request limit.
+
+Limitations / still to do:
+- Hosting domain undecided; `CUSTOMER_LINK_BASE_URL` unset.
+- The page, like every function, is refused outside the local demo until
+  the reviewed staging change (Phase G).
+- The request limit is per server instance (best effort); stronger limits
+  (e.g. Cloud Armor / App Check) to be considered on staging.
+- Links make the confirmation SMS longer (usually 2 SMS parts).
+- Staff can see that a message has a link, never the token; only the owner
+  can create or revoke links.
+- Payment-after-departure policy (confirmed 2026-12-08) unchanged.

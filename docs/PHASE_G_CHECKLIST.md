@@ -24,7 +24,10 @@ go / no-go (13). Production follows the same steps after staging passes.
       bookings reject payments. On staging, check it once with a trip
       whose arrival time has passed.
 - [ ] Company phone, address, footer and logo for confirmations.
-- [ ] Public ticket links: wanted or not (not built).
+- [x] Customer confirmation links: REQUIRED for launch (built locally;
+      see §14).
+- [ ] **Hosting domain** for the app and customer links (outstanding;
+      no domain is bought or configured).
 - [ ] SMS: paid Notify.lk account, approved ANR sender ID, approved message
       wording; ANR to confirm any consent or regulatory requirements for
       customer SMS.
@@ -125,6 +128,21 @@ go / no-go (13). Production follows the same steps after staging passes.
 - [ ] Confirmations printed on the office printer; Tamil and Sinhala names.
 - [ ] Phone use by staff; wording understood; problems recorded and fixed.
 - [ ] Owner sign-off.
+
+## 14. Customer confirmation links (required for launch)
+- [ ] Domain decided and connected to Firebase Hosting (HTTPS).
+- [ ] `CUSTOMER_LINK_BASE_URL=https://<domain>/t` set for the project;
+      `/t` and `/t/**` route to `customerPage` (firebase.json).
+- [ ] Reviewed change enabling `customerPage` on staging (refused today).
+- [ ] On a real phone: the SMS link opens the page; current details
+      after a payment, cancellation and refund; print/save works;
+      receipts only for recorded payments.
+- [ ] Headers on the real host: no-store, noindex, CSP, no-referrer;
+      `robots.txt` served; no third-party requests.
+- [ ] Request logs and analytics checked: no token anywhere.
+- [ ] Expired and revoked links refused; request limits behave under a
+      burst; consider Cloud Armor or App Check limits.
+- [ ] ANR approves the page wording and receipt labels.
 
 ## 13. Go / no-go
 - [ ] All items above done or explicitly accepted as a risk by the owner.
