@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appEnvironment, demoData, belongsHere} from '../src/environment.ts';
+import {appEnvironment, demoData, belongsHere, stagingAllowed,
+  PRODUCTION_PROJECT_ID} from '../src/environment.ts';
 import {cancellationSeats} from '../src/cancellation_validation.ts';
 import {paymentTotals} from '../src/payment_validation.ts';
 
@@ -12,6 +13,31 @@ test('APP_ENV defaults to demo; anything unexpected is invalid', () => {
   assert.equal(appEnvironment({APP_ENV: 'prod'}), 'invalid');
   assert.equal(demoData({}), true);
   assert.equal(demoData({APP_ENV: 'production'}), false);
+});
+
+test('Staging is enabled only in the ONE named staging project, never ' +
+  'production, a demo project or an emulator', () => {
+  const env = {APP_ENV: 'staging', STAGING_PROJECT_ID: 'anr-travels-stg'};
+  assert.equal(stagingAllowed(env, 'anr-travels-stg'), true);
+  assert.equal(stagingAllowed(env, 'another-project'), false);
+  assert.equal(stagingAllowed({...env, APP_ENV: 'demo'}, 'anr-travels-stg'),
+    false);
+  assert.equal(stagingAllowed({...env, APP_ENV: 'production'},
+    'anr-travels-stg'), false);
+  assert.equal(stagingAllowed({APP_ENV: 'staging'}, 'anr-travels-stg'),
+    false); // not named
+  assert.equal(stagingAllowed({APP_ENV: 'staging',
+    STAGING_PROJECT_ID: PRODUCTION_PROJECT_ID}, PRODUCTION_PROJECT_ID), false);
+  assert.equal(stagingAllowed({APP_ENV: 'staging',
+    STAGING_PROJECT_ID: 'demo-anr-travels'}, 'demo-anr-travels'), false);
+  for (const emu of [{FUNCTIONS_EMULATOR: 'true'},
+    {FIRESTORE_EMULATOR_HOST: '127.0.0.1:8085'},
+    {FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099'}]) {
+    assert.equal(stagingAllowed({...env, ...emu}, 'anr-travels-stg'), false);
+  }
+  assert.equal(stagingAllowed(env, undefined), false);
+  // Staging data is never demo data.
+  assert.equal(demoData(env), false);
 });
 
 test('Records only count in the environment that wrote them', () => {

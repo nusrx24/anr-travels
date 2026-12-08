@@ -2,13 +2,41 @@ import {getApp} from "firebase-admin/app";
 import {Firestore, Transaction} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 import {hasPermission, LABELS, Permission} from "./permissions";
-import {appEnvironment} from "./environment";
+import {appEnvironment, stagingAllowed} from "./environment";
 
 export const DEMO_PROJECT_ID = "demo-anr-travels";
 
 /**
- * Refuse to run anywhere except the local demo emulator.
- * Production support is a separate, reviewed change (see Phase G).
+ * Whether this is the approved staging project (environment.ts).
+ * @return {boolean} True only there.
+ */
+export function isStaging(): boolean {
+  return stagingAllowed(process.env,
+    getApp().options.projectId || process.env.GCLOUD_PROJECT);
+}
+
+/**
+ * Where the app's server functions may run: the local demo emulator or
+ * the one approved staging project. Production stays refused.
+ * @return {boolean} True when enabled here.
+ */
+export function isEnabledEnvironment(): boolean {
+  return isLocalDemo() || isStaging();
+}
+
+/**
+ * Refuse to run anywhere except the local demo emulator and the approved
+ * staging project. Production is a separate, reviewed change (Phase G).
+ * @return {void} Throws elsewhere.
+ */
+export function assertEnabledEnvironment(): void {
+  if (isStaging()) return;
+  assertLocalDemo();
+}
+
+/**
+ * Refuse to run anywhere except the local demo emulator (local-only
+ * tools such as the simulated inbox and the search backfill).
  * @return {void} Throws outside the emulator.
  */
 export function assertLocalDemo(): void {

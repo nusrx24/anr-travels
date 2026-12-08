@@ -9,7 +9,8 @@ import {linkBase, linkExpiry, linkFor, newToken, tokenHash}
 import {belongsHere, demoData} from "./environment";
 import {eventBase} from "./events";
 import {readSmsConfig} from "./sms_config";
-import {assertLocalDemo, requireActiveOwner, requireSignedIn}
+import {assertEnabledEnvironment, assertLocalDemo, requireActiveOwner,
+  requireSignedIn}
   from "./guards";
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -169,7 +170,7 @@ export const openSimulatedCustomerPage = onCall({
 export const createCustomerLink = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 30,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   return createLink(getFirestore(), uid, request.data, Date.now());
 });
@@ -177,7 +178,7 @@ export const createCustomerLink = onCall({
 export const revokeCustomerLinks = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 30,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   return revokeLinks(getFirestore(), uid, request.data, Date.now());
 });

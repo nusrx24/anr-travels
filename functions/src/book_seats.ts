@@ -7,14 +7,14 @@ import {maintenanceHold} from "./maintenance";
 import {prepareMessage} from "./sms_queue";
 import {confirmedText} from "./sms_text";
 import {belongsHere, demoData} from "./environment";
-import {assertLocalDemo, requirePermission, requireSignedIn}
+import {assertEnabledEnvironment, requirePermission, requireSignedIn}
   from "./guards";
 
 // getFirestore is called inside the handler, after index.ts initializes Admin.
 export const bookSeats = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   let input;
   try {

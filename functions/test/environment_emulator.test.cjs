@@ -1,6 +1,8 @@
-// Staging and production are NOT enabled in this version: with APP_ENV set
-// to anything but demo, every callable refuses before reading data, and the
-// text message worker does nothing. Isolated Firestore emulator only.
+// Production is NOT enabled in this version, and staging only in the one
+// approved, deployed staging project (never on an emulator, never a demo
+// or the production project): here, with APP_ENV set to anything but demo,
+// every callable refuses before reading data, and the text message worker
+// does nothing. Isolated Firestore emulator only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const host = process.env.FIRESTORE_EMULATOR_HOST || '';
@@ -15,7 +17,7 @@ globalThis.fetch = async () => {
 };
 const {getFirestore} = require('firebase-admin/firestore');
 const index = require('../lib/index.js');
-const {isLocalDemo} = require('../lib/guards.js');
+const {isLocalDemo, isEnabledEnvironment} = require('../lib/guards.js');
 const db = getFirestore();
 const owner = 'env_owner_' + Date.now().toString(36);
 
@@ -24,6 +26,7 @@ const callables = ['openTrip', 'bookSeats', 'cancelBooking', 'recordPayment',
   'setBusMaintenance', 'changeBusMaintenanceEnd', 'resolveBusMaintenance',
   'createStaffAccount', 'updateStaffAccess', 'issueStaffSetupLink',
   'resendMessage', 'reviewMessageOutcome', 'approveTestMessage',
+  'declineTestMessage',
   'processMessageQueue', 'smsSettingsStatus', 'checkSmsAccount',
   'createCustomerLink', 'revokeCustomerLinks', 'openSimulatedCustomerPage'];
 
@@ -59,6 +62,8 @@ test('The customer page is not available in staging or production',
   async () => {
     for (const value of ['staging', 'production', 'prod']) {
       process.env.APP_ENV = value;
+      // Naming a project never enables staging on an emulator.
+      process.env.STAGING_PROJECT_ID = 'demo-anr-travels';
       try {
         for (const method of ['GET', 'POST']) {
           const r = await page(method, {token: 'x'.repeat(22)});
@@ -67,6 +72,7 @@ test('The customer page is not available in staging or production',
         }
       } finally {
         delete process.env.APP_ENV;
+        delete process.env.STAGING_PROJECT_ID;
       }
     }
     const r = await page('GET');
@@ -80,8 +86,10 @@ test('Every callable refuses staging, production and unknown settings',
       role: 'owner', name: 'Env Owner'});
     for (const value of ['staging', 'production', 'prod']) {
       process.env.APP_ENV = value;
+      process.env.STAGING_PROJECT_ID = 'demo-anr-travels';
       try {
         assert.equal(isLocalDemo(), false);
+        assert.equal(isEnabledEnvironment(), false);
         for (const name of callables) {
           await assert.rejects(index[name].run({data: {},
             auth: {uid: owner}}),
@@ -90,6 +98,7 @@ test('Every callable refuses staging, production and unknown settings',
         }
       } finally {
         delete process.env.APP_ENV;
+        delete process.env.STAGING_PROJECT_ID;
       }
     }
     assert.equal(isLocalDemo(), true);

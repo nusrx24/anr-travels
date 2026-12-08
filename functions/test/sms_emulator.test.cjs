@@ -521,6 +521,74 @@ test('Test mode: held until the OWNER approves that message; approving ' +
   assert.equal(p.calls.length, 1);
 });
 
+test('Payment SMS test: the held confirmation is left unsent by the owner, ' +
+  'then ONLY the approved payment SMS is sent (limit 1)', async () => {
+  await resetTestCounter();
+  const f = await inMode('test', async () => {
+    const made = await fixture();
+    await call(recordPayment, {tripId: made.tripId, bookingId: 'b1',
+      amountMinor: 50000, expectedPaidMinor: 0, method: 'cash',
+      reference: ''});
+    return made;
+  });
+  const config = testConfig([f.phone], '1');
+  const p = fake();
+  // Staging-like worker: not the local demo, but the approved staging.
+  const staging = deps({config, provider: p, local: false, staging: true});
+  const payId = f.id('payment_received_0');
+  assert.equal(await q.processMessage(db, payId, staging), 'waiting');
+  // Only the owner may leave a message unsent; never an approved one.
+  const coworker = 'sms_cw_decline_' + suffix;
+  await db.collection('staff').doc(coworker).set({active: true,
+    role: 'coworker', name: 'Co', permissions: {viewBookings: true,
+      resendMessages: true}});
+  const confirmed = {messageId: f.id('confirmed')};
+  await assert.rejects(q.declineHeld(db, coworker, confirmed, staging),
+    /owner/);
+  assert.equal((await q.declineHeld(db, owner, confirmed, staging)).state,
+    'skipped');
+  assert.equal((await q.declineHeld(db, owner, confirmed, staging)).state,
+    'skipped'); // repeat: no change
+  const declined = await data(f.msg('confirmed'));
+  assert.equal(declined.statusReason, 'declined_by_owner');
+  assert.equal(declined.declinedBy, owner);
+  // The payment SMS still waits for its own approval; nothing sent yet.
+  assert.equal((await data(f.msg('payment_received_0'))).status, 'queued');
+  assert.equal(p.calls.length, 0);
+  const ask = {messageId: payId, confirmRealSms: true};
+  assert.equal((await q.approveAndSend(db, owner, ask, staging)).state,
+    'accepted');
+  assert.equal((await q.approveAndSend(db, owner, ask, staging)).state,
+    'accepted');
+  assert.equal(p.calls.length, 1);
+  assert.match(p.calls[0].text, /^Thank you for your payment!\n/);
+  // An approved message cannot be declined afterwards.
+  await assert.rejects(q.declineHeld(db, owner, {messageId: payId}, staging),
+    /not approved/);
+});
+
+test('Sending runs only on the local demo or the approved staging; never ' +
+  'in production mode', async () => {
+  await resetTestCounter();
+  const f = await inMode('test', () => fixture());
+  await approve(f);
+  const p = fake();
+  const nowhere = deps({config: testConfig([f.phone], '1'), provider: p,
+    local: false, staging: false});
+  assert.equal(await q.processMessage(db, f.id('confirmed'), nowhere),
+    'skipped');
+  assert.equal((await data(f.msg('confirmed'))).statusReason,
+    'production_disabled');
+  const g = await inMode('production', () => fixture());
+  await approve(g);
+  const prod = deps({config: readSmsConfig({SMS_MODE: 'production'},
+    {userId: 'u', apiKey: 'k', recipients: g.phone}), provider: p,
+  local: false, staging: true});
+  assert.equal(await q.processMessage(db, g.id('confirmed'), prod),
+    'skipped');
+  assert.equal(p.calls.length, 0);
+});
+
 test('Crash after the provider ACCEPTED: the same message is never sent ' +
   'again automatically', async () => {
   await resetTestCounter();

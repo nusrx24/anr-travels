@@ -2,7 +2,7 @@ import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {cancellationSeats, checkReservationOwners, receivedAmount}
   from "./cancellation_validation";
-import {assertLocalDemo, requirePermission, requireSignedIn}
+import {assertEnabledEnvironment, requirePermission, requireSignedIn}
   from "./guards";
 import {eventBase} from "./events";
 import {shortRef} from "./booking_search";
@@ -13,7 +13,7 @@ import {belongsHere, demoData} from "./environment";
 export const cancelBooking = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const data = request.data || {};
   const id = /^[A-Za-z0-9_-]{1,128}$/;

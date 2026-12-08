@@ -3,7 +3,7 @@ import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateLayout, validateTrip, conflicts,
   TURNAROUND_MINUTES} from "./validation";
-import {assertLocalDemo, requirePermission, requireSignedIn}
+import {assertEnabledEnvironment, requirePermission, requireSignedIn}
   from "./guards";
 import {maintenanceConflict} from "./maintenance";
 import {demoData} from "./environment";
@@ -28,7 +28,7 @@ export const openTrip = onCall({
   maxInstances: 1,
   timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const payload = request.data || {};
   if (!validId(payload.tripId) ||
@@ -176,7 +176,8 @@ export {setBusMaintenance, changeBusMaintenanceEnd, resolveBusMaintenance}
 export {createStaffAccount, updateStaffAccess, issueStaffSetupLink}
   from "./staff_admin";
 export {sendQueuedMessage, sweepMessageQueue, resendMessage,
-  reviewMessageOutcome, approveTestMessage, processMessageQueue,
+  reviewMessageOutcome, approveTestMessage, declineTestMessage,
+  processMessageQueue,
   smsSettingsStatus, checkSmsAccount} from "./sms_queue";
 export {customerPage} from "./customer_page";
 export {createCustomerLink, revokeCustomerLinks, openSimulatedCustomerPage}

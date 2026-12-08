@@ -4,7 +4,7 @@ import {prepareMessage} from "./sms_queue";
 import {paymentText} from "./sms_text";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validatePayment, paymentTotals} from "./payment_validation";
-import {assertLocalDemo, requirePermission, requireSignedIn}
+import {assertEnabledEnvironment, requirePermission, requireSignedIn}
   from "./guards";
 import {eventBase} from "./events";
 import {belongsHere, demoData} from "./environment";
@@ -12,7 +12,7 @@ import {belongsHere, demoData} from "./environment";
 export const recordPayment = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   let input;
   try {

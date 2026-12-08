@@ -1,7 +1,8 @@
 import {DocumentReference, FieldValue, Firestore, getFirestore, Timestamp,
   Transaction} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
-import {assertLocalDemo, requirePermission, requireSignedIn} from "./guards";
+import {assertEnabledEnvironment, requirePermission, requireSignedIn}
+  from "./guards";
 import {SL_OFFSET_MS} from "./reports";
 
 // Bus maintenance / unavailability periods: bus_maintenance/{blockId}.
@@ -171,7 +172,7 @@ async function earlier(tx: Transaction, logRef: DocumentReference,
 export const setBusMaintenance = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const d = request.data || {};
   let period;
@@ -247,7 +248,7 @@ export const setBusMaintenance = onCall({
 export const changeBusMaintenanceEnd = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const d = request.data || {};
   if (typeof d.requestId !== "string" || !ID.test(d.requestId) ||
@@ -334,7 +335,7 @@ export const changeBusMaintenanceEnd = onCall({
 export const resolveBusMaintenance = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const d = request.data || {};
   if (typeof d.requestId !== "string" || !ID.test(d.requestId) ||

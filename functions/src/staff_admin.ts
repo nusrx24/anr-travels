@@ -2,7 +2,7 @@ import {getAuth} from "firebase-admin/auth";
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {logger} from "firebase-functions";
-import {assertLocalDemo, requireActiveOwner, requireSignedIn}
+import {assertEnabledEnvironment, requireActiveOwner, requireSignedIn}
   from "./guards";
 import {noPermissions, validateEmail, validateName, validatePermissions}
   from "./permissions";
@@ -44,7 +44,7 @@ function authCode(e: unknown): string {
 export const createStaffAccount = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const actorUid = requireSignedIn(request);
   const d = request.data || {};
   let name: string;
@@ -149,7 +149,7 @@ export const createStaffAccount = onCall({
 export const issueStaffSetupLink = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const actorUid = requireSignedIn(request);
   const targetUid = request.data?.uid;
   if (typeof targetUid !== "string" ||
@@ -207,7 +207,7 @@ export const issueStaffSetupLink = onCall({
 export const updateStaffAccess = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const actorUid = requireSignedIn(request);
   const d = request.data || {};
   let permissions;

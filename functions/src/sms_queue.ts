@@ -27,8 +27,9 @@ import {onDocumentCreated} from "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {shortRef} from "./booking_search";
 import {eventBase} from "./events";
-import {assertLocalDemo, isLocalDemo, requireActiveOwner, requirePermission,
-  requireSignedIn} from "./guards";
+import {assertEnabledEnvironment, isEnabledEnvironment, isLocalDemo,
+  isStaging, requireActiveOwner, requirePermission, requireSignedIn}
+  from "./guards";
 import {maskedSummary, readSmsConfig, SmsConfig} from "./sms_config";
 import {notifyLkAccount, notifyLkProvider, SendOutcome, simulatedProvider,
   SmsProvider} from "./sms_provider";
@@ -63,8 +64,10 @@ export type WorkerDeps = {
   /** Null when the settings do not allow sending. */
   provider: SmsProvider | null;
   now: () => number;
-  /** Runs on the local demo emulator (nothing is sent elsewhere). */
+  /** Runs on the local demo emulator. */
   local: boolean;
+  /** Runs in the approved staging project (never production). */
+  staging?: boolean;
   /** Shortens the customer link before sending (none when absent). */
   shortener?: (base: string) => Shortener | null;
 };
@@ -214,7 +217,7 @@ function runtimeDeps(): WorkerDeps {
     userId: NOTIFYLK_USER_ID.value(), apiKey: NOTIFYLK_API_KEY.value(),
     recipients: SMS_TEST_RECIPIENTS.value()});
   return {config, provider: providerFor(config), now: Date.now,
-    local: isLocalDemo(),
+    local: isLocalDemo(), staging: isStaging(),
     shortener: (base) => shortenerFor(process.env, config.mode, base,
       TINYURL_API_TOKEN.value())};
 }
@@ -284,7 +287,10 @@ function decide(m: Record<string, unknown>,
     return {stop: "skipped", reason: "not_mobile"};
   }
   const c = deps.config;
-  if (!deps.local || c.mode === "production") {
+  // Only on the local demo or in the approved staging project, and never
+  // in production mode (test mode keeps owner approval, the allowlist and
+  // the daily limit).
+  if (!(deps.local || deps.staging) || c.mode === "production") {
     return {stop: "skipped", reason: "production_disabled"};
   }
   if (c.mode === "invalid") {
@@ -672,7 +678,7 @@ export const sendQueuedMessage = onDocumentCreated({
   document: `${OUTBOX}/{messageId}`, region: "us-central1",
   secrets: SECRETS, timeoutSeconds: 60, maxInstances: 1,
 }, async (event) => {
-  if (!isLocalDemo()) return; // production sending is not enabled
+  if (!isEnabledEnvironment()) return; // production is not enabled
   await processMessage(getFirestore(), event.params.messageId,
     runtimeDeps());
 });
@@ -683,7 +689,7 @@ export const sweepMessageQueue = onSchedule({
   schedule: "every 5 minutes", region: "us-central1", secrets: SECRETS,
   timeoutSeconds: 120, maxInstances: 1,
 }, async () => {
-  if (!isLocalDemo()) return;
+  if (!isEnabledEnvironment()) return;
   await processDueMessages(getFirestore(), runtimeDeps());
 });
 
@@ -707,7 +713,7 @@ function validMessageId(v: unknown): string {
 export const resendMessage = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const d = request.data || {};
   const originalId = validMessageId(d.messageId);
@@ -800,7 +806,7 @@ export const resendMessage = onCall({
 export const reviewMessageOutcome = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const d = request.data || {};
   const id = validMessageId(d.messageId);
@@ -860,7 +866,7 @@ export const approveTestMessage = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
   secrets: SECRETS,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   return approveAndSend(getFirestore(), uid, request.data || {},
     runtimeDeps());
@@ -904,6 +910,59 @@ export async function approveAndSend(db: Firestore, uid: string,
 }
 
 /**
+ * Owner, test mode only: leave ONE waiting, unapproved test message
+ * unsent (e.g. the booking confirmation when only the payment SMS is to
+ * be tested). Nothing is sent; the booking's next message can then go
+ * (it still needs its own approval).
+ */
+export const declineTestMessage = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
+  secrets: SECRETS,
+}, async (request) => {
+  assertEnabledEnvironment();
+  const uid = requireSignedIn(request);
+  return declineHeld(getFirestore(), uid, request.data || {},
+    runtimeDeps());
+});
+
+/**
+ * The decline itself (separate so tests can use a fake provider).
+ * @param {Firestore} db Firestore.
+ * @param {string} uid Caller.
+ * @param {Object} d Request data.
+ * @param {WorkerDeps} deps Settings and provider.
+ * @return {Promise<Object>} Message ID and resulting state.
+ */
+export async function declineHeld(db: Firestore, uid: string,
+  d: Record<string, unknown>, deps: WorkerDeps):
+  Promise<{messageId: string; state: string}> {
+  const id = validMessageId(d.messageId);
+  const ref = db.collection(OUTBOX).doc(id);
+  const bookingKey = await db.runTransaction(async (tx) => {
+    const staff = await requireActiveOwner(tx, db, uid);
+    const m = (await tx.get(ref)).data();
+    if (!m) throw new HttpsError("not-found", "Message not found.");
+    if (m.status === "skipped" && m.statusReason === "declined_by_owner") {
+      return null; // already declined
+    }
+    if (m.status !== "queued" || m.mode !== "test" ||
+        m.testApprovedAt instanceof Timestamp) {
+      throw new HttpsError("failed-precondition",
+        "Only a waiting test message that is not approved can be left " +
+        "unsent.");
+    }
+    tx.update(ref, {status: "skipped", statusReason: "declined_by_owner",
+      declinedBy: uid,
+      declinedByName: typeof staff.name === "string" ? staff.name : null,
+      finishedAt: Timestamp.fromMillis(deps.now()),
+      updatedAt: FieldValue.serverTimestamp()});
+    return String(m.bookingKey);
+  });
+  if (bookingKey) await processNextFor(db, bookingKey, id, deps, 0);
+  return {messageId: id, state: "skipped"};
+}
+
+/**
  * Owner: retry due messages and recover interrupted ones now (the emulator
  * does not run the 5-minute schedule).
  */
@@ -911,7 +970,7 @@ export const processMessageQueue = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 120,
   secrets: SECRETS,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const db = getFirestore();
   await db.runTransaction((tx) => requireActiveOwner(tx, db, uid));
@@ -926,7 +985,7 @@ export const smsSettingsStatus = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 30,
   secrets: SECRETS,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const db = getFirestore();
   await db.runTransaction((tx) => requireActiveOwner(tx, db, uid));
@@ -964,7 +1023,7 @@ export const checkSmsAccount = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 30,
   secrets: SECRETS,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const db = getFirestore();
   await db.runTransaction((tx) => requireActiveOwner(tx, db, uid));

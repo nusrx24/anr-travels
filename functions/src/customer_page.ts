@@ -10,7 +10,7 @@ import {TOKEN_PATTERN, tokenHash} from "./customer_link";
 import {customerView} from "./customer_view";
 import {pageHtml, unavailableHtml} from "./customer_page_html";
 import {belongsHere} from "./environment";
-import {isLocalDemo} from "./guards";
+import {isEnabledEnvironment} from "./guards";
 
 export const RATE_LIMIT_PER_MINUTE = 20;
 export const MAX_CHECKS = 5;
@@ -152,8 +152,9 @@ export const customerPage = onRequest({
 }, async (req, res) => {
   const nonce = randomBytes(16).toString("base64");
   res.set(privateHeaders(nonce));
-  // Staging and production are not enabled in this version.
-  if (!isLocalDemo()) {
+  // Only the local demo and the approved staging project; production is
+  // not enabled in this version.
+  if (!isEnabledEnvironment()) {
     res.status(503).type("html").send(unavailableHtml());
     return;
   }

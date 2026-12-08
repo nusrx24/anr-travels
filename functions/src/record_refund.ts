@@ -1,7 +1,7 @@
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateRefund, refundTotals} from "./refund_validation";
-import {assertLocalDemo, requirePermission, requireSignedIn}
+import {assertEnabledEnvironment, requirePermission, requireSignedIn}
   from "./guards";
 import {eventBase} from "./events";
 import {shortRef} from "./booking_search";
@@ -18,7 +18,7 @@ import {demoData} from "./environment";
 export const recordRefund = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   let input;
   try {

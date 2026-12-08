@@ -1,7 +1,8 @@
 import {AggregateField, getFirestore, Query, Timestamp}
   from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
-import {assertLocalDemo, assertPermission, requireSignedIn} from "./guards";
+import {assertEnabledEnvironment, assertPermission, requireSignedIn}
+  from "./guards";
 
 // Reports read the EXISTING records only (no second money ledger):
 // - payment receipts  trips/*/bookings/*/payments/*  (amountMinor, method,
@@ -130,7 +131,7 @@ const ID = /^[A-Za-z0-9_-]{1,128}$/;
 export const cashReport = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 120,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const d = request.data || {};
   let range;
@@ -256,7 +257,7 @@ export async function tripLine(
 export const tripReport = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 120,
 }, async (request) => {
-  assertLocalDemo();
+  assertEnabledEnvironment();
   const uid = requireSignedIn(request);
   const d = request.data || {};
   let range;
