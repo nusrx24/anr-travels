@@ -55,8 +55,8 @@ Future<void> main() async {
         .useFunctionsEmulator('127.0.0.1', functionsEmulatorPort);
   } else if (isStagingBuild) {
     // The staging project only; never the production project.
-    final options = stagingWebOptions;
-    if (options == null || options.projectId == 'anrbus-bd70a' ||
+    const options = stagingWebOptions;
+    if (options.projectId == 'anrbus-bd70a' ||
         options.projectId.startsWith('demo-')) {
       runApp(const MaterialApp(home: Scaffold(body: Center(child: Text(
           'This staging build has no staging project settings. '

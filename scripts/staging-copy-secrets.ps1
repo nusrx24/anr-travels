@@ -5,6 +5,7 @@
 
 .EXAMPLE
   .\scripts\staging-copy-secrets.ps1 -Project anr-travels-staging -ConfirmProject anr-travels-staging
+  .\scripts\staging-copy-secrets.ps1 -Project anr-travels-staging -ConfirmProject anr-travels-staging -Names NOTIFYLK_USER_ID,SMS_TEST_RECIPIENTS,TINYURL_API_TOKEN
 
 .NOTES
   Run only with the owner's approval: it changes a real Google Cloud
@@ -14,7 +15,12 @@
 #>
 param(
   [Parameter(Mandatory = $true)] [string]$Project,
-  [Parameter(Mandatory = $true)] [string]$ConfirmProject
+  [Parameter(Mandatory = $true)] [string]$ConfirmProject,
+  # Copy only these (e.g. leave out a key that must be replaced).
+  [ValidateSet('NOTIFYLK_USER_ID', 'NOTIFYLK_API_KEY', 'SMS_TEST_RECIPIENTS',
+    'TINYURL_API_TOKEN')]
+  [string[]]$Names = @('NOTIFYLK_USER_ID', 'NOTIFYLK_API_KEY',
+    'SMS_TEST_RECIPIENTS', 'TINYURL_API_TOKEN')
 )
 $ErrorActionPreference = 'Stop'
 if ($Project -ne $ConfirmProject) { throw 'Repeat the same project ID in -ConfirmProject.' }
@@ -23,8 +29,7 @@ if ($Project -eq 'anrbus-bd70a' -or $Project -like 'demo-*' -or
   throw "Refused: '$Project' is not a staging project ID."
 }
 $file = Join-Path $PSScriptRoot '..\functions\.secret.local'
-$names = 'NOTIFYLK_USER_ID', 'NOTIFYLK_API_KEY', 'SMS_TEST_RECIPIENTS',
-  'TINYURL_API_TOKEN'
+$names = $Names
 $values = @{}
 foreach ($line in [IO.File]::ReadAllLines((Resolve-Path $file))) {
   if ($line -match '^\s*([A-Z_]+)\s*=(.*)$' -and $names -contains $Matches[1]) {
