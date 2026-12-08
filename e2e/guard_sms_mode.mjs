@@ -20,6 +20,14 @@ for (const name of [".env", ".env.demo-anr-travels", ".env.local"]) {
         "only. Remove the line (or set SMS_MODE=simulated) first.");
       process.exit(1);
     }
+    // A local customer-link address would point the tests' links at YOUR
+    // emulators instead of the test emulators.
+    if (/^\s*CUSTOMER_LINK_BASE_URL\s*=\s*\S/.test(line)) {
+      console.error(`Refusing to run automated tests: functions/${name} ` +
+        "sets CUSTOMER_LINK_BASE_URL (for manual testing). Comment it out " +
+        "with # while the automated tests run.");
+      process.exit(1);
+    }
   }
 }
 console.log("Text messages: simulated mode (no SMS can be sent).");

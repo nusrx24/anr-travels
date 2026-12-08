@@ -78,6 +78,9 @@
     "firestore": {
       "port": 8085
     },
+    "hosting": {
+      "port": 5000
+    },
     "ui": {
       "enabled": true,
       "port": 4000

@@ -385,6 +385,19 @@ SMS_TEST_DAILY_LIMIT=1
 
 ## 13. Manual checklist: customer confirmation links (local)
 
+Setup (once): `functions\.env.local` contains
+```
+SMS_MODE=simulated
+CUSTOMER_LINK_BASE_URL=http://127.0.0.1:5000/t
+```
+and `build\web` is a LOCAL build (`flutter build web
+--dart-define=USE_FIREBASE_EMULATORS=true`). Start the emulators WITH
+Hosting: `--only "auth,firestore,functions,hosting"`. Customer links then
+look like `http://127.0.0.1:5000/t/#<token>`. While this address is set,
+the automated `npm run http` / `npm run ui` refuse to run: put `#` in
+front of the CUSTOMER_LINK_BASE_URL line first. Before any real
+deployment, rebuild `build\web` as a release build (STAGING_RUNBOOK).
+
 - [ ] As owner, open a booking's details → **Create a link to share…**.
       The dialog warns that anyone with the link can see the booking.
       Press **Copy link** and open it in a new browser tab (no sign-in).
@@ -399,11 +412,8 @@ SMS_TEST_DAILY_LIMIT=1
       as released and the refund owed; no cancellation reason.
 - [ ] **Revoke all links…** in the app: the page now says "Link not
       valid". A changed or made-up link also says "Link not valid".
-- [ ] Optional, SMS text with a link (simulated only): add to
-      `functions\.env.local` the line
-      `CUSTOMER_LINK_BASE_URL=http://127.0.0.1:5001/demo-anr-travels/us-central1/customerPage`
-      and restart the emulators. New messages end with "Details:
-      [private link]" and show 2 SMS parts. Remove the line afterwards.
+- [ ] New simulated messages end with "Details:
+      http://127.0.0.1:5000/t/#[private link]" and show 2 SMS parts.
 
 ## Troubleshooting: "Could not create the PDF"
 
