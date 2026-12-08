@@ -2,6 +2,7 @@ import {getApp} from "firebase-admin/app";
 import {Firestore, Transaction} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 import {hasPermission, LABELS, Permission} from "./permissions";
+import {appEnvironment} from "./environment";
 
 export const DEMO_PROJECT_ID = "demo-anr-travels";
 
@@ -11,6 +12,10 @@ export const DEMO_PROJECT_ID = "demo-anr-travels";
  * @return {void} Throws outside the emulator.
  */
 export function assertLocalDemo(): void {
+  if (appEnvironment() !== "demo") {
+    throw new HttpsError("failed-precondition",
+      "Staging and production are not enabled in this version.");
+  }
   if (!isLocalDemo()) {
     throw new HttpsError("failed-precondition", "Local demo testing only.");
   }
@@ -23,7 +28,8 @@ export function assertLocalDemo(): void {
  */
 export function isLocalDemo(): boolean {
   const projectId = getApp().options.projectId || process.env.GCLOUD_PROJECT;
-  return process.env.FUNCTIONS_EMULATOR === "true" &&
+  return appEnvironment() === "demo" &&
+    process.env.FUNCTIONS_EMULATOR === "true" &&
     projectId === DEMO_PROJECT_ID &&
     !!process.env.FIRESTORE_EMULATOR_HOST &&
     !!process.env.FIREBASE_AUTH_EMULATOR_HOST;

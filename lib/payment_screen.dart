@@ -5,6 +5,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'common/app_environment.dart';
 import 'common/format.dart';
 import 'models/booking.dart';
 import 'staff/staff_access.dart';
@@ -107,7 +108,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
       if (!mounted) return;
       setState(() {
         booking = data;
-        tripOpen = trip?['status'] == 'open' && trip?['testOnly'] == true;
+        tripOpen = trip?['status'] == 'open' && belongsHere(trip?['testOnly']);
         payments = history.docs.toList()..sort((a, b) {
           final at = a.data()['recordedAt'] as Timestamp?;
           final bt = b.data()['recordedAt'] as Timestamp?;
@@ -255,7 +256,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
       return 'This booking is cancelled. Payments cannot be added; any money '
           'received is refunded instead.';
     }
-    if (!b.isConfirmed || !b.testOnly) return 'This booking cannot be paid.';
+    if (!b.isConfirmed || !b.inThisEnvironment) return 'This booking cannot be paid.';
     if (!tripOpen) return 'This trip is not open.';
     if (b.balanceMinor <= 0) return 'This booking is fully paid.';
     return null;

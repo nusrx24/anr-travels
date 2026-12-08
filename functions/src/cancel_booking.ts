@@ -8,6 +8,7 @@ import {eventBase} from "./events";
 import {shortRef} from "./booking_search";
 import {prepareMessage} from "./sms_queue";
 import {cancelledText} from "./sms_text";
+import {belongsHere, demoData} from "./environment";
 
 export const cancelBooking = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
@@ -31,7 +32,7 @@ export const cancelBooking = onCall({
   return db.runTransaction(async (tx) => {
     const staff = await requirePermission(tx, db, uid, "cancelBookings");
     const booking = (await tx.get(bookingRef)).data();
-    if (!booking || booking.testOnly !== true ||
+    if (!booking || !belongsHere(booking) ||
         booking.tripId !== data.tripId) {
       throw new HttpsError("not-found", "Test booking not found.");
     }
@@ -46,7 +47,7 @@ export const cancelBooking = onCall({
         "before cancelling.");
     }
     const trip = (await tx.get(tripRef)).data();
-    if (!trip || trip.testOnly !== true || trip.status !== "open" ||
+    if (!trip || !belongsHere(trip) || trip.status !== "open" ||
         !(trip.departureAt instanceof Timestamp) ||
         trip.departureAt.toMillis() <= Date.now()) {
       throw new HttpsError("failed-precondition",
@@ -54,7 +55,7 @@ export const cancelBooking = onCall({
     }
     let seats: number[];
     try {
-      seats = cancellationSeats(booking);
+      seats = cancellationSeats(booking, demoData());
     } catch (e) {
       throw new HttpsError("failed-precondition",
         e instanceof Error ? e.message : "Invalid booking.");

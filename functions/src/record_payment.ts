@@ -4,6 +4,7 @@ import {validatePayment, paymentTotals} from "./payment_validation";
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 import {eventBase} from "./events";
+import {belongsHere, demoData} from "./environment";
 
 export const recordPayment = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
@@ -44,14 +45,14 @@ export const recordPayment = onCall({
     }
     const trip = (await tx.get(tripRef)).data();
     const booking = (await tx.get(bookingRef)).data();
-    if (!trip || trip.testOnly !== true || trip.status !== "open" ||
+    if (!trip || !belongsHere(trip) || trip.status !== "open" ||
         !booking || booking.tripId !== input.tripId) {
       throw new HttpsError("failed-precondition",
-        "Choose a confirmed booking on an open test trip.");
+        "Choose a confirmed booking on an open trip.");
     }
     let totals;
     try {
-      totals = paymentTotals(booking, input);
+      totals = paymentTotals(booking, input, demoData());
     } catch (e) {
       throw new HttpsError("failed-precondition",
         e instanceof Error ? e.message : "Review the booking balance.");
@@ -62,7 +63,7 @@ export const recordPayment = onCall({
       reference: input.reference, currency: "LKR",
       previousPaidMinor: input.expectedPaidMinor,
       paidMinorAfter: totals.paidMinor, balanceMinorAfter: totals.balanceMinor,
-      recordedBy: uid, recordedAt: now, testOnly: true, fingerprint,
+      recordedBy: uid, recordedAt: now, testOnly: demoData(), fingerprint,
     });
     tx.update(bookingRef, {
       paidMinor: totals.paidMinor, paymentStatus: totals.paymentStatus,

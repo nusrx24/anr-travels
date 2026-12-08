@@ -164,7 +164,7 @@ class _RefundScreenState extends State<RefundScreen> {
     return switch (b.refundStatus) {
       'refunded' => 'The full refund has been returned and recorded.',
       'pending' || 'partially_refunded'
-          when b.testOnly && b.refundOutstandingMinor > 0 => null,
+          when b.inThisEnvironment && b.refundOutstandingMinor > 0 => null,
       'pending' || 'partially_refunded' =>
         'This refund record is inconsistent. Report it.',
       _ => 'No refund is required: nothing was received before '

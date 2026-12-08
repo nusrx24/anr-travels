@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../common/app_environment.dart';
 import '../common/format.dart';
 
 /// A passenger booking: `trips/{tripId}/bookings/{id}`.
@@ -23,7 +24,7 @@ class Booking {
     this.createdAt,
     this.cancelledAt,
     this.refundRecordedAt,
-    this.testOnly = false,
+    this.testOnly,
   });
 
   final String id;
@@ -44,7 +45,12 @@ class Booking {
   final Timestamp? createdAt;
   final Timestamp? cancelledAt;
   final Timestamp? refundRecordedAt;
-  final bool testOnly;
+  /// The saved environment mark (`true` demo, `false` staging/production,
+  /// null when missing).
+  final bool? testOnly;
+
+  /// Whether this booking belongs to the environment of this app build.
+  bool get inThisEnvironment => belongsHere(testOnly);
 
   bool get isConfirmed => status == 'confirmed';
   bool get isCancelled => status == 'cancelled';
@@ -126,7 +132,7 @@ class Booking {
       createdAt: d['createdAt'] as Timestamp?,
       cancelledAt: d['cancelledAt'] as Timestamp?,
       refundRecordedAt: d['refundRecordedAt'] as Timestamp?,
-      testOnly: d['testOnly'] == true,
+      testOnly: d['testOnly'] is bool ? d['testOnly'] as bool : null,
     );
   }
 }

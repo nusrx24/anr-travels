@@ -34,6 +34,7 @@ import {notifyLkAccount, notifyLkProvider, SendOutcome, simulatedProvider,
   SmsProvider} from "./sms_provider";
 import {isSriLankanMobile, maskPhone, providerNumber, SmsKind, smsLength}
   from "./sms_text";
+import {demoData} from "./environment";
 
 export const OUTBOX = "message_outbox";
 export const LEASE_MS = 60000;
@@ -145,7 +146,7 @@ function newMessage(tripId: string, bookingId: string, m: QueueInput,
     // the same mode, so switching to test mode cannot send older messages.
     mode: currentMode(),
     testApprovedAt: null, testApprovedBy: null, testApprovedByName: null,
-    resendOf: null, review: null, testOnly: true,
+    resendOf: null, review: null, testOnly: demoData(),
     ...resend,
   };
 }

@@ -7,6 +7,7 @@ import {eventBase} from "./events";
 import {shortRef} from "./booking_search";
 import {prepareMessage} from "./sms_queue";
 import {refundText} from "./sms_text";
+import {demoData} from "./environment";
 
 /**
  * Records money already returned to a passenger for a cancelled booking.
@@ -50,7 +51,7 @@ export const recordRefund = onCall({
     }
     let totals;
     try {
-      totals = refundTotals(booking, input);
+      totals = refundTotals(booking, input, demoData());
     } catch (e) {
       throw new HttpsError("failed-precondition",
         e instanceof Error ? e.message : "Review refund details.");
@@ -66,7 +67,7 @@ export const recordRefund = onCall({
       remainingMinorAfter: totals.remainingMinorAfter,
       recordedBy: uid,
       recordedByName: typeof staff.name === "string" ? staff.name : null,
-      recordedAt: now, testOnly: true, fingerprint,
+      recordedAt: now, testOnly: demoData(), fingerprint,
     });
     // refundDueMinor (entitlement) and paidMinor (money received) are
     // deliberately NOT written.

@@ -117,12 +117,13 @@ export type RefundTotals = {
  * received and is never changed; only the cumulative total moves.
  * @param {Object} booking Saved booking.
  * @param {RefundInput} input Validated request.
+ * @param {boolean} demo Demo environment (see environment.ts).
  * @return {RefundTotals} New totals.
  */
 export function refundTotals(
-  booking: Record<string, unknown>, input: RefundInput,
+  booking: Record<string, unknown>, input: RefundInput, demo = true,
 ): RefundTotals {
-  if (booking.status !== "cancelled" || booking.testOnly !== true) {
+  if (booking.status !== "cancelled" || booking.testOnly !== demo) {
     throw new Error("Refunds apply only to cancelled bookings.");
   }
   const due = booking.refundDueMinor;

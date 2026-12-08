@@ -22,13 +22,15 @@ export function receivedAmount(booking: Record<string, unknown>): number {
 /**
  * Check a confirmed booking before releasing ALL of its seats.
  * @param {Object} booking Saved booking.
+ * @param {boolean} demo Demo environment (see environment.ts).
  * @return {number[]} Seat labels.
  */
 export function cancellationSeats(
   booking: Record<string, unknown>,
+  demo = true,
 ): number[] {
-  if (booking.status !== "confirmed" || booking.testOnly !== true) {
-    throw new Error("Only confirmed test bookings can be cancelled.");
+  if (booking.status !== "confirmed" || booking.testOnly !== demo) {
+    throw new Error("Only confirmed bookings can be cancelled.");
   }
   receivedAmount(booking);
   const seats = booking.seats;

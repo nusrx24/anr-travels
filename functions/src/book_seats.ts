@@ -6,6 +6,7 @@ import {eventBase} from "./events";
 import {maintenanceHold} from "./maintenance";
 import {prepareMessage} from "./sms_queue";
 import {confirmedText} from "./sms_text";
+import {belongsHere, demoData} from "./environment";
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 
@@ -43,7 +44,7 @@ export const bookSeats = onCall({
         alreadyBooked: true};
     }
     const trip = (await tx.get(tripRef)).data();
-    if (!trip || trip.status !== "open" || trip.testOnly !== true ||
+    if (!trip || trip.status !== "open" || !belongsHere(trip) ||
         !(trip.departureAt instanceof Timestamp) ||
         trip.departureAt.toMillis() <= Date.now()) {
       throw new HttpsError("failed-precondition",
@@ -81,13 +82,13 @@ export const bookSeats = onCall({
       tripId, passengerName, phone, seats, totalMinor,
       fareMinor: trip.fareMinor, status: "confirmed",
       paymentStatus: "unpaid", paidMinor: 0,
-      createdBy: uid, createdAt: now, testOnly: true, fingerprint,
+      createdBy: uid, createdAt: now, testOnly: demoData(), fingerprint,
       ...bookingSearchFields(requestId, passengerName, phone,
         trip.departureAt, trip.departureAt.toMillis()),
     });
     seatRefs.forEach((ref, i) => tx.create(ref, {
       seatNumber: seats[i], bookingId: requestId,
-      createdAt: now, testOnly: true,
+      createdAt: now, testOnly: demoData(),
     }));
     tx.create(bookingRef.collection("events").doc("created"), {
       ...eventBase({actorUid: uid, staff, tripId, bookingId: requestId,

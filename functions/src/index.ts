@@ -6,6 +6,7 @@ import {validateLayout, validateTrip, conflicts,
 import {assertLocalDemo, requirePermission, requireSignedIn}
   from "./guards";
 import {maintenanceConflict} from "./maintenance";
+import {demoData} from "./environment";
 
 initializeApp();
 const db = getFirestore();
@@ -138,7 +139,7 @@ export const openTrip = onCall({
       arrivalAt: draft.arrivalAt,
       fareMinor: draft.fareMinor,
       status: "open",
-      testOnly: true,
+      testOnly: demoData(),
       bus: {registration: bus.registration, name: bus.name, isAc: bus.isAc},
       route: {name: route.name, stops: route.stops},
       layout,
@@ -158,7 +159,7 @@ export const openTrip = onCall({
     tx.update(draftRef, {status: "open", openedTripId: tripId, openedAt: now});
     tx.create(db.collection("activity_logs").doc("open_" + tripId), {
       action: "trip_opened", tripId, busId: draft.busId,
-      actorUid: uid, at: now, testOnly: true,
+      actorUid: uid, at: now, testOnly: demoData(),
     });
     return {tripId, status: "open", alreadyOpen: false};
   });

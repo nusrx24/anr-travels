@@ -4,6 +4,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'common/app_environment.dart';
 import 'common/format.dart';
 import 'models/booking.dart';
 import 'payment_screen.dart';
@@ -142,7 +143,7 @@ class _BookingScreenState extends State<BookingScreen> {
           !departure.toDate().isAfter(DateTime.now());
       final reason = !localTest
           ? 'Bookings are available in local test mode only.'
-          : t['status'] != 'open' || t['testOnly'] != true
+          : t['status'] != 'open' || !belongsHere(t['testOnly'])
               ? 'This trip is not open for bookings.'
               : departed
                   ? 'This trip has departed. New bookings and '

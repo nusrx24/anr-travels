@@ -47,13 +47,14 @@ export function validatePayment(input: unknown): PaymentInput {
  * Calculate the next balance using integer minor currency units.
  * @param {Object} booking Saved booking.
  * @param {PaymentInput} input Validated payment.
+ * @param {boolean} demo Demo environment (see environment.ts).
  * @return {Object} New payment totals.
  */
 export function paymentTotals(
-  booking: Record<string, unknown>, input: PaymentInput,
+  booking: Record<string, unknown>, input: PaymentInput, demo = true,
 ) {
-  if (booking.status !== "confirmed" || booking.testOnly !== true) {
-    throw new Error("Only confirmed test bookings can receive payments.");
+  if (booking.status !== "confirmed" || booking.testOnly !== demo) {
+    throw new Error("Only confirmed bookings can receive payments.");
   }
   const total = booking.totalMinor;
   const paid = booking.paidMinor;
