@@ -5,7 +5,7 @@ const path = require('node:path');
 const {initializeTestEnvironment, assertSucceeds, assertFails} =
   require('@firebase/rules-unit-testing');
 const {doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query,
-  where} = require('firebase/firestore');
+  where, serverTimestamp} = require('firebase/firestore');
 const host = process.env.FIRESTORE_EMULATOR_HOST || '';
 if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host) ||
     process.env.GCLOUD_PROJECT !== 'demo-anr-travels') {
@@ -88,6 +88,25 @@ test('The simulated inbox (holds private links) is server-only', async () => {
     await assertFails(setDoc(doc(db, path), {text: 'forged'}));
   }
 });
+
+test('Company logo: optional; only a small embedded PNG/JPEG/WebP; owner only',
+  async () => {
+    const company = (extra) => ({businessName: 'ANR Travels', phone: '',
+      address: '', footer: '', updatedBy: owner,
+      updatedAt: serverTimestamp(), ...extra});
+    const ref = doc(as(owner), 'settings/company');
+    await assertSucceeds(setDoc(ref, company({})));
+    await assertSucceeds(setDoc(ref, company({
+      logoDataUrl: 'data:image/png;base64,iVBORw0KGgo='})));
+    for (const bad of ['https://example.com/logo.png',
+      'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,<b>',
+      'data:image/png;base64,' + 'A'.repeat(210001), 42]) {
+      await assertFails(setDoc(ref, company({logoDataUrl: bad})));
+    }
+    await assertFails(setDoc(ref, company({logoUrl: 'x'})));
+    await assertFails(setDoc(doc(as(viewer), 'settings/company'),
+      {...company({}), updatedBy: viewer}));
+  });
 
 test('Test send counters are server-only', async () => {
   await assertFails(getDoc(doc(as(owner), counterPath)));

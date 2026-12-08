@@ -2,39 +2,90 @@
 // external files, fonts, analytics or third-party scripts). Data is fetched
 // by POSTing the token from the address fragment to the same URL and is
 // inserted only as text (never as HTML). The CSP nonce changes per response.
+// Branding: the company name as a text heading; an optional small logo
+// (settings/company.logoDataUrl, an embedded image) when one is configured.
 
 const STYLE = `
-:root{--ink:#1d1d1f;--muted:#5b5b60;--line:#d9d9de;--ok:#13653a;--bad:#a1121b}
+:root{--ink:#17202a;--muted:#5d6670;--line:#dde1e6;--brand:#123c69;
+--ok:#146c43;--okbg:#e7f4ec;--bad:#b42318;--badbg:#fdecea;--bg:#f3f5f7}
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,
-"Noto Sans","Noto Sans Tamil","Noto Sans Sinhala",sans-serif;color:var(--ink);
-background:#f4f4f6}
-main{max-width:640px;margin:0 auto;padding:16px}
-.card{background:#fff;border:1px solid var(--line);border-radius:12px;
-padding:16px;margin:0 0 12px}
-h1{font-size:1.3rem;margin:0 0 4px}h2{font-size:1.05rem;margin:0 0 8px}
-.muted{color:var(--muted);font-size:.9rem}
-.status{font-weight:800;font-size:1.25rem;letter-spacing:.04em;
-padding:10px 12px;border-radius:10px;margin:0 0 12px;text-align:center}
-.status.ok{background:#e6f4ec;color:var(--ok)}
-.status.bad{background:#fde8ea;color:var(--bad);font-size:1.6rem}
-dl{display:grid;grid-template-columns:minmax(110px,40%) 1fr;
-gap:6px 12px;margin:0}
+body{margin:0;color:var(--ink);background:var(--bg);
+font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",
+"Noto Sans Tamil","Nirmala UI","Latha","Noto Sans Sinhala","Iskoola Pota",
+sans-serif}
+main{max-width:600px;margin:0 auto;padding:12px 12px 32px}
+.num,.money td:last-child,.ref{font-variant-numeric:tabular-nums}
+.brand{background:var(--brand);color:#fff;border-radius:14px;
+padding:16px 18px;display:flex;gap:14px;align-items:center}
+.brand img{max-height:52px;max-width:120px;background:#fff;
+border-radius:8px;padding:4px}
+.brand .name{font-size:1.3rem;font-weight:800;letter-spacing:.14em;
+text-transform:uppercase;line-height:1.2}
+.brand .contact{font-size:.85rem;opacity:.9;margin-top:2px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;
+padding:16px;margin:12px 0}
+.summary{display:flex;justify-content:space-between;align-items:center;
+gap:12px;flex-wrap:wrap}
+.eyebrow,h2{font-size:.75rem;color:var(--muted);text-transform:uppercase;
+letter-spacing:.09em;font-weight:700;margin:0}
+h2{margin:0 0 10px}
+.ref{font-size:1.7rem;font-weight:800;letter-spacing:.08em}
+.pill{font-weight:800;letter-spacing:.08em;border-radius:999px;
+padding:6px 14px;font-size:.95rem}
+.pill.ok{background:var(--okbg);color:var(--ok)}
+.pill.bad{background:var(--badbg);color:var(--bad);font-size:1.15rem}
+.alert{background:var(--badbg);color:var(--bad);border-radius:12px;
+padding:12px 14px;font-weight:600;margin:12px 0}
+.route{font-size:1.25rem;font-weight:700;overflow-wrap:anywhere}
+.stops{color:var(--muted);font-size:.9rem}
+.when{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.when div{background:var(--bg);border-radius:10px;padding:8px 10px}
+.when b{display:block;font-size:1.05rem}
+.seats span{display:inline-block;min-width:2.6em;text-align:center;
+border:1.5px solid var(--brand);color:var(--brand);border-radius:8px;
+padding:2px 6px;margin:3px 6px 3px 0;font-weight:800}
+.seats.released span{border-color:var(--line);color:var(--muted);
+text-decoration:line-through}
+dl{display:grid;grid-template-columns:minmax(120px,38%) 1fr;gap:4px 12px;
+margin:10px 0 0}
 dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
-dd.strong{font-weight:700}
-ul{padding-left:18px;margin:6px 0}
-button{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid #888;
-background:#fff;margin:4px 8px 4px 0;cursor:pointer}
-button.primary{background:#1d4e89;color:#fff;border-color:#1d4e89}
+table.money{width:100%;border-collapse:collapse}
+.money td{padding:7px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.money td:last-child{text-align:right;white-space:nowrap;padding-left:12px}
+.money tr.total td{font-weight:800;font-size:1.05rem;border-bottom:0}
+.money tr.sub td{color:var(--muted);font-size:.9rem}
+.state{margin-top:8px;font-weight:700}
+.card h2:not(:first-child){margin-top:18px}
+.list{list-style:none;padding:0;margin:8px 0 0}
+.list li{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;
+padding:8px 0;border-top:1px solid var(--line)}
+.list .amt{font-weight:700;white-space:nowrap}
+button{font:inherit;font-size:.95rem;padding:9px 14px;border-radius:10px;
+border:1px solid #9aa3ad;background:#fff;color:var(--ink);cursor:pointer;
+margin:4px 8px 4px 0}
+button.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+button.link{border:0;padding:2px 0;color:var(--brand);text-decoration:underline;
+background:none;margin:0}
+.foot{font-size:.85rem;color:var(--muted);margin:8px 2px}
 #docs{display:none}
-.doc{max-width:640px;margin:0 auto;padding:24px}
-.doc h1{font-size:1.4rem}.doc .label{font-weight:800;font-size:1.1rem;
-border:2px solid var(--ink);padding:6px 10px;display:inline-block;margin:8px 0}
-.doc .snapshot{margin-top:18px;font-size:.85rem;color:var(--muted)}
+.doc{max-width:640px;margin:0 auto}
+.doc .brand{background:none;color:#000;border-radius:0;padding:0 0 8px;
+border-bottom:2px solid #000}
+.doc .brand img{background:none;padding:0}
+.doc .title{display:flex;justify-content:space-between;align-items:baseline;
+gap:12px;margin:12px 0 4px}
+.doc .label{font-weight:800;font-size:1.05rem;letter-spacing:.06em}
+.doc .refline{font-weight:700;font-variant-numeric:tabular-nums}
+.doc h2{margin:14px 0 6px}
+.doc .sub{font-size:.85rem;color:var(--muted);margin:0 0 10px}
+.doc .snapshot{margin-top:14px;font-size:.8rem;color:var(--muted);
+border-top:1px solid var(--line);padding-top:6px}
 @media print{
-body{background:#fff}main{display:none}#docs{display:block}
+@page{size:A5;margin:10mm}
+body{background:#fff;font-size:10.5pt}
+main{display:none}#docs{display:block}
 #docs .doc{display:none}#docs .doc.printing{display:block}
-dl,.label{break-inside:avoid}
+dl,.money,.title{break-inside:avoid}
 button{display:none}}
 `;
 
@@ -53,23 +104,37 @@ const SCRIPT = `
     if (cls) e.className = cls;
     return e;
   }
+  function add(parent, children) {
+    children.forEach(function (c) { if (c) parent.appendChild(c); });
+    return parent;
+  }
   function rows(pairs) {
     var dl = el("dl");
     pairs.forEach(function (p) {
       if (p[1] === null || p[1] === undefined || p[1] === "") return;
       dl.appendChild(el("dt", p[0]));
-      dl.appendChild(el("dd", p[1], p[2] ? "strong" : null));
+      dl.appendChild(el("dd", p[1]));
     });
     return dl;
+  }
+  function money(lines) {
+    var t = el("table", null, "money");
+    lines.forEach(function (l) {
+      if (!l || l[1] === null || l[1] === undefined) return;
+      var tr = el("tr", null, l[2] || null);
+      tr.appendChild(el("td", l[0]));
+      tr.appendChild(el("td", l[1]));
+      t.appendChild(tr);
+    });
+    return t;
   }
   function card(title, children) {
     var c = el("section", null, "card");
     if (title) c.appendChild(el("h2", title));
-    children.forEach(function (x) { if (x) c.appendChild(x); });
-    return c;
+    return add(c, children);
   }
-  function button(text, onClick, primary) {
-    var b = el("button", text, primary ? "primary" : null);
+  function button(text, onClick, cls) {
+    var b = el("button", text, cls || null);
     b.type = "button";
     b.addEventListener("click", onClick);
     return b;
@@ -81,30 +146,39 @@ const SCRIPT = `
     }
     window.print();
   }
-  function companyLines(v) {
+  function brand(v) {
     var c = v.company;
-    return [el("h1", c.name), c.phone ? el("div", "Tel: " + c.phone) : null,
-      c.address ? el("div", c.address, "muted") : null];
+    var b = el("header", null, "brand");
+    if (c.logo) {
+      var img = document.createElement("img");
+      img.src = c.logo;
+      img.alt = c.name;
+      b.appendChild(img);
+    }
+    var text = add(el("div"), [el("div", c.name, "name")]);
+    var contact = [c.phone ? "Tel: " + c.phone : "", c.address]
+      .filter(function (x) { return x; }).join(" · ");
+    if (contact) text.appendChild(el("div", contact, "contact"));
+    b.appendChild(text);
+    return b;
   }
-  function bookingRows(v) {
-    return rows([["Reference", v.reference, true],
-      ["Passenger", v.passengerName], ["Phone", v.phoneMasked],
+  function moneyLines(v) {
+    if (v.cancelled) {
+      return [["Booking total", v.total], ["Received", v.received],
+        ["Refund due to you", v.refund.owedTotal],
+        ["Returned so far", v.refund.returned],
+        ["Still owed to you", v.refund.stillOwed, "total"]];
+    }
+    return [["Fare", v.fareDetail, "sub"], ["Total", v.total],
+      ["Received", v.received], ["Balance due", v.balance, "total"]];
+  }
+  function tripRows(v) {
+    return rows([["Passenger", v.passengerName], ["Phone", v.phoneMasked],
       ["Route", v.route], ["Stops", v.stops],
       ["Departure", v.departure + " (Sri Lankan time)"],
       ["Arrival", v.arrival ? v.arrival + " (Sri Lankan time)" : null],
       ["Bus", v.bus],
       [v.cancelled ? "Seats (released)" : "Seats", v.seats]]);
-  }
-  function moneyRows(v) {
-    return rows([["Fare", v.fare], ["Total", v.total, true],
-      ["Received", v.received], ["Balance due", v.balance, true],
-      ["Payment", v.paymentState]]);
-  }
-  function refundRows(v) {
-    return v.refund ? rows([["Refund due", v.refund.owedTotal],
-      ["Returned so far", v.refund.returned],
-      ["Still owed to you", v.refund.stillOwed, true],
-      ["Refund status", v.refund.state]]) : null;
   }
   function snapshot(v) {
     return el("p", "Generated " + v.generatedAt + " (Sri Lankan time). " +
@@ -114,80 +188,111 @@ const SCRIPT = `
   function render(v) {
     var main = document.getElementById("booking");
     main.textContent = "";
-    var head = card(null, companyLines(v));
-    main.appendChild(head);
-    var status = el("div", v.status, "status " + (v.cancelled ? "bad" : "ok"));
-    main.appendChild(status);
+    main.appendChild(brand(v));
+
+    var summary = el("section", null, "card summary");
+    add(summary, [add(el("div"), [el("div", "Booking reference", "eyebrow"),
+      el("div", v.reference, "ref")]),
+      el("div", v.status, "pill " + (v.cancelled ? "bad" : "ok"))]);
+    main.appendChild(summary);
     if (v.cancelled) {
-      main.appendChild(el("p", "This booking was cancelled and is not " +
-        "valid for travel." + (v.seatsNote ? " " + v.seatsNote : "")));
+      main.appendChild(el("div", "This booking was cancelled and is not " +
+        "valid for travel. " + (v.seatsNote || ""), "alert"));
     }
-    main.appendChild(card("Your booking", [bookingRows(v)]));
-    main.appendChild(card("Fare and payments", [moneyRows(v),
-      v.payments.length ? el("h2", "Payments received") : null,
-      v.payments.length ? (function () {
-        var list = el("ul");
-        v.payments.forEach(function (p, i) {
-          var li = el("li", p.date + ": " + p.amount + " (" + p.method + ") ");
-          li.appendChild(button("Print receipt " + p.receiptNo, function () {
+
+    var trip = card("Your trip", [el("div", v.route, "route"),
+      v.stops ? el("div", v.stops, "stops") : null]);
+    var when = el("div", null, "when");
+    add(when, [add(el("div"), [el("span", "Date", "eyebrow"),
+      el("b", v.departureDate || "Not recorded")]),
+      add(el("div"), [el("span", "Departs", "eyebrow"),
+        el("b", v.departureTime || "Not recorded")])]);
+    trip.appendChild(when);
+    var seats = el("div", null, "seats" + (v.cancelled ? " released" : ""));
+    seats.appendChild(el("div", v.cancelled ? "Seats (released)" :
+      "Seats", "eyebrow"));
+    v.seatNumbers.forEach(function (s) {
+      seats.appendChild(el("span", s));
+      seats.appendChild(document.createTextNode(" "));
+    });
+    seats.setAttribute("role", "group");
+    seats.setAttribute("aria-label", (v.cancelled ? "Seats (released) " :
+      "Seats ") + v.seats);
+    trip.appendChild(seats);
+    trip.appendChild(rows([["Passenger", v.passengerName],
+      ["Phone", v.phoneMasked], ["Bus", v.bus],
+      ["Arrives", v.arrivalTime], ["Times", "Sri Lankan time"]]));
+    main.appendChild(trip);
+
+    var pay = card(v.cancelled ? "Payments and refund" : "Fare and payments",
+      [money(moneyLines(v)),
+        el("div", v.cancelled ? v.refund.state : v.paymentState, "state")]);
+    if (v.payments.length) {
+      pay.appendChild(el("h2", "Payments received"));
+      var list = el("ul", null, "list");
+      v.payments.forEach(function (p, i) {
+        var li = el("li");
+        add(li, [el("span", p.date + ": " + p.amount + " (" + p.method + ")"),
+          button("Print receipt " + p.receiptNo, function () {
             printDoc("receipt-" + i);
-          }));
-          list.appendChild(li);
-        });
-        return list;
-      })() : el("p", "No payments have been recorded.", "muted")]));
-    if (v.refund) {
-      main.appendChild(card("Refund", [refundRows(v),
-        v.refunds.length ? (function () {
-          var list = el("ul");
-          v.refunds.forEach(function (r) {
-            list.appendChild(el("li", r.date + ": " + r.amount +
-              " returned (" + r.method + ")"));
-          });
-          return list;
-        })() : null]));
+          }, "link")]);
+        list.appendChild(li);
+      });
+      pay.appendChild(list);
+    } else {
+      pay.appendChild(el("p", "No payments have been recorded.", "foot"));
     }
+    if (v.refunds.length) {
+      pay.appendChild(el("h2", "Refunds returned"));
+      var rl = el("ul", null, "list");
+      v.refunds.forEach(function (r) {
+        rl.appendChild(el("li", r.date + ": " + r.amount + " returned (" +
+          r.method + ")"));
+      });
+      pay.appendChild(rl);
+    }
+    main.appendChild(pay);
+
     main.appendChild(card(null, [
       button("Print or save confirmation", function () {
         printDoc("confirmation");
-      }, true),
-      button("Refresh", load),
-      el("p", "Updated " + v.generatedAt + " (Sri Lankan time). This page " +
-        "only shows your booking: it does not take payments or make " +
-        "changes. Link valid until " + v.linkExpires + ".", "muted"),
-      v.company.footer ? el("p", v.company.footer, "muted") : null]));
+      }, "primary"),
+      button("Refresh", load)]));
+    main.appendChild(el("p", "Updated " + v.generatedAt + " (Sri Lankan " +
+      "time). This page only shows your booking: it does not take payments " +
+      "or make changes. Link valid until " + v.linkExpires + ".", "foot"));
+    if (v.company.footer) main.appendChild(el("p", v.company.footer, "foot"));
 
     var docs = document.getElementById("docs");
     docs.textContent = "";
-    var conf = el("section", null, "doc");
+    var conf = add(el("section", null, "doc"), [brand(v)]);
     conf.id = "confirmation";
-    companyLines(v).forEach(function (x) { if (x) conf.appendChild(x); });
-    conf.appendChild(el("div", v.cancelled ? "CANCELLED: not valid for travel"
-      : "BOOKING CONFIRMATION: this is not a payment receipt", "label"));
-    conf.appendChild(bookingRows(v));
-    conf.appendChild(el("h2", "Fare and payments"));
-    conf.appendChild(moneyRows(v));
-    var rr = refundRows(v);
-    if (rr) { conf.appendChild(el("h2", "Refund")); conf.appendChild(rr); }
-    conf.appendChild(snapshot(v));
+    add(conf, [el("div", v.cancelled ? "CANCELLED: not valid for travel" :
+      "BOOKING CONFIRMATION", "label title"),
+    el("div", "Booking reference " + v.reference, "refline"),
+    el("p", v.cancelled ? "This booking was cancelled." :
+      "This is not a payment receipt.", "sub"), tripRows(v),
+    el("h2", v.cancelled ? "Payments and refund" : "Fare and payments"),
+    money(moneyLines(v)),
+    el("div", v.cancelled ? v.refund.state : v.paymentState, "state"),
+    v.company.footer ? el("p", v.company.footer, "sub") : null,
+    snapshot(v)]);
     docs.appendChild(conf);
     v.payments.forEach(function (p, i) {
-      var d = el("section", null, "doc");
+      var d = add(el("section", null, "doc"), [brand(v)]);
       d.id = "receipt-" + i;
-      companyLines(v).forEach(function (x) { if (x) d.appendChild(x); });
-      d.appendChild(el("div", "PAYMENT RECEIPT", "label"));
-      d.appendChild(rows([["Receipt number", p.receiptNo, true],
-        ["Date received", p.date + " (Sri Lankan time)"],
-        ["Amount received", p.amount, true], ["Method", p.method],
-        ["Booking reference", v.reference], ["Passenger", v.passengerName],
-        ["Route", v.route],
+      add(d, [el("div", "PAYMENT RECEIPT", "label title"),
+        el("div", "Receipt no. " + p.receiptNo, "refline"),
+        el("p", "Money received for booking " + v.reference + ".", "sub"),
+        money([["Amount received", p.amount, "total"]]),
+      rows([["Date received", p.date + " (Sri Lankan time)"],
+        ["Method", p.method], ["Booking reference", v.reference],
+        ["Passenger", v.passengerName], ["Route", v.route],
         ["Departure", v.departure + " (Sri Lankan time)"],
-        ["Balance after this payment", p.balanceAfter]]));
-      if (v.cancelled) {
-        d.appendChild(el("p", "This booking was later cancelled. See the " +
-          "booking page for refund details."));
-      }
-      d.appendChild(snapshot(v));
+        ["Balance after this payment", p.balanceAfter]]),
+      v.cancelled ? el("p", "This booking was later cancelled. See the " +
+        "booking page for refund details.", "sub") : null,
+      snapshot(v)]);
       docs.appendChild(d);
     });
   }
@@ -234,6 +339,7 @@ export function pageHtml(nonce: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
 <title>Your booking</title>
 <style nonce="${nonce}">${STYLE}</style>
 </head><body>

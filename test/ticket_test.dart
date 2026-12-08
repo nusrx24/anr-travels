@@ -75,6 +75,17 @@ void main() {
     expect(company.missing, isEmpty);
   });
 
+  test('The logo is optional; only an embedded PNG/JPEG/WebP is used', () {
+    expect(company.logoBytes, isNull);
+    final png = CompanyDetails.fromMap({'businessName': 'ANR Travels',
+      'logoDataUrl': 'data:image/png;base64,iVBORw0KGgo='});
+    expect(png.logoBytes, isNotNull);
+    for (final bad in ['https://example.com/logo.png',
+      'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,%%']) {
+      expect(CompanyDetails(logoDataUrl: bad).logoBytes, isNull, reason: bad);
+    }
+  });
+
   test('Phone numbers are partly hidden', () {
     expect(maskPhone('+94771234567'), '+94 77 *** 4567');
     expect(maskPhone('0771234567'), '07 *** 4567');

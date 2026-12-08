@@ -25,6 +25,33 @@ const str = (v: unknown, max = 200): string =>
 const int = (v: unknown): number => Number.isSafeInteger(v) ? Number(v) : 0;
 const time = (ms: number | null): string | null =>
   ms === null ? null : sriLankaTime(ms);
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug",
+  "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * "Wed, 10 Dec 2026" and "10:00 PM" in Sri Lankan time.
+ * @param {number|null} ms Instant.
+ * @return {Object|null} Date and time.
+ */
+function dateAndTime(ms: number | null): {date: string; time: string} | null {
+  if (ms === null) return null;
+  const d = new Date(ms + 330 * 60000);
+  const h = d.getUTCHours();
+  return {
+    date: `${DAYS[d.getUTCDay()]}, ${d.getUTCDate()} ` +
+      `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`,
+    time: `${h % 12 === 0 ? 12 : h % 12}:` +
+      `${String(d.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`,
+  };
+}
+
+// Optional company logo (settings/company.logoDataUrl): a small embedded
+// image only, so the page still loads nothing from anywhere else.
+const LOGO = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const logo = (v: unknown): string | null =>
+  typeof v === "string" && v.length <= 210000 && LOGO.test(v) ? v : null;
+
 const method = (m: unknown): string =>
   m === "cash" ? "Cash" : m === "bank" ? "Bank transfer" : "Recorded";
 
@@ -64,13 +91,27 @@ export function customerView(v: ViewInput): Record<string, unknown> {
     .sort((x, y) => (x.atMs ?? 0) - (y.atMs ?? 0));
   const refunds = [...v.refunds].sort((x, y) => (x.atMs ?? 0) - (y.atMs ?? 0));
   const company = v.company ?? {};
+  const dep = dateAndTime(v.departureMs);
+  const arr = dateAndTime(v.arrivalMs);
+  const fare = Number.isSafeInteger(trip.fareMinor) ?
+    Number(trip.fareMinor) : null;
   return {
     company: {
       name: str(company.businessName, 100) || "ANR Travels",
       phone: str(company.phone, 40),
       address: str(company.address),
       footer: str(company.footer, 300),
+      logo: logo(company.logoDataUrl),
     },
+    departureDate: dep?.date ?? null,
+    departureTime: dep?.time ?? null,
+    arrivalTime: arr ? (arr.date === dep?.date ? arr.time :
+      `${arr.time}, ${arr.date}`) : null,
+    seatNumbers: Array.isArray(b.seats) ? b.seats
+      .filter((n) => Number.isInteger(n))
+      .map((n) => String(n).padStart(2, "0")) : [],
+    fareDetail: fare === null ? null :
+      `${formatRupees(fare)} × ${seats} seat${seats === 1 ? "" : "s"}`,
     reference: ref,
     status: cancelled ? "CANCELLED" : "CONFIRMED",
     cancelled,

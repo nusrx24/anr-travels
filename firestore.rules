@@ -165,8 +165,14 @@ service cloud.firestore {
         let d = request.resource.data;
         let fields = ['businessName', 'phone', 'address', 'footer',
           'updatedBy', 'updatedAt'];
+        // Optional logo: a small embedded PNG/JPEG/WebP image (never SVG or
+        // a web address), so customer pages load nothing from elsewhere.
         return docId == 'company'
-          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.keys().hasAll(fields)
+          && d.keys().hasOnly(fields.concat(['logoDataUrl']))
+          && (!('logoDataUrl' in d) || (d.logoDataUrl is string
+            && d.logoDataUrl.size() <= 210000
+            && d.logoDataUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$')))
           && d.businessName is string && d.businessName.size() >= 1
           && d.businessName.size() <= 100
           && d.phone is string && d.phone.size() <= 40

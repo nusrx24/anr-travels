@@ -158,6 +158,27 @@ test('Customer view: cancelled with refund owed, part and full refund; ' +
   assert.equal(nothing.refund.state, 'No refund due (nothing was paid)');
 });
 
+test('Presentation: date and time, seat chips, fare per seat, optional logo',
+  () => {
+    const v = customerView({...base, booking: booking({})});
+    assert.equal(v.departureDate, 'Tue, 8 Dec 2026');
+    assert.equal(v.departureTime, '10:00 PM');
+    assert.equal(v.arrivalTime, '5:00 AM, Wed, 9 Dec 2026');
+    assert.deepEqual(v.seatNumbers, ['01', '55']);
+    assert.equal(v.fareDetail, 'Rs. 1,600.00 × 2 seats');
+    assert.equal(v.company.logo, null); // none configured: text heading
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    assert.equal(customerView({...base, booking: booking({}),
+      company: {...base.company, logoDataUrl: png}}).company.logo, png);
+    for (const bad of ['https://evil.example/logo.png',
+      'data:image/svg+xml;base64,PHN2Zz4=', 'data:text/html;base64,PGI+',
+      'data:image/png;base64,' + 'A'.repeat(210001)]) {
+      assert.equal(customerView({...base, booking: booking({}),
+        company: {...base.company, logoDataUrl: bad}}).company.logo, null,
+      bad.slice(0, 40));
+    }
+  });
+
 test('Customer view never contains internal or sensitive data', () => {
   const v = customerView({...base, booking: booking({status: 'cancelled',
     paidMinor: 100000, refundDueMinor: 100000, refundedMinor: 50000}),

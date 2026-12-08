@@ -896,8 +896,9 @@ try {
     await page.goto(fathimaLink);
     await see("CANCELLED");
     await see(/This booking was cancelled and is not valid for travel/);
-    await see("Seats (released)");
-    await see("01 and 55");
+    await see(/Seats \(released\)\s*01\s+55/i);
+    await see("Seats (released) 01 and 55"); // what a screen reader hears
+    await see(/Booking reference\s*\w{6}/i);
     await see("Fathima Rizna");
     await see("+94 77 *** 4567");
     await see("Refunded in full");

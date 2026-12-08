@@ -38,7 +38,11 @@ class TicketView extends StatelessWidget {
         style: s(13),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const Icon(Icons.directions_bus_rounded, size: 34, color: ink),
+            if (d.company.logoBytes != null)
+              Image.memory(d.company.logoBytes!, height: 40,
+                  semanticLabel: d.company.businessName)
+            else
+              const Icon(Icons.directions_bus_rounded, size: 34, color: ink),
             const SizedBox(width: 10),
             Expanded(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start, children: [

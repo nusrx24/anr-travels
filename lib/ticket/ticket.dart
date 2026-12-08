@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../common/format.dart';
 import '../history/booking_history.dart';
@@ -7,7 +9,7 @@ import '../models/booking.dart';
 /// the owner. Nothing is invented: empty values are simply left off.
 class CompanyDetails {
   const CompanyDetails({this.businessName = defaultName, this.phone = '',
-    this.address = '', this.footer = ''});
+    this.address = '', this.footer = '', this.logoDataUrl = ''});
 
   static const defaultName = 'ANR Travels';
 
@@ -15,6 +17,24 @@ class CompanyDetails {
   final String phone;
   final String address;
   final String footer;
+
+  /// Optional logo: an embedded PNG/JPEG/WebP image ("data:image/...").
+  /// Empty when none is configured; the text heading is used instead.
+  final String logoDataUrl;
+
+  static final _logo =
+      RegExp(r'^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$');
+
+  /// The logo's image bytes, or null when none (or not a valid image URL).
+  Uint8List? get logoBytes {
+    final m = _logo.firstMatch(logoDataUrl);
+    if (m == null) return null;
+    try {
+      return base64Decode(m.group(2)!);
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// What is still missing, for a reminder to staff (never printed).
   List<String> get missing => [
@@ -27,7 +47,8 @@ class CompanyDetails {
     final name = s('businessName');
     return CompanyDetails(
       businessName: name.isEmpty ? defaultName : name,
-      phone: s('phone'), address: s('address'), footer: s('footer'));
+      phone: s('phone'), address: s('address'), footer: s('footer'),
+      logoDataUrl: s('logoDataUrl'));
   }
 }
 
