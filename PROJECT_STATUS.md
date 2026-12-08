@@ -852,3 +852,44 @@ did not appear in the emulator output or debug log.
 | `flutter analyze` / `flutter test` | No issues / 67 / 67 |
 | HTTP with real sign-in tokens | 7 / 7 |
 | Real app in Chrome | 50 / 50 |
+
+### Presentation and local acceptance (2026-12-08)
+
+**Customer page and documents:** "ANR TRAVELS" text heading (company
+name from Settings), prominent reference and status, route with date
+and departure time, seat chips (struck through when released), aligned
+money table, clear refund block; phone and desktop layouts; Tamil and
+Sinhala names render correctly. Print/PDF: a booking confirmation ("not
+a payment receipt") and separate PAYMENT RECEIPT documents, black on
+white, A5, with the generation time. Same privacy allow-list as before.
+
+**Logo (optional, replaceable):** Settings → Logo: an embedded PNG, JPEG
+or WebP of at most 150 KB (never SVG or a web address; checked by the
+rules, the server and the app). Used on the customer page, its
+documents and the staff ticket; without it the text heading is used.
+No official logo has been supplied, so none is configured.
+
+**SMS:** wording reviewed (concise; confirmation vs payment, refund owed
+vs returned; Sri Lankan time; rupee format; private link at the end).
+Fixed: a Tamil/Sinhala name alone made the confirmation Unicode (4 SMS
+parts); it is now left out of the SMS when it is the only reason
+(2 parts). Typical messages with the link are 2 parts.
+
+**Local acceptance rehearsal** (`cd e2e; npm run acceptance`, throwaway
+emulators): all 16 steps passed — see docs/ACCEPTANCE_CHECKLIST.md.
+Reports reconciled with receipts (received Rs. 6,100 = cash 3,100 + bank
+3,000; returned Rs. 500; net Rs. 5,600).
+
+| Suite | Result |
+|---|---|
+| Unit tests | 85 / 85 |
+| Emulator handler + rules tests | 151 / 151 |
+| `flutter analyze` / `flutter test` | No issues / 68 / 68 |
+| HTTP with real sign-in tokens | 7 / 7 |
+| Real app in Chrome | 50 / 50 |
+| Acceptance rehearsal | 16 / 16 steps |
+
+**Missing business assets:** official logo; phone number; address;
+footer text (optional). Until supplied, they are simply left off.
+
+Staging readiness: docs/STAGING_READINESS.md.
