@@ -360,6 +360,9 @@ Remaining (needs ANR / staging):
   procedure documented and rehearsed.
 - Release build, deployment and rollback instructions; mobile-browser and
   desktop checks.
+- Prepared locally (2026-12-08): `APP_ENV` environment switch (staging
+  and production still refused), owner bootstrap script, Hosting
+  settings, log review; staging commands in docs/STAGING_RUNBOOK.md.
 - Full checklist: docs/PHASE_G_CHECKLIST.md (staging authentication,
   password setup, indexes, hosting, backups/restore, secrets,
   permissions, monitoring, customer acceptance).
@@ -367,7 +370,8 @@ Remaining (needs ANR / staging):
 
 ## Production blockers (must be resolved before real use)
 
-1. Callables refuse to run outside the emulator; `testOnly` coupling (Phase G).
+1. Callables refuse to run outside the emulator (APP_ENV switch prepared;
+   staging/production still refused until a reviewed change, Phase G).
 2. (Resolved in Phase C: coworker permissions.)
 3. Cloud Functions in production require the **Blaze (pay-as-you-go)** plan —
    owner decision and billing alert.
@@ -375,7 +379,8 @@ Remaining (needs ANR / staging):
    be checked; a region near Sri Lanka (e.g. `asia-south1`) would be faster.
 5. Real bus seat layouts and daily workflow must be verified with ANR staff.
 6. Company branding/contact details for tickets (Phase D).
-7. SMS (Notify.lk): controlled test with free credits not done yet; paid
+7. SMS (Notify.lk): controlled test done for one booking confirmation
+   (received on the approved phone); paid
    account and approved ANR sender ID needed before customer messages;
    production sending is refused in code until authorised (Phase G).
 8. Forged/expired sign-in tokens must be shown to be rejected on a staging

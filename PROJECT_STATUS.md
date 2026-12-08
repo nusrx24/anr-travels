@@ -682,3 +682,67 @@ docs/PHASE_G_CHECKLIST.md):
 6. Customer acceptance with ANR staff: real seat layouts, a full working
    day, cash report vs cash book, printing, phones, sign-off.
 7. Android and real printers not tested.
+
+### Controlled Notify.lk test: result (2026-12-08)
+
+One real SMS was sent, approved by the owner. Recorded from the app's own
+message record and the owner's report; no credentials, number masked.
+
+| Check | Result |
+|---|---|
+| Message | Booking confirmation for KUN7UX (seats 50 and 51), an owner-requested "Send again" copy created in test mode |
+| Mode, test number, daily limit | Test; only +94 77 *** 7424; limit 1 (counter 1 of 1) |
+| Approved / accepted (Sri Lankan time) | Approved by Nusair 6:09:18 AM; Notify.lk API answered "success" 6:09:20 AM; 1 attempt |
+| App status | "Accepted by provider" (Notify.lk gives no message reference) |
+| Length | 140 characters, standard text, estimated 1 SMS part |
+| Phone receipt | **Received: manually verified by the owner** |
+| Notify.lk dashboard log | Not verified (not checked in this session) |
+| Credits used | Not verified |
+| Account check before sending | Not recorded |
+| Safeguards observed | Daily limit stopped 5 other approved test messages; the allowlist stopped 7 messages to other numbers; older simulated messages were never sent. Exactly one message ever reached Notify.lk. |
+| Back to simulated | Verified: `.env.local` removed, the three secrets reset to `not-set`, emulator data exported first; a server built from these files reports "simulated" (HTTP suite 6/6) |
+
+Now verified with the real provider: Notify.lk accepts the POST form body
+and the credentials; a standard-text booking confirmation reaches the
+phone. **Still unverified:** cancellation and refund SMS delivery (never
+sent for real), Unicode (Tamil/Sinhala) messages and their charging,
+credits per SMS, the dashboard log entry, and real failure answers.
+
+### Phase G: local preparation (2026-12-08)
+
+Nothing deployed; production text messages stay disabled.
+
+- **Environment switch** (`APP_ENV`: demo / staging / production) replaces
+  the scattered `testOnly` checks on the server and in the app. Demo
+  behaviour is unchanged; a record only counts in the environment that
+  wrote it. Staging and production are still REFUSED by every callable
+  (tested for all 20) and the text message worker does nothing there.
+- **Owner bootstrap script** `functions/scripts/bootstrap_owner.cjs`:
+  creates the first owner once (refuses if an active owner exists), no
+  password; prints a one-time setup link; a real project needs the ID
+  typed twice. Tested as a real process on the isolated emulators.
+- **Hosting settings** in `firebase.json` (release build folder, single-page
+  routing, security and no-cache headers). Routing checked on the local
+  Hosting emulator; that emulator ignores custom headers, so the headers
+  must be checked on a staging preview. The release web build compiles;
+  page title "ANR Travels".
+- **Logs reviewed:** only staff IDs, message IDs, outcome codes and masked
+  provider details; no names, phone numbers, message text, setup codes or
+  keys.
+- `firebase.json` no longer uploads `functions/scripts` or tests with the
+  Functions.
+- The repository's default Firebase project (`.firebaserc`) is the real
+  project `anrbus-bd70a`. Nothing was deployed to it; see
+  docs/STAGING_RUNBOOK.md before any command that names a project.
+
+Tests (final run, 2026-12-08):
+
+| Suite | Result |
+|---|---|
+| `npm run lint`, `npm run build`, `flutter analyze` | Pass / no issues |
+| Unit tests | 76 / 76 |
+| Emulator handler + rules + script tests | 139 / 139 |
+| `flutter test` | 63 / 63 |
+| HTTP with real sign-in tokens | 6 / 6 |
+| Real app in Chrome (desktop, phone, PDF) | 47 / 47 |
+| Release web build | Compiles |

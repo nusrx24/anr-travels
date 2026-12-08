@@ -13,7 +13,7 @@ This builds the Functions, runs the pure validation tests, then starts a
 **separate, temporary** Firestore emulator (port 8185) and Auth emulator
 (port 9399) and runs the transaction, permission and security-rule tests
 against them. It never touches your working emulators (8085 / 9099), so it
-is safe to run while the app is running. Expect about 73 unit and 134
+is safe to run while the app is running. Expect about 76 unit and 139
 emulator tests, all `pass`, and `Script exited successfully`.
 
 Flutter checks:

@@ -1,6 +1,7 @@
 # Phase G checklist: staging, then a controlled pilot
 
-Nothing here is done yet. Each item needs the owner's approval before it
+Items marked **(prepared locally)** are done on this machine only;
+everything else is open. Each item needs the owner's approval before it
 touches a real Firebase project. Production text message sending stays
 **disabled in code** until a reviewed change and explicit authorisation
 (section 10).
@@ -25,14 +26,17 @@ go / no-go (13). Production follows the same steps after staging passes.
       customer SMS.
 
 ## 2. Code changes before any real project
-- [ ] Replace the emulator-only guard (`assertLocalDemo`) and the
-      `testOnly` coupling with an explicit environment setting
-      (`demo` / `staging` / `production`); production writes
-      `testOnly: false` and refuses test records.
-- [ ] One-time owner bootstrap script (Admin SDK, run once, no password in
-      source).
+- [x] **(prepared locally)** One environment switch `APP_ENV`
+      (`demo` / `staging` / `production`) replaces the `testOnly`
+      checks; staging/production write `testOnly: false` and ignore
+      demo records.
+- [ ] Reviewed change that actually ALLOWS `APP_ENV=staging` (every
+      callable still refuses it).
+- [x] **(prepared locally)** One-time owner bootstrap script:
+      `functions/scripts/bootstrap_owner.cjs` (tested on the emulators).
 - [ ] Keep `SMS_MODE=production` refused until section 10 is signed off.
-- [ ] Review: no passenger names, phone numbers or message text in logs.
+- [x] **(prepared locally)** Logs reviewed: no passenger names, phone
+      numbers, message text, setup codes or keys.
 
 ## 3. Staging authentication
 - [ ] Forged, expired and other-project ID tokens are rejected by every
@@ -58,6 +62,10 @@ go / no-go (13). Production follows the same steps after staging passes.
 - [ ] Run "Update search" once if bookings existed before search.
 
 ## 6. Hosting
+- [x] **(prepared locally)** Hosting settings in `firebase.json`
+      (routing, security and cache headers); release build compiles.
+      Headers must be checked on a staging preview (the local emulator
+      ignores them). Commands: docs/STAGING_RUNBOOK.md.
 - [ ] Release build of the web app on Firebase Hosting (HTTPS).
 - [ ] Emulator settings are off in the release build (no
       `USE_FIREBASE_EMULATORS`).
@@ -89,7 +97,10 @@ go / no-go (13). Production follows the same steps after staging passes.
 - [ ] At least one active owner always remains.
 
 ## 10. Text messages in production (only after sign-off)
-- [ ] Controlled Notify.lk test passed (docs/TESTING.md §12) and recorded.
+- [x] Controlled Notify.lk test: booking confirmation received on the
+      approved phone (2026-12-08, recorded in PROJECT_STATUS.md).
+- [ ] Still unverified with the real provider: dashboard log, credits
+      per SMS, cancellation and refund SMS, Unicode messages.
 - [ ] Paid account, approved ANR sender ID, credits and low-balance alert.
 - [ ] Reviewed code change that allows `production` mode, plus explicit
       written authorisation from the owner.
