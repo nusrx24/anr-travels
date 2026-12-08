@@ -4,6 +4,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'common/app_environment.dart';
 import 'common/format.dart';
 import 'models/booking.dart';
 import 'staff/staff_access.dart';
@@ -33,7 +34,6 @@ class RefundScreen extends StatefulWidget {
 }
 
 class _RefundScreenState extends State<RefundScreen> {
-  static const localTest = bool.fromEnvironment('USE_FIREBASE_EMULATORS');
   final prefs = SharedPreferencesAsync();
   late final String uid;
   late final String storageKey;
@@ -79,7 +79,7 @@ class _RefundScreenState extends State<RefundScreen> {
 
   Future<void> initialize() async {
     try {
-      if (!localTest || uid.isEmpty) throw StateError('Use local login.');
+      if (!operationsEnabled || uid.isEmpty) throw StateError('Please sign in.');
       for (final (key, legacy) in [(storageKey, false),
           (legacyStorageKey, true)]) {
         final saved = await prefs.getString(key);
@@ -150,7 +150,7 @@ class _RefundScreenState extends State<RefundScreen> {
 
   /// Why new refunds cannot be recorded now, or null when they can.
   String? blockedReason(Booking b) {
-    if (!localTest) return 'Refunds can be recorded in local test mode only.';
+    if (!operationsEnabled) return 'Refunds cannot be recorded in this version.';
     final denied = StaffAccess.read(context).deny(StaffAccess.recordRefunds);
     if (denied != null) return denied;
     if (!storageReady) return 'Reopen this screen before recording refunds.';

@@ -185,6 +185,8 @@ String explainReason(String? reason) => switch (reason) {
           'test numbers.',
       'test_limit_reached' => "Not sent: today's test sending limit was "
           'reached.',
+      'declined_by_owner' => 'Not sent: the owner chose not to send this '
+          'test message.',
       'not_configured' => 'Failed: the Notify.lk settings on the server are '
           'incomplete.',
       'invalid_number' => 'Failed: the provider refused the phone number.',

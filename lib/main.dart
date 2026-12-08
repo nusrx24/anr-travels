@@ -5,6 +5,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'bookings_screen.dart';
 import 'trips_screen.dart';
 import 'firebase_options.dart';
+import 'firebase_options_staging.dart';
+import 'common/app_environment.dart';
 import 'login_screen.dart';
 import 'staff_gate.dart';
 import 'staff/staff_access.dart';
@@ -51,6 +53,17 @@ Future<void> main() async {
         '127.0.0.1', firestoreEmulatorPort);
     FirebaseFunctions.instanceFor(region: 'us-central1')
         .useFunctionsEmulator('127.0.0.1', functionsEmulatorPort);
+  } else if (isStagingBuild) {
+    // The staging project only; never the production project.
+    final options = stagingWebOptions;
+    if (options == null || options.projectId == 'anrbus-bd70a' ||
+        options.projectId.startsWith('demo-')) {
+      runApp(const MaterialApp(home: Scaffold(body: Center(child: Text(
+          'This staging build has no staging project settings. '
+          'See docs/STAGING_RUNBOOK.md.')))));
+      return;
+    }
+    await Firebase.initializeApp(options: options);
   } else {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   }
@@ -374,7 +387,8 @@ class _MainScreenState extends State<MainScreen> {
             ),
           const Padding(
             padding: EdgeInsets.only(right: 8),
-            child: Chip(label: Text(useFirebaseEmulators ? 'Local test' : 'Setup mode')),
+            child: Chip(label: Text(useFirebaseEmulators ? 'Local test'
+                : isStagingBuild ? 'STAGING test' : 'Setup mode')),
           ),
           IconButton(
             tooltip: 'Sign out',

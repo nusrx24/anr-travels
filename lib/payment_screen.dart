@@ -26,7 +26,6 @@ class PaymentScreen extends StatefulWidget {
 }
 
 class _PaymentScreenState extends State<PaymentScreen> {
-  static const localTest = bool.fromEnvironment('USE_FIREBASE_EMULATORS');
   final amount = TextEditingController();
   final reference = TextEditingController();
   final prefs = SharedPreferencesAsync();
@@ -65,8 +64,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   Future<void> initialize() async {
     try {
-      if (!localTest || uid.isEmpty) {
-        throw StateError('Sign in using local test mode.');
+      if (!operationsEnabled || uid.isEmpty) {
+        throw StateError('Please sign in.');
       }
       final saved = await prefs.getString(storageKey);
       if (saved != null) {
@@ -136,7 +135,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   Future<void> submit() async {
-    if (busy || !storageReady || !localTest || booking == null) return;
+    if (busy || !storageReady || !operationsEnabled || booking == null) return;
     if (FirebaseAuth.instance.currentUser?.uid != uid) {
       setState(() => error = 'Your login changed. Reopen this screen.');
       return;
@@ -248,7 +247,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   /// Why a new payment cannot be recorded, or null when it can.
   String? blockedReason(Booking b) {
-    if (!localTest) return 'Payments can be recorded in local test mode only.';
+    if (!operationsEnabled) return 'Payments cannot be recorded in this version.';
     final denied =
         StaffAccess.read(context).deny(StaffAccess.recordPayments);
     if (denied != null) return denied;

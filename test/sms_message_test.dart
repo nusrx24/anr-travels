@@ -48,7 +48,8 @@ void main() {
         contains('cancelled before this confirmation'));
     for (final code in ['not_mobile', 'expired', 'not_test_recipient',
       'test_limit_reached', 'not_configured', 'invalid_number',
-      'insufficient_credit', 'retries_exhausted', 'production_disabled']) {
+      'insufficient_credit', 'retries_exhausted', 'production_disabled',
+      'declined_by_owner']) {
       final text = explainReason(code);
       expect(text, isNot(contains(code)), reason: code);
       expect(text.length, greaterThan(20), reason: code);

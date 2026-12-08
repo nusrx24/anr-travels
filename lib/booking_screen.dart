@@ -20,7 +20,6 @@ class BookingScreen extends StatefulWidget {
 }
 
 class _BookingScreenState extends State<BookingScreen> {
-  static const localTest = bool.fromEnvironment('USE_FIREBASE_EMULATORS');
   final name = TextEditingController();
   final phone = TextEditingController();
   final prefs = SharedPreferencesAsync();
@@ -141,8 +140,8 @@ class _BookingScreenState extends State<BookingScreen> {
       final departure = t['departureAt'];
       final departed = departure is! Timestamp ||
           !departure.toDate().isAfter(DateTime.now());
-      final reason = !localTest
-          ? 'Bookings are available in local test mode only.'
+      final reason = !operationsEnabled
+          ? 'Bookings are not available in this version.'
           : t['status'] != 'open' || !belongsHere(t['testOnly'])
               ? 'This trip is not open for bookings.'
               : departed
@@ -180,7 +179,7 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   Future<void> submit() async {
-    if (busy || !localTest || !storageReady) return;
+    if (busy || !operationsEnabled || !storageReady) return;
     if (pending == null && !canCreate(context)) return;
     if (FirebaseAuth.instance.currentUser?.uid != uid) {
       setState(() => error = 'Your login changed. Reopen this screen.');

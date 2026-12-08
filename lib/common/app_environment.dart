@@ -1,8 +1,19 @@
 /// Which environment this app build serves. Mirrors
 /// functions/src/environment.ts: set with `--dart-define=APP_ENV=...`.
-/// Only "demo" (the local emulator) is enabled in this version; the server
-/// refuses staging and production until the Phase G sign-off.
+/// Enabled: "demo" on the local emulator, and "staging" in the one approved
+/// staging project (controlled online test). Production builds stay
+/// switched off until the Phase G sign-off; the server refuses them too.
 const appEnvironment = String.fromEnvironment('APP_ENV', defaultValue: 'demo');
+
+/// Local emulator build (`--dart-define=USE_FIREBASE_EMULATORS=true`).
+const usesEmulators = bool.fromEnvironment('USE_FIREBASE_EMULATORS');
+
+/// Staging build: the online test project, never the emulator.
+const isStagingBuild = appEnvironment == 'staging' && !usesEmulators;
+
+/// Whether bookings, payments, refunds and opening trips are switched on
+/// in this build: the local emulator or staging. Never production.
+const operationsEnabled = usesEmulators || isStagingBuild;
 
 /// Demo records carry `testOnly: true`; staging/production `false`.
 bool get isDemoEnvironment => appEnvironment == 'demo';

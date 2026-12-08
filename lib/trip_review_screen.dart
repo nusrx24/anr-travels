@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'booking_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'common/app_environment.dart';
 import 'common/format.dart';
 import 'staff/staff_access.dart';
 
@@ -14,7 +15,6 @@ class TripReviewScreen extends StatefulWidget {
 }
 
 class _TripReviewScreenState extends State<TripReviewScreen> {
-  static const localTest = bool.fromEnvironment('USE_FIREBASE_EMULATORS');
   bool loading = true;
   bool saving = false;
   bool layoutConfirmed = false;
@@ -101,7 +101,7 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
   }
 
   Future<void> openTrip() async {
-    if (saving || opened || !localTest ||
+    if (saving || opened || !operationsEnabled ||
         !layoutConfirmed || !availabilityConfirmed) {
       return;
     }
@@ -202,7 +202,7 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
                           Text(StaffAccess.of(context)
                               .deny(StaffAccess.viewBookings)!),
                         FilledButton.icon(
-                          onPressed: localTest && StaffAccess.of(context)
+                          onPressed: operationsEnabled && StaffAccess.of(context)
                               .can(StaffAccess.viewBookings)
                               ? () => Navigator.of(context).push(
                             MaterialPageRoute(builder: (_) =>
@@ -235,14 +235,14 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
                               'serviceable and can reach the departure point '
                               'on time, including turnaround and repositioning.'),
                         ),
-                        if (!localTest)
-                          const Text('This feature is available in local test mode only.'),
+                        if (!operationsEnabled)
+                          const Text('This feature is not available in this version.'),
                         if (!StaffAccess.of(context)
                             .can(StaffAccess.manageFleet))
                           Text(StaffAccess.of(context)
                               .deny(StaffAccess.manageFleet)!),
                         FilledButton.icon(
-                          onPressed: saving || !localTest || !layoutConfirmed ||
+                          onPressed: saving || !operationsEnabled || !layoutConfirmed ||
                               !availabilityConfirmed ||
                               !StaffAccess.of(context)
                                   .can(StaffAccess.manageFleet)

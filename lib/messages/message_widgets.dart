@@ -128,6 +128,11 @@ class MessageDetailsDialog extends StatelessWidget {
             child: const Text('Open test customer page'),
           ),
         if (m.awaitingApproval && access.isOwner)
+          TextButton(
+            onPressed: () => _decline(context, m),
+            child: const Text("Don't send…"),
+          ),
+        if (m.awaitingApproval && access.isOwner)
           FilledButton.tonal(
             onPressed: () => _approve(context, m),
             child: const Text('Send this test message…'),
@@ -215,6 +220,39 @@ class MessageDetailsDialog extends StatelessWidget {
       messenger.showSnackBar(const SnackBar(content: Text('Result unknown. '
           'Do not try again: refresh and check the message and the '
           'Notify.lk log.')));
+    }
+  }
+
+  /// Test mode, owner: leave this held message unsent (e.g. the booking
+  /// confirmation when only the payment SMS is to be tested).
+  Future<void> _decline(BuildContext context, SmsMessage m) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final ok = await showDialog<bool>(context: context,
+        builder: (_) => AlertDialog(
+              title: const Text('Leave this test message unsent?'),
+              content: Text('${m.kindLabel} to ${m.recipient}. Nothing is '
+                  'sent and no SMS credit is used. The next message for '
+                  'this booking can then be approved.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Go back')),
+                FilledButton(onPressed: () => Navigator.pop(context, true),
+                    child: const Text("Don't send")),
+              ],
+            ));
+    if (ok != true) return;
+    try {
+      await _fn('declineTestMessage').call({'messageId': m.id});
+      navigator.pop();
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Left unsent. Nothing was sent.')));
+    } on FirebaseFunctionsException catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('Not changed: ${e.message ?? e.code}')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Result unknown. '
+          'Refresh and check the message.')));
     }
   }
 
