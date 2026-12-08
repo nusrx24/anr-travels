@@ -334,9 +334,11 @@ https://tinyurl.com/…
 Thank you for travelling with ANR!
 ```
 
+- Every message ends with "Bookings: <company phone>" (from Settings →
+  Company; left out when blank, never invented), then "Thank you for
+  travelling with ANR!". ANR's numbers: 077 93 93 967 / 076 01 62 610.
 - **Booking confirmed!** — Booking Total, Amount Paid, Balance Due; "View
-  your booking:"; "Bookings: <company phone>" when the company phone is
-  set in Settings (never invented). Never called a receipt.
+  your booking:". Never called a receipt.
 - **Thank you for your payment!** (new, one per payment, key = the
   immutable payment ID `received_<paid before>`) — Amount Received (this
   payment only), Date, Method, Booking Total, Total Received (including
@@ -351,9 +353,11 @@ Thank you for travelling with ANR!
   payments, not the current one): server setting
   `SMS_SHOW_EARLIER_PAYMENTS=true`, **off by default**. The full history
   is always on the customer page.
-- Length: with a short link, confirmation, payment and cancellation are
-  3 SMS parts and a refund 2 (standard text); 4 with the earlier-payments
-  block. If a message would exceed the provider limit
+- Length (with a TinyURL link and the "Bookings:" line, standard text):
+  confirmation 379 characters, cancellation 382, refund 346 — 3 parts
+  each. Payment 451 for a small cash payment (3 parts), but 460+ (4
+  parts) for a bank transfer, more seats or larger amounts; 4+ with the
+  earlier-payments block. 3 parts hold up to 459 characters. If a message would exceed the provider limit
   (621 standard / 268 Unicode characters), the optional block goes first,
   then the rules and closing line, then the route is shortened and finally
   left out. Amounts, references and the link are never cut. A Tamil or

@@ -1031,11 +1031,9 @@ Nothing deployed; TinyURL not called; no SMS sent.
 - Its link opens the customer page with **"Your payment"** first (that
   payment's amount, receipt number, Print this receipt), above the full
   booking and every receipt with the amounts as recorded.
-- Confirmation shows Booking Total / Amount Paid / Balance Due and
-  "Bookings: <company phone>" only when Settings → Company has a phone
-  (nothing invented; the local settings currently have no phone — enter
-  "077 93 93 967 / 076 01 62 610" there when ready; it also appears as
-  "Tel:" on the page and ticket). It is never called a receipt.
+- Confirmation shows Booking Total / Amount Paid / Balance Due. It is
+  never called a receipt. (Booking numbers: see "ANR company details"
+  below.)
 - Cancellation: "Seats released", Amount Paid, "Refund Owed: … (not yet
   returned)" or "Refund: none due (nothing was paid)". Refund: Refund
   Returned (this time), Total Returned, Refund Still Owed / "Refund
@@ -1086,3 +1084,55 @@ payment, cancellation with refund pending, partial and final refund.
 it to simulated temporarily and restored it unchanged afterwards.
 
 Nothing deployed; TinyURL not called; no SMS sent.
+
+### ANR company details applied (2026-12-09)
+
+**Local settings (Settings → Company, local emulator only):** business
+name "ANR Travels", phone "077 93 93 967 / 076 01 62 610", address "CITY
+OF ERAVUR", footer blank, existing ANR logo kept. The same fields and
+limits as the Settings screen were used (phone ≤ 40 characters; owner
+recorded as the editor). A safety copy of all local data was exported
+first to `..\anr_safety_exports\before-company-details-2026-12-09`.
+Bookings (25), payments (13), refunds (4), history events (70), trips
+(4) and text messages (27) were counted before and after: unchanged.
+
+**Where the numbers appear**
+- Every SMS (confirmation, payment, cancellation, refund) now ends with
+  "Bookings: 077 93 93 967 / 076 01 62 610" and the thank-you line.
+  Blank phone → the line is left out.
+- Customer page, printed confirmation and payment receipts: "Bookings:
+  077 93 93 967 / 076 01 62 610" on its own line under the name, address
+  on the next line. Each number is kept whole; on a narrow screen the
+  line can break only between the two numbers. Staff app confirmation
+  (screen, print, PDF): the same line (was "Tel:").
+
+**SMS length with the contact line (measured, TinyURL link, standard
+text; 3 parts hold 459 characters):**
+
+| Message | Characters | Parts |
+|---|---|---|
+| Confirmation | 379 | 3 |
+| Payment, small cash payment | 451 | 3 |
+| Payment, bank transfer | 460 | 4 |
+| Payment, 4 seats / Rs. 16,000 | 466 | 4 |
+| Cancellation | 382 | 3 |
+| Refund | 346 | 3 (was 2) |
+
+With the full local link (testing only) payments are 4 parts. Payment
+messages sit right at the 3/4-part boundary; shortening the two dividing
+lines would bring them back to 3 parts if ANR wants (not changed).
+
+**Restart command corrected:** the emulators use `.\emulator-backup`
+(there is no `emulator-data` folder) — docs/TESTING.md §2.
+
+| Suite | Result |
+|---|---|
+| Lint, Flutter analyze | clean |
+| Unit tests | 91 / 91 |
+| Emulator handler + rules tests | 160 / 160 |
+| Flutter tests | 70 / 70 |
+| HTTP with real sign-in tokens | 7 / 7 |
+| Real app in Chrome (types both numbers in Settings) | 51 / 51 |
+| Acceptance rehearsal (ANR details and logo) | all steps passed |
+
+SMS simulated throughout; TinyURL not called; nothing deployed.

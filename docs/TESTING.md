@@ -65,8 +65,12 @@ Window 1 (emulators, keeps your test data between runs):
 ```powershell
 cd "C:\Users\Nusair\Desktop\web\bus booking eravur\anr_travels"
 cd functions; npm run build; cd ..
-firebase.cmd emulators:start --project demo-anr-travels --only "auth,firestore,functions" --import .\emulator-backup --export-on-exit .\emulator-backup
+firebase.cmd emulators:start --project demo-anr-travels --only "auth,firestore,functions,hosting" --import .\emulator-backup --export-on-exit .\emulator-backup
 ```
+
+Your saved data lives in `.\emulator-backup` (there is no
+`emulator-data` folder). `hosting` serves the local customer page at
+`http://127.0.0.1:5000/t/`.
 
 Window 2 (app in Chrome):
 
