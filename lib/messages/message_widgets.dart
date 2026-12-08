@@ -87,9 +87,10 @@ class MessageDetailsDialog extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.all(10),
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: Text(m.text),
+          child: Text(m.displayText),
         ),
         Text(m.lengthLabel),
+        if (m.linkLabel != null) Text(m.linkLabel!),
         const SizedBox(height: 12),
         Text('Attempts: ${m.attempts}', style: const TextStyle(
             fontWeight: FontWeight.w600)),
@@ -284,7 +285,7 @@ class _ApproveDialogState extends State<_ApproveDialog> {
           margin: const EdgeInsets.symmetric(vertical: 8),
           padding: const EdgeInsets.all(10),
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: Text(m.text),
+          child: Text(m.displayText),
         ),
         Text(m.lengthLabel),
         const Text('The server only sends to approved test numbers and '

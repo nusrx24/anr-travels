@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {db, createStaff, signIn, callHttp, seedTripDraft, newPassword,
-  usePasswordSetupCode} from "./common.mjs";
+  usePasswordSetupCode, FUNCTIONS_URL} from "./common.mjs";
 
 const tag = Date.now().toString(36);
 const password = newPassword();
@@ -134,6 +134,59 @@ async () => {
   assert.equal(sent.status, "accepted");
   assert.equal(sent.resendOf, key("cancelled"));
   // Clients can never write the queue directly (rules), only read it.
+});
+
+test("Customer page over real HTTP: private headers, no token in the page, " +
+  "current details, revocation and request limits", async () => {
+  const id = "link_" + tag;
+  await callHttp("bookSeats", {tripId: trip.tripId, requestId: id,
+    passengerName: "Link Passenger", phone: "0771119900", seats: [7]},
+  ownerToken);
+  const made = await callHttp("createCustomerLink", {tripId: trip.tripId,
+    bookingId: id, requestId: "cl" + tag}, ownerToken);
+  assert.match(made.token, /^[A-Za-z0-9_-]{22}$/);
+  const pageUrl = `${FUNCTIONS_URL}/customerPage/`;
+  const page = await fetch(pageUrl);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.doesNotMatch(html, new RegExp(made.token));
+  assert.match(page.headers.get("cache-control"), /no-store/);
+  assert.match(page.headers.get("x-robots-tag"), /noindex/);
+  assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+  assert.match(page.headers.get("content-security-policy"),
+    /default-src 'none'; script-src 'nonce-[^']+'/);
+  assert.doesNotMatch(html, /<script[^>]+src=|googletagmanager|analytics/i);
+  const ask = (token) => fetch(pageUrl, {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({token})});
+  let r = await ask(made.token);
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get("cache-control"), /no-store/);
+  let v = await r.json();
+  assert.equal(v.status, "CONFIRMED");
+  assert.equal(v.paymentState, "No payment received yet");
+  assert.equal(v.phoneMasked, "+94 77 *** 9900");
+  await callHttp("recordPayment", {tripId: trip.tripId, bookingId: id,
+    amountMinor: 50000, expectedPaidMinor: 0, method: "bank",
+    reference: "PRIVATE-REF-9"}, ownerToken);
+  v = await (await ask(made.token)).json();
+  assert.equal(v.paymentState, "Partly paid");
+  assert.doesNotMatch(JSON.stringify(v),
+    /PRIVATE-REF|0771119900|owner-|@e2e\.test|recordedBy/);
+  for (const bad of ["", "nope", "A".repeat(22)]) {
+    const x = await ask(bad);
+    assert.equal(x.status, 404);
+    assert.deepEqual(await x.json(), {error: "invalid_link"});
+  }
+  await callHttp("revokeCustomerLinks", {tripId: trip.tripId, bookingId: id,
+    requestId: "rv" + tag}, ownerToken);
+  assert.equal((await ask(made.token)).status, 404);
+  // Request limit (per client, per minute).
+  let limited = false;
+  for (let i = 0; i < 25 && !limited; i++) {
+    limited = (await ask("B".repeat(22))).status === 429;
+  }
+  assert.equal(limited, true);
 });
 
 test("Disabling a staff profile blocks the next request", async () => {

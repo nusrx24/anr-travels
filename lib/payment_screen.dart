@@ -10,6 +10,7 @@ import 'common/format.dart';
 import 'models/booking.dart';
 import 'staff/staff_access.dart';
 import 'history/history_screens.dart';
+import 'messages/customer_link_card.dart';
 import 'messages/message_widgets.dart';
 import 'ticket/ticket_screen.dart';
 
@@ -433,6 +434,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 if (data != null) ...[
                   const SizedBox(height: 24),
                   BookingMessages(tripId: widget.tripId,
+                      bookingId: widget.bookingId),
+                  const SizedBox(height: 12),
+                  CustomerLinkCard(tripId: widget.tripId,
                       bookingId: widget.bookingId),
                 ],
               ]),

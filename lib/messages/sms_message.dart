@@ -52,6 +52,31 @@ class SmsMessage {
 
   bool get simulated => provider == 'simulated';
 
+  /// Stands for the customer link's token until the message is sent
+  /// (functions/src/customer_link.ts). The real token is never stored.
+  static const linkMark = '@@CUSTOMERLINKTOKEN@@@';
+
+  /// The text as staff may see it: the private link is not shown.
+  String get displayText => text.replaceAll(linkMark, '[private link]');
+
+  /// The customer link, in plain words, or null when not applicable.
+  String? get linkLabel => switch (d['linkState']) {
+        'pending' => 'Includes a private customer link (made when sent).',
+        'created' => 'Includes a private customer link.',
+        'withdrawn_not_sent' => 'Its customer link was withdrawn because '
+            'the message was not sent.',
+        'omitted' => 'Sent without a customer link: the link address is not '
+            'allowed for this mode.',
+        'none' => switch (d['linkOmittedReason']) {
+            'not_configured' => 'No customer link: the public address is '
+                'not set up yet.',
+            null => null,
+            _ => 'No customer link: the public address setting is not usable '
+                'for this mode.',
+          },
+        _ => null,
+      };
+
   /// The text message mode it was created in (older messages: simulated).
   String get mode => _s(d['mode']) ?? 'simulated';
   String? get testApprovedByName => _s(d['testApprovedByName']);

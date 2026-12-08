@@ -15,7 +15,7 @@ import {extname, join, normalize} from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright-core";
 import {db, auth, createStaff, seedTripDraft, newPassword, Timestamp,
-  searchFields}
+  searchFields, signIn, callHttp}
   from "./common.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -368,6 +368,24 @@ try {
     await see("Refund owed to you: Rs. 3,200.00 (not yet returned).");
     await see(/\d SMS parts? \(estimate; standard text, \d+ characters\)/);
     await click("Close");
+  });
+
+  // ---- Customer confirmation link (owner creates one to share) ----
+  let fathimaLink = null;
+  await check("owner-creates-customer-link", async () => {
+    await scrollUntil("Create a link to share…");
+    await click("Create a link to share…");
+    await see("Share privately with the passenger");
+    await see(/Anyone with this link can see this booking/);
+    const pattern = new RegExp("http://127\\.0\\.0\\.1:\\d+/demo-anr-travels/" +
+      "us-central1/customerPage/#[A-Za-z0-9_-]{22}");
+    await see(pattern);
+    fathimaLink = (await page.evaluate(() => [document.body.innerText,
+      ...[...document.querySelectorAll("[aria-label]")]
+        .map((e) => e.getAttribute("aria-label"))].join("\n")))
+      .match(pattern)[0];
+    await click("Done");
+    await scrollUntil("Text messages (4)", -600);
   });
 
   await check("resend-latest-message-with-warning", async () => {
@@ -866,6 +884,79 @@ try {
     await chip("Staff & Permissions");
     await see("Staff change history");
     await see("turned access OFF for Ravi Coworker");
+  });
+
+  // ---- Customer page (no sign-in), on a phone ----
+  const customerPage = await newSession({width: 390, height: 844});
+  const hosts = new Set();
+  customerPage.on("request", (r) => hosts.add(new URL(r.url()).host));
+  await check("customer-page-cancelled-and-refunded", async () => {
+    page = customerPage;
+    if (!fathimaLink) throw new Error("No customer link was created.");
+    await page.goto(fathimaLink);
+    await see("CANCELLED");
+    await see(/This booking was cancelled and is not valid for travel/);
+    await see("Seats (released)");
+    await see("01 and 55");
+    await see("Fathima Rizna");
+    await see("+94 77 *** 4567");
+    await see("Refunded in full");
+    await see(/Rs\. 1,000\.00 returned \(Cash\)/);
+    await see(/Print receipt \w{6}-P1/);
+    await see("Tel: 065 222 2222");
+    const shown = await page.evaluate(() => document.body.innerText);
+    for (const secret of ["Passenger changed plans", "E2E Owner",
+      "+94771234567", "0771234567"]) {
+      if (shown.includes(secret)) throw new Error("Page shows " + secret);
+    }
+    await snap("customer-page-phone");
+    // Print view of the confirmation, then of a payment receipt.
+    await page.evaluate(() => document.getElementById("confirmation")
+      .classList.add("printing"));
+    await page.emulateMedia({media: "print"});
+    await see("CANCELLED: not valid for travel");
+    await see(/Generated .* \(Sri Lankan time\)\. This is a snapshot/);
+    await snap("customer-page-print-confirmation");
+    const pdf = await page.pdf({format: "A5", printBackground: true});
+    if (pdf.subarray(0, 4).toString() !== "%PDF" || pdf.length < 3000) {
+      throw new Error("No usable PDF");
+    }
+    await writeFile(join(shots, "customer-confirmation.pdf"), pdf);
+    await page.evaluate(() => {
+      document.getElementById("confirmation").classList.remove("printing");
+      document.getElementById("receipt-0").classList.add("printing");
+    });
+    await see("PAYMENT RECEIPT");
+    await see(/Amount received\s*Rs\. 3,200\.00/);
+    await snap("customer-page-print-receipt");
+    await page.emulateMedia({media: "screen"});
+    const foreign = [...hosts].filter((h) => !/^127\.0\.0\.1:\d+$/.test(h));
+    if (foreign.length) throw new Error("Third-party requests: " + foreign);
+  });
+
+  await check("customer-page-shows-updates-after-opening", async () => {
+    const next = (await db.collectionGroup("bookings")
+      .where("passengerName", "==", "Next Passenger").get()).docs[0];
+    const ownerToken = await signIn(email, password);
+    const made = await callHttp("createCustomerLink", {
+      tripId: next.get("tripId"), bookingId: next.id,
+      requestId: "ui" + tag}, ownerToken);
+    await page.goto(fathimaLink.replace(/#.*$/, "#" + made.token));
+    await see("CONFIRMED");
+    await see("No payment received yet");
+    await callHttp("recordPayment", {tripId: next.get("tripId"),
+      bookingId: next.id, amountMinor: 50000,
+      expectedPaidMinor: next.get("paidMinor"), method: "cash",
+      reference: ""}, ownerToken);
+    await page.getByRole("button", {name: "Refresh"}).click();
+    await see("Partly paid");
+    await see(/Rs\. 500\.00 \(Cash\)/);
+    await snap("customer-page-after-payment");
+    await page.goto(fathimaLink.replace(/#.*$/, "#not-a-real-link"));
+    await see("Link not valid");
+    await page.goto(fathimaLink.replace(/#.*$/, "#" + "A".repeat(22)));
+    await see("Link not valid");
+    page = phonePage;
   });
 
   // ---- Booking confirmation PDFs: rendered and inspected visually ----

@@ -138,6 +138,19 @@ HistoryEntry describeEvent(String id, Map<String, dynamic> e,
           ? 'Found in the Notify.lk log'
           : 'Not in the Notify.lk log');
       if (_str(e['note']) != null) details.add('Note: ${e['note']}');
+    case 'customer_link_created':
+      kind = 'link';
+      title = '$who created a customer link to share';
+      final expires = _time(e['expiresAt']);
+      if (expires != null) {
+        details.add('Valid until ${formatFriendlyTime(expires)}');
+      }
+    case 'customer_links_revoked':
+      kind = 'link';
+      title = '$who revoked the customer links';
+      if (_int(e['revokedCount']) != null) {
+        details.add('${e['revokedCount']} link(s) stopped working');
+      }
     default:
       kind = 'other';
       title = '$who: ${e['action'] ?? 'unknown action'}';
@@ -262,4 +275,6 @@ const activityActions = <({String? value, String label})>[
   (value: 'refund_recorded', label: 'Refund recorded'),
   (value: 'sms_resend_requested', label: 'Text message resent'),
   (value: 'sms_outcome_reviewed', label: 'Text message reviewed'),
+  (value: 'customer_link_created', label: 'Customer link created'),
+  (value: 'customer_links_revoked', label: 'Customer links revoked'),
 ];
