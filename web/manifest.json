@@ -1,11 +1,11 @@
 {
-    "name": "anr_travels",
-    "short_name": "anr_travels",
+    "name": "ANR Travels",
+    "short_name": "ANR Travels",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "ANR Travels staff app",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
