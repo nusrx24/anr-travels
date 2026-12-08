@@ -298,13 +298,69 @@ production messages.
 Design (functions/src/sms_*.ts):
 - One message per business event, written to
   `message_outbox/{tripId}~{bookingId}~{event}` **in the same transaction**
-  (booking → `confirmed`, cancellation → `cancelled`, refund →
-  `refund_{requestId}`). Retries add none; failed operations add none; an
-  existing message never blocks the business change. No messages for
-  existing bookings.
-- Templates render at queue time: concise, Sri Lankan time, `Rs. 3,200.00`,
-  no links; confirmation ≠ payment; refund owed ≠ refund returned. Unicode
-  detected; SMS-part estimate stored and shown.
+  (booking → `confirmed`, payment → `payment_{paymentId}`, cancellation →
+  `cancelled`, refund → `refund_{requestId}`). Retries add none; failed
+  operations add none; an existing message never blocks the business
+  change. No messages for existing bookings.
+- Templates render at queue time (amounts as at that event; later changes
+  never rewrite them): Sri Lankan dates and times, `Rs. 3,200.00`.
+  Confirmation ≠ payment; refund owed ≠ refund returned. Unicode
+  detected; SMS-part estimate stored and shown. Layout agreed with ANR
+  2026-12-08 — see "SMS layout" below.
+
+### SMS layout (agreed with ANR 2026-12-08)
+
+Each message: a title, a ruled block of facts, the link on its own line
+under a label, then a closing line. Examples (link shortened):
+
+```
+Thank you for your payment!
+------------------------------
+ANR Travels
+Booking: ABC123
+Route: Eravur to Colombo
+Departure: 10 Dec 2026, 7:30 PM
+Seats: 50, 51
+Amount Received: Rs. 500.00
+Date: 8 Dec 2026
+Method: CASH
+Booking Total: Rs. 2,000.00
+Total Received: Rs. 1,500.00
+Balance Due: Rs. 500.00
+------------------------------
+View your receipt:
+https://tinyurl.com/…
+
+Thank you for travelling with ANR!
+```
+
+- **Booking confirmed!** — Booking Total, Amount Paid, Balance Due; "View
+  your booking:"; "Bookings: <company phone>" when the company phone is
+  set in Settings (never invented). Never called a receipt.
+- **Thank you for your payment!** (new, one per payment, key = the
+  immutable payment ID `received_<paid before>`) — Amount Received (this
+  payment only), Date, Method, Booking Total, Total Received (including
+  this one), Balance Due. Its link opens the customer page with THIS
+  payment's receipt first ("Your payment", print button) above the full
+  booking and every earlier receipt.
+- **Booking cancelled** — "Seats released", Amount Paid, "Refund Owed:
+  Rs. X (not yet returned)" or "Refund: none due (nothing was paid)".
+- **Refund recorded** — Refund Returned (this time), Date, Method, Total
+  Returned, "Refund Still Owed" or "Refund complete: nothing more owed".
+- Optional "Earlier payments:" block in the payment SMS (latest 3 earlier
+  payments, not the current one): server setting
+  `SMS_SHOW_EARLIER_PAYMENTS=true`, **off by default**. The full history
+  is always on the customer page.
+- Length: with a short link, confirmation, payment and cancellation are
+  3 SMS parts and a refund 2 (standard text); 4 with the earlier-payments
+  block. If a message would exceed the provider limit
+  (621 standard / 268 Unicode characters), the optional block goes first,
+  then the rules and closing line, then the route is shortened and finally
+  left out. Amounts, references and the link are never cut. A Tamil or
+  Sinhala route name makes the whole message Unicode, so it is left out of
+  the SMS (it is on the customer page).
+- Not yet verified: how Notify.lk handles line breaks (checked in the
+  controlled test, docs/TESTING.md §12).
 - Worker (Firestore trigger after commit, plus a 5-minute schedule and the
   owner's "Process due messages now"): claim with a 60 s lease in a
   transaction → provider call outside any transaction → result in another
@@ -379,13 +435,14 @@ phone without signing in and sees the booking and billing details.
   "not valid" answer; malformed tokens rejected without a database read;
   per-client request limit (best effort per instance, at most 2 instances).
   Like every callable, it is refused outside the local demo until Phase G.
-- **SMS:** confirmation, cancellation and refund messages end with
-  " Details: <link>" when a usable address is configured: HTTPS on a
+- **SMS:** confirmation, payment, cancellation and refund messages carry
+  the link on its own line ("View your booking:" / "View your receipt:")
+  when a usable address is configured: HTTPS on a
   public host for real messages, a local address only for simulated ones.
   The token is created when the message is SENT (outside the business
   transaction, so a link problem can never undo a booking) and is never
-  stored. SMS-part estimates include the full link (a typical
-  confirmation becomes 2 parts). No address configured → no link, never a
+  stored. SMS-part estimates include the full link (a confirmation with
+  the full link is about 3 parts). No address configured → no link, never a
   placeholder. Queue, approval, retry and mode-separation safeguards are
   unchanged; old bookings are not messaged.
 

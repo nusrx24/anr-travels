@@ -1,9 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../history/booking_history.dart';
 
-/// "Booking confirmation", "Cancellation notice", "Refund recorded".
+/// "Booking confirmation", "Payment received", "Cancellation notice",
+/// "Refund recorded".
 String messageKindLabel(Object? kind) => switch (kind) {
       'booking_confirmed' => 'Booking confirmation',
+      'payment_received' => 'Payment received',
       'booking_cancelled' => 'Cancellation notice',
       'refund_recorded' => 'Refund recorded',
       _ => 'Text message',

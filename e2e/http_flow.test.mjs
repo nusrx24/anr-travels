@@ -98,7 +98,7 @@ async () => {
   assert.equal(confirmed.status, "accepted");
   assert.equal(confirmed.provider, "simulated");
   assert.match(confirmed.providerRef, /^SIM-/);
-  assert.match(confirmed.text, /Seats 05 and 06/);
+  assert.match(confirmed.text, /\nSeats: 05, 06\n/);
   await callHttp("cancelBooking", {tripId: trip.tripId, bookingId: id,
     reason: "SMS test", expectedPaidMinor: 0}, ownerToken);
   assert.equal((await settled(key("cancelled"))).status, "accepted");

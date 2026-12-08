@@ -287,11 +287,19 @@ Default settings: nothing is sent to anyone.
 - [ ] Book a seat. The confirmation says "A confirmation text message was
       queued". Open **Payments & refund** (booking details), scroll to
       **Text messages (1)**: "Booking confirmation · Simulated (not sent)".
-- [ ] Tap it: the exact text (all seats, "No payment received yet"), the
-      SMS-part estimate and "Attempt 1 … accepted".
-- [ ] Cancel the booking: a **Cancellation notice** with the refund owed
-      "(not yet returned)". Record a refund: **Refund recorded** with the
-      amount returned and what is still owed.
+- [ ] Tap it: the exact text ("Booking confirmed!", all seats, Booking
+      Total, "Amount Paid: Rs. 0.00", Balance Due), the SMS-part estimate
+      and "Attempt 1 … accepted".
+- [ ] Record a part payment: **Payment received** ("Thank you for your
+      payment!") with Amount Received (this payment only), Date, Method,
+      Total Received and Balance Due. Record the rest: a second **Payment
+      received** with "Balance Due: Rs. 0.00". The first message still
+      shows its own amounts. Record the same payment twice (e.g. double
+      tap): still one message.
+- [ ] Cancel the booking: a **Cancellation notice** ("Seats released",
+      "Refund Owed: … (not yet returned)"). Record a refund: **Refund
+      recorded** with Refund Returned (this time), Total Returned and
+      "Refund Still Owed" or "Refund complete: nothing more owed".
 - [ ] Book with a number ending **0001**: the simulated provider refuses it
       ("Failed: the provider refused the phone number"). Ending **0004**:
       "Outcome unknown"; as owner, tap it → **Record what the log shows**.
@@ -417,8 +425,15 @@ deployment, rebuild `build\web` as a release build (STAGING_RUNBOOK).
       as released and the refund owed; no cancellation reason.
 - [ ] **Revoke all links…** in the app: the page now says "Link not
       valid". A changed or made-up link also says "Link not valid".
-- [ ] New simulated messages end with "Details:
-      http://127.0.0.1:5000/t/#[private link]" and show 2 SMS parts.
+- [ ] New simulated messages show the link on its own line under "View
+      your booking:" (payments: "View your receipt:"), e.g.
+      http://127.0.0.1:5000/t/#[private link], and 2–3 SMS parts. This
+      local address works only on this computer, never on a customer's
+      phone.
+- [ ] **Open test customer page** on a **Payment received** message: the
+      page opens with "Your payment" (that payment's amount and receipt
+      number, **Print this receipt**) above the booking and every
+      receipt.
 - [ ] Main workflow (no extra staff work): make a booking, open its
       **Booking confirmation · Simulated (not sent)** message, press
       **Open test customer page** (owner, simulated only): the page from

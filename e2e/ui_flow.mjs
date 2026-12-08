@@ -358,15 +358,16 @@ try {
 
   // ---- Phase F: text messages (SIMULATED provider; nothing is sent) ----
   await check("booking-text-messages", async () => {
-    await scrollUntil("Text messages (4)");
-    // One per event: confirmation, cancellation and two refunds.
+    await scrollUntil("Text messages (5)");
+    // One per event: confirmation, payment, cancellation and two refunds.
     await see(/Booking confirmation · Simulated \(not sent\)/);
+    await see(/Payment received · Simulated \(not sent\)/);
     await see(/Cancellation notice · Simulated \(not sent\)/);
     await see(/Refund recorded · Simulated \(not sent\)/);
     await see("To +94 77 *** 4567");
     await see("Simulated only: no text message was sent to the passenger.");
     await chip(/^Cancellation notice · Simulated/);
-    await see("Refund owed to you: Rs. 3,200.00 (not yet returned).");
+    await see("Refund Owed: Rs. 3,200.00 (not yet returned)");
     await see(/\d SMS parts? \(estimate; standard text, \d+ characters\)/);
     await click("Close");
   });
@@ -386,12 +387,12 @@ try {
         .map((e) => e.getAttribute("aria-label"))].join("\n")))
       .match(pattern)[0];
     await click("Done");
-    await scrollUntil("Text messages (4)", -600);
+    await scrollUntil("Text messages (5)", -600);
   });
 
   await check("resend-latest-message-with-warning", async () => {
     await chip(/^Refund recorded · Simulated/); // newest first
-    await see("Your refund is complete.");
+    await see("Refund complete: nothing more owed");
     await click("Send again…");
     await see("Send this message again?");
     await see(/may already have this message and may receive another copy/);
@@ -822,7 +823,7 @@ try {
     await see(/Simulated \(not sent\)/);
     await snap("phone-text-message-queue");
     await chip(/^Refund recorded \(resent copy\)/);
-    await see(/1 SMS part \(estimate/);
+    await see(/\d SMS parts? \(estimate/);
     await snap("phone-text-message-details");
     await click("Close");
     await page.goBack();

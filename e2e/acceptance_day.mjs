@@ -233,16 +233,18 @@ try {
       }
       const kinds = messages.reduce((n, m) => ({...n,
         [m.kind]: (n[m.kind] ?? 0) + 1}), {});
-      expect(kinds.booking_confirmed === 5 && kinds.booking_cancelled === 1 &&
-        kinds.refund_recorded === 2, "message counts " + JSON.stringify(kinds));
+      expect(kinds.booking_confirmed === 5 && kinds.payment_received === 5 &&
+        kinds.booking_cancelled === 1 && kinds.refund_recorded === 2,
+      "message counts " + JSON.stringify(kinds));
       const odd = messages.filter((m) => m.status !== "accepted" ||
         m.provider !== "simulated" || m.testApprovedAt);
       expect(odd.length === 0, "not sent: " + odd.map((m) =>
         `${m.kind} for ${Object.keys(ids).find((k) => ids[k] === m.bookingId)}: ${m.status} ` +
         `(${m.statusReason})`).join("; "));
       const withLink = messages.filter((m) => m.linkState === "created");
-      return `${messages.length} messages (5 confirmations, 1 cancellation, ` +
-        `2 refunds), all simulated, ${withLink.length} with a link`;
+      return `${messages.length} messages (5 confirmations, 5 payments, ` +
+        `1 cancellation, 2 refunds), all simulated, ${withLink.length} ` +
+        "with a link";
     });
 
   const pageFor = async (messageId, bookingId) => {
@@ -360,17 +362,36 @@ try {
   });
 
   await step("SMS wording and length (simulated texts)", async () => {
-    const show = (m) => "  " +
-      m.text.replace("@@CUSTOMERLINKTOKEN@@@", "[private link]") +
-      `  [${m.segments} SMS part(s), ${m.encoding === "unicode" ?
-        "Unicode" : "standard"}, ${m.units} characters]`;
+    const show = ([title, m]) => [`  --- ${title} [${m.segments} SMS ` +
+      `part(s), ${m.encoding === "unicode" ? "Unicode" : "standard"}, ` +
+      `${m.units} characters] ---`,
+    ...m.text.replace("@@CUSTOMERLINKTOKEN@@@", "[private link]")
+      .split("\n").map((line) => "  " + line)];
     const pick = (kind, id) => messages.filter((m) => m.kind === kind &&
-      (!id || m.bookingId === id));
-    report.push("", "SMS previews:",
-      ...[...pick("booking_confirmed", ids.kumar),
-        ...pick("booking_confirmed", ids.tamil),
-        ...pick("booking_cancelled"), ...pick("refund_recorded")].map(show),
-      "");
+      (!id || m.bookingId === id) && !m.resendOf);
+    // Earlier payment/refund first (more is still due or owed after it).
+    const byBalance = (list, done) => [...list].sort((a, b) =>
+      Number(a.text.includes(done)) - Number(b.text.includes(done)));
+    const [partPay, finalPay] = byBalance(pick("payment_received", ids.kumar),
+      "Balance Due: Rs. 0.00");
+    const [partRefund, finalRefund] = byBalance(pick("refund_recorded"),
+      "Refund complete");
+    expect(/Amount Received: Rs\. 1,000\.00\n[^]*Total Received: Rs\. 1,000\.00\nBalance Due: Rs\. 2,200\.00/
+      .test(partPay?.text) &&
+      /Amount Received: Rs\. 2,200\.00\n[^]*Total Received: Rs\. 3,200\.00\nBalance Due: Rs\. 0\.00/
+        .test(finalPay?.text), "payment SMS amounts");
+    expect(/Refund Returned: Rs\. 200\.00\n[^]*Refund Still Owed: Rs\. 300\.00/
+      .test(partRefund?.text) && /Refund Returned: Rs\. 300\.00\n[^]*Total Returned: Rs\. 500\.00\nRefund complete/
+      .test(finalRefund?.text), "refund SMS amounts");
+    report.push("", "SMS previews:", ...[
+      ["Unpaid booking", pick("booking_confirmed", ids.kumar)[0]],
+      ["Partial payment", partPay], ["Final payment", finalPay],
+      ["Tamil passenger (name stays on the customer page)",
+        pick("booking_confirmed", ids.tamil)[0]],
+      ["Cancellation, refund pending", pick("booking_cancelled")[0]],
+      ["Partial refund", partRefund], ["Final refund", finalRefund],
+    ].flatMap(show), "");
+    return "7 previews in the report; amounts checked";
   });
 
   await step("Preview screenshots of customer pages and documents",

@@ -1010,3 +1010,79 @@ local links are never shortened and need no digits.
 | Acceptance rehearsal | all steps passed |
 
 Nothing deployed; TinyURL not called; no SMS sent.
+
+### Customer-friendly SMS layout and payment messages (2026-12-08)
+
+**What changed**
+- New SMS layout agreed with ANR: a title ("Booking confirmed!",
+  "Thank you for your payment!", "Booking cancelled", "Refund
+  recorded"), a ruled block of facts, the link alone on its own line
+  under "View your booking:" / "View your receipt:", and "Thank you for
+  travelling with ANR!". Templates: functions/src/sms_text.ts; examples
+  in IMPLEMENTATION_PLAN.md ("SMS layout").
+- **New: one "Payment received" SMS per payment**, queued in the same
+  transaction as the payment. Its key is the immutable payment ID, so a
+  retried or double-tapped payment never creates a second message, and
+  of two payments recorded at once from the same balance only one is
+  saved and messaged. It shows Amount Received (this payment only),
+  Date, Method, Booking Total, Total Received (including this one) and
+  Balance Due, captured at the moment of payment: later payments never
+  change an earlier message.
+- Its link opens the customer page with **"Your payment"** first (that
+  payment's amount, receipt number, Print this receipt), above the full
+  booking and every receipt with the amounts as recorded.
+- Confirmation shows Booking Total / Amount Paid / Balance Due and
+  "Bookings: <company phone>" only when Settings → Company has a phone
+  (nothing invented; the local settings currently have no phone — enter
+  "077 93 93 967 / 076 01 62 610" there when ready; it also appears as
+  "Tel:" on the page and ticket). It is never called a receipt.
+- Cancellation: "Seats released", Amount Paid, "Refund Owed: … (not yet
+  returned)" or "Refund: none due (nothing was paid)". Refund: Refund
+  Returned (this time), Total Returned, Refund Still Owed / "Refund
+  complete: nothing more owed".
+- Optional "Earlier payments" block (latest 3 earlier payments) behind
+  `SMS_SHOW_EARLIER_PAYMENTS=true`; **off by default**.
+- Staff app: the message list shows "Payment received".
+
+**Length (honest estimates).** These messages are longer than before,
+so each costs more credits. Measured with a TinyURL link: confirmation
+379 characters (3 parts; 339 without the "Bookings:" line, still 3),
+payment 411 (3), cancellation 342 (3), refund 306 (2), payment with the
+optional earlier-payments block 540 (4). With the full local link they
+are all 3 parts. The app shows the estimate per message; Notify.lk may
+count differently. Amounts, references and the link are
+never cut; if a message would exceed Notify.lk's limit the optional
+block, then the rules and closing line, then the route are dropped. A
+Tamil/Sinhala route name would turn the whole message Unicode (6+ parts),
+so it is left out of the SMS and stays on the customer page.
+
+**Not verified yet:** how Notify.lk shows line breaks on a real phone
+(the controlled test checks it). Customer phones need the public HTTPS
+link; the local `http://127.0.0.1` and simulated `tinyurl.invalid` links
+only work for testing on this computer.
+
+**New tests:** exact layouts of all four message types; earlier-payments
+block off by default and limited to 3; Unicode route fallback never cuts
+amounts or the link; one message per payment, none for a retried
+payment, one for two concurrent payments from the same balance; amounts
+captured at payment time; delayed messages sent in order (payment
+receipt, then cancellation, with the unsent confirmation skipped); a
+payment link opens that payment's receipt with the full history;
+SMS-part estimates. Acceptance report (e2e/screenshots/
+acceptance-report.txt) previews: unpaid booking, partial and final
+payment, cancellation with refund pending, partial and final refund.
+
+| Suite | Result |
+|---|---|
+| Lint, Flutter analyze | clean |
+| Unit tests | 90 / 90 |
+| Emulator handler + rules tests | 160 / 160 |
+| Flutter tests | 69 / 69 |
+| HTTP with real sign-in tokens | 7 / 7 |
+| Real app in Chrome | 51 / 51 |
+| Acceptance rehearsal | all steps passed (13 simulated messages) |
+
+`functions/.env.local` had `SMS_MODE=test`; the automated runs switched
+it to simulated temporarily and restored it unchanged afterwards.
+
+Nothing deployed; TinyURL not called; no SMS sent.

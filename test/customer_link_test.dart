@@ -7,12 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('Staff never see the link token; the link state is explained', () {
     final m = SmsMessage('x', {
-      'text': 'ANR Travels: Booking X confirmed. Details: '
-          'https://book.example.lk/t/#${SmsMessage.linkMark}',
+      'text': 'Booking confirmed!\nANR Travels\nBooking: X\n'
+          'View your booking:\n'
+          'https://book.example.lk/t/#${SmsMessage.linkMark}\n\n'
+          'Thank you for travelling with ANR!',
       'linkState': 'pending', 'status': 'queued',
     });
-    expect(m.displayText, endsWith('Details: https://book.example.lk/t/#'
-        '[private link]'));
+    expect(m.displayText, contains('View your booking:\n'
+        'https://book.example.lk/t/#[private link]\n'));
     expect(m.linkLabel, contains('made when sent'));
     expect(SmsMessage('y', {'linkState': 'none',
       'linkOmittedReason': 'not_configured'}).linkLabel,

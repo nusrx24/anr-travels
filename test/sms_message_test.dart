@@ -65,6 +65,7 @@ void main() {
         .lengthLabel, startsWith('3 SMS parts (estimate; standard text'));
     expect(message({'resendOf': 'x'}).kindLabel,
         'Booking confirmation (resent copy)');
+    expect(messageKindLabel('payment_received'), 'Payment received');
   });
 
   test('Resend and review events read clearly in booking history', () {
