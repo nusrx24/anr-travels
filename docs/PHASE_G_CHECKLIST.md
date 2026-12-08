@@ -23,8 +23,8 @@ go / no-go (13). Production follows the same steps after staging passes.
       including after arrival, for confirmed bookings; cancelled
       bookings reject payments. On staging, check it once with a trip
       whose arrival time has passed.
-- [ ] Company phone, address, footer and logo for confirmations
-      (logo slot ready in Settings; text heading used until then).
+- [x] Logo supplied (branding/anr_logo_settings.jpg; set in Settings).
+- [ ] Company phone, address and footer for confirmations.
 - [x] Customer confirmation links: REQUIRED for launch (built locally;
       see §14).
 - [ ] **Hosting domain** for the app and customer links (outstanding;

@@ -10,7 +10,13 @@ is never touched. Stops unless text messages are SIMULATED. Saves
 `e2e/screenshots/acceptance-report.txt`, preview images
 `preview-*.png` and an A5 `preview-print-confirmation.pdf`.
 
-Last run: 2026-12-08, **all 16 steps passed**.
+Last run: 2026-12-08, **all steps passed** (17 with the logo).
+
+With the supplied logo (PowerShell, from `e2e`):
+`$env:ACCEPTANCE_LOGO_FILE = (Resolve-Path ..\branding\anr_logo_settings.jpg).Path`
+then `npm run acceptance`. The confirmation and receipts are also saved
+as A5 PDFs and rendered back to images in colour and grayscale
+(`preview-print-*-pdf.png` / `-pdf-bw.png`).
 
 | # | Step | Result |
 |---|---|---|
@@ -40,8 +46,8 @@ the SMS when it is the only reason (it is on the customer page): 2 parts.
 Start the emulators with Hosting and the app (PROJECT_STATUS.md, latest
 section, or docs/TESTING.md §2 and §13).
 
-- [ ] Owner: More → Settings: company name shows as the heading; leave the
-      logo empty (no official logo yet).
+- [ ] Owner: More → Settings: the ANR logo is shown under Logo; phone and
+      address are empty (not supplied yet).
 - [ ] Owner opens a trip; a coworker with "Create bookings" and "Record
       customer payments" books two seats.
 - [ ] Booking details → Text messages → **Open test customer page**: the

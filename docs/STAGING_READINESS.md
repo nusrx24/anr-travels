@@ -19,7 +19,9 @@ controlled Notify.lk test. **Nothing is online yet.**
 - Notify.lk paid account and an **approved ANR sender ID**.
 
 ### 2. Business assets (ANR)
-- Official **logo** (PNG, JPEG or WebP, at most 150 KB).
+- Official **logo**: SUPPLIED (2026-12-08). Optimized copy
+  `branding/anr_logo_settings.jpg` (92 KB) set in local Settings → Logo;
+  upload the same file in Settings on staging/production.
 - Official **phone number**.
 - Official **address**.
 - **Footer** text for confirmations (optional; e.g. boarding advice).

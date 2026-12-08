@@ -893,3 +893,22 @@ Reports reconciled with receipts (received Rs. 6,100 = cash 3,100 + bank
 footer text (optional). Until supplied, they are simply left off.
 
 Staging readiness: docs/STAGING_READINESS.md.
+
+### ANR logo supplied (2026-12-08)
+
+- Original kept unchanged: `anr_logo.jpg` (1080 x 1207, 165 KB; not in
+  Git).
+- Optimized copy: `branding/anr_logo_settings.jpg` (600 x 671, 92 KB,
+  same proportions and artwork; high-quality downscale, JPEG quality 88).
+- Applied through the existing Settings → Logo field to the local
+  emulator's company settings (business name "ANR Travels"; phone,
+  address and footer left blank until supplied). A safety export was made
+  first; bookings and payments untouched.
+- Verified: customer page, booking confirmation and payment receipts
+  (actual A5 PDFs, colour and grayscale) and the staff ticket PDFs. The
+  logo is about 15 mm in print beside a readable "ANR TRAVELS" heading;
+  one page each; Tamil/Sinhala unaffected.
+- Runs: acceptance rehearsal all steps passed (with logo); browser
+  suite 50 / 50 (with logo on the staff tickets).
+
+**Still missing business assets:** phone number, address, footer text.

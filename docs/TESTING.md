@@ -49,6 +49,9 @@ npm run build-app   # builds a test copy of the app (about 1 minute)
 npm run ui          # drives the app in Chrome: expect "50 UI checks passed"
 npm run acceptance  # a rehearsed working day: "ALL STEPS PASSED"
                     # (docs/ACCEPTANCE_CHECKLIST.md)
+# Optional, with the logo: set $env:ACCEPTANCE_LOGO_FILE (rehearsal) or
+# $env:E2E_LOGO_FILE (staff ticket PDFs in npm run ui) to the full path
+# of branding\anr_logo_settings.jpg first.
 # Both refuse to start if functions\.env.local sets SMS_MODE=test.
 ```
 
