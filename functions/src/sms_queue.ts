@@ -309,7 +309,8 @@ export type Claim =
   | {claimed: true; attemptId: string; bookingKey: string;
       request: {to: string; text: string; unicode: boolean};
       /** The full customer link in the text, if any (never stored). */
-      longUrl?: string; linkBase?: string};
+      longUrl?: string; linkBase?: string; linkId?: string;
+      reusedShortLink?: boolean};
 
 /**
  * Claim a due message for one send attempt (or settle it without sending).
@@ -350,6 +351,15 @@ export async function claimMessage(db: Firestore, id: string,
     const hasLink = String(m.text ?? "").includes(LINK_MARK);
     const trip = hasLink ? (await tx.get(db.collection("trips")
       .doc(m.tripId))).data() : undefined;
+    // A retry reuses the short link of an earlier attempt of THIS message
+    // (server-only record) while its customer link is still valid.
+    const memo = hasLink ? (await tx.get(db.collection("message_links")
+      .doc(id))).data() : undefined;
+    const memoLink = typeof memo?.linkId === "string" ? (await tx.get(
+      db.collection("customer_links").doc(memo.linkId))).data() : undefined;
+    const reusable = !!memoLink && !memoLink.revokedAt &&
+      memoLink.expiresAt instanceof Timestamp &&
+      memoLink.expiresAt.toMillis() > now && typeof memo?.shortUrl === "string";
     const decision = decide(m, booking, deps, sentToday, now);
     const at = Timestamp.fromMillis(now);
     if ("stop" in decision) {
@@ -364,13 +374,27 @@ export async function claimMessage(db: Firestore, id: string,
     let link: Record<string, unknown> = {};
     let longUrl: string | undefined;
     let usedBase: string | undefined;
+    let linkId: string | undefined;
+    let reused = false;
     if (hasLink) {
       // Re-check the address for the mode it is sent in.
       if (!linkBase(baseInText(text) ?? "", deps.config.mode).base) {
         text = withoutLink(text);
         link = {linkState: "omitted",
           linkOmittedReason: "address_not_allowed"};
+      } else if (reusable) {
+        // Same link and short link as the earlier attempt: no new link and
+        // no second shortening.
+        const base = baseInText(text) as string;
+        text = text.split(linkFor(base, LINK_MARK)).join(memo?.shortUrl);
+        linkId = memo?.linkId;
+        reused = true;
+        link = {linkState: "created", linkId};
       } else {
+        const base = baseInText(text) as string;
+        // Sent as a short link? Then opening it also needs the last 4
+        // digits of the mobile number (see customer_page.ts).
+        const willShorten = !!deps.shortener?.(base);
         const token = newToken();
         const hash = tokenHash(token);
         const tripEnd = trip?.arrivalAt instanceof Timestamp ?
@@ -380,10 +404,12 @@ export async function claimMessage(db: Firestore, id: string,
         tx.create(db.collection("customer_links").doc(hash), {
           tripId: m.tripId, bookingId: m.bookingId, bookingKey,
           source: "sms", messageId: id, createdAt: at, expiresAt,
+          verify: willShorten ? "phone_last4" : null,
           revokedAt: null, testOnly: demoData()});
         text = withToken(text, token); // the token is not stored anywhere
         usedBase = baseInText(text) ?? undefined;
         longUrl = usedBase ? linkFor(usedBase, token) : undefined;
+        linkId = hash;
         link = {linkState: "created", linkId: hash, linkExpiresAt: expiresAt};
       }
     }
@@ -393,7 +419,8 @@ export async function claimMessage(db: Firestore, id: string,
       // phone would have received (including the private link), so the
       // owner can open it. Never written for real sends; server-only.
       tx.set(db.collection("simulated_inbox").doc(id), {text, bookingKey,
-        attemptId, at, longUrl: longUrl ?? null, testOnly: true});
+        attemptId, at, testOnly: true,
+        ...(reused ? {} : {longUrl: longUrl ?? null})}, {merge: true});
     }
     tx.update(ref, {...link, status: "processing", statusReason: null,
       attemptId,
@@ -408,7 +435,8 @@ export async function claimMessage(db: Firestore, id: string,
     }
     return {claimed: true, attemptId, bookingKey, request: {
       to: decision.send, text,
-      unicode: m.encoding === "unicode"}, longUrl, linkBase: usedBase};
+      unicode: m.encoding === "unicode"}, longUrl, linkBase: usedBase,
+    linkId, reusedShortLink: reused};
   });
 }
 
@@ -430,6 +458,8 @@ export async function finishAttempt(db: Firestore, id: string,
   return db.runTransaction(async (tx) => {
     const m = (await tx.get(ref)).data();
     if (!m || m.attemptId !== attemptId) return "stale";
+    const memoRef = db.collection("message_links").doc(id);
+    const memo = (await tx.get(memoRef)).data();
     // A real answer that arrives after the lease ran out still wins over
     // "interrupted" (it is better information), but never over a review.
     const interrupted = m.status === "unknown" &&
@@ -455,8 +485,12 @@ export async function finishAttempt(db: Firestore, id: string,
     }
     // Not sent (refused, or retried later with a new link): withdraw the
     // link created for this attempt.
+    // A retry that will reuse this link and short link keeps them.
+    const keepForRetry = outcome.result === "retry" &&
+      attempts < MAX_ATTEMPTS && memo?.linkId === m.linkId;
     if ((outcome.result === "retry" || outcome.result === "failed") &&
-        typeof m.linkId === "string") {
+        typeof m.linkId === "string" && !keepForRetry) {
+      if (memo) tx.delete(memoRef);
       tx.update(db.collection("customer_links").doc(m.linkId),
         {revokedAt: at, revokeReason: "message_not_sent"});
       update = {...update, linkId: null, linkState: "withdrawn_not_sent"};
@@ -489,7 +523,8 @@ export async function processMessage(db: Firestore, id: string,
     // Short link, outside any transaction and just before sending. On any
     // problem the full customer link is sent instead (never blocked).
     let request = claim.request;
-    let short: Record<string, unknown> = {shortLinkState: "not_used"};
+    let short: Record<string, unknown> = claim.reusedShortLink ?
+      {shortLinkState: "reused"} : {shortLinkState: "not_used"};
     const shortener = claim.longUrl && claim.linkBase && deps.shortener ?
       deps.shortener(claim.linkBase) : null;
     if (claim.longUrl && shortener) {
@@ -503,9 +538,18 @@ export async function processMessage(db: Firestore, id: string,
         request = {...request,
           text: request.text.split(claim.longUrl).join(result.url)};
         short = {shortLinkState: "shortened", shortLinkBy: shortener.name};
+        // Server-only, never logged: lets a retry reuse this short link.
+        await db.collection("message_links").doc(id).set({
+          linkId: claim.linkId, shortUrl: result.url,
+          createdAt: Timestamp.now(), testOnly: demoData()});
       } else {
         short = {shortLinkState: "failed_full_link_sent",
           shortLinkBy: shortener.name, shortLinkProblem: result.code};
+        // The full 128-bit link is sent instead: no extra check needed.
+        if (claim.linkId) {
+          await db.collection("customer_links").doc(claim.linkId)
+            .update({verify: null});
+        }
         // Only the reason: never the links or the token.
         logger.warn("Short link not created", {messageId: id,
           code: result.code});

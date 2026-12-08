@@ -10,6 +10,7 @@
 //     --dart-define=ENABLE_SEMANTICS=true
 // Then: cd e2e; npm run ui
 import http from "node:http";
+import {createHash} from "node:crypto";
 import {readFile, mkdir, writeFile} from "node:fs/promises";
 import {extname, join, normalize} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -957,6 +958,34 @@ try {
     await see("Link not valid");
     await page.goto(fathimaLink.replace(/#.*$/, "#" + "A".repeat(22)));
     await see("Link not valid");
+    page = phonePage;
+  });
+
+  await check("customer-page-short-link-asks-for-phone-digits", async () => {
+    page = customerPage;
+    const next = (await db.collectionGroup("bookings")
+      .where("passengerName", "==", "Next Passenger").get()).docs[0];
+    const ownerToken = await signIn(email, password);
+    const made = await callHttp("createCustomerLink", {
+      tripId: next.get("tripId"), bookingId: next.id,
+      requestId: "sl" + tag}, ownerToken);
+    // As if this link had been sent as a short link.
+    await db.collection("customer_links").doc(createHash("sha256")
+      .update(made.token).digest("hex")).update({verify: "phone_last4"});
+    await page.goto(fathimaLink.replace(/#.*$/, "#" + made.token));
+    await see("Confirm it is you");
+    await snap("customer-page-phone-digits");
+    const shown = await page.evaluate(() => document.body.innerText);
+    if (shown.includes("Next Passenger")) {
+      throw new Error("Booking shown before the digits were entered.");
+    }
+    await page.fill("#last4", "0000");
+    await page.click("button[type=submit]");
+    await see(/Those digits do not match\. Attempts left: 4\./);
+    await page.fill("#last4", "8888"); // 0779998888
+    await page.click("button[type=submit]");
+    await see("Next Passenger");
+    await see("CONFIRMED");
     page = phonePage;
   });
 

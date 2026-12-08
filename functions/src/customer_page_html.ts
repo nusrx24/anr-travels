@@ -67,6 +67,10 @@ button.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
 button.link{border:0;padding:2px 0;color:var(--brand);text-decoration:underline;
 background:none;margin:0}
 .foot{font-size:.85rem;color:var(--muted);margin:8px 2px}
+label{display:block;font-weight:700;margin:12px 0 4px}
+input{font:inherit;font-size:1.3rem;letter-spacing:.3em;width:8ch;
+padding:8px 10px;border:1.5px solid #9aa3ad;border-radius:10px}
+.msg{color:var(--bad);font-weight:600;min-height:1.5em}
 #docs{display:none}
 .doc{max-width:640px;margin:0 auto}
 .doc .brand{background:none;color:#000;border-radius:0;padding:0 0 8px;
@@ -92,6 +96,8 @@ button{display:none}}
 const SCRIPT = `
 (function () {
   var token = decodeURIComponent((location.hash || "").slice(1));
+  // Last 4 phone digits for short links: kept in memory only.
+  var check = "";
   var views = document.querySelectorAll("[data-view]");
   function show(name) {
     for (var i = 0; i < views.length; i++) {
@@ -302,15 +308,35 @@ const SCRIPT = `
     fetch(location.pathname, {method: "POST", cache: "no-store",
       credentials: "omit", referrerPolicy: "no-referrer",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({token: token})})
+      body: JSON.stringify(check ? {token: token, check: check} :
+        {token: token})})
       .then(function (r) {
         if (r.status === 429) { show("busy"); return null; }
+        if (r.status === 401) {
+          return r.json().then(function (b) { askDigits(b); return null; });
+        }
         if (!r.ok) { show("invalid"); return null; }
         return r.json();
       })
       .then(function (v) { if (v) { render(v); show("booking"); } })
       .catch(function () { show("offline"); });
   }
+  function askDigits(b) {
+    check = "";
+    document.getElementById("verify-msg").textContent =
+      b && b.error === "verification_failed" ? "Those digits do not " +
+        "match. Attempts left: " + b.attemptsLeft + "." : "";
+    show("verify");
+    var input = document.getElementById("last4");
+    input.value = "";
+    input.focus();
+  }
+  document.getElementById("verify-form").addEventListener("submit",
+    function (e) {
+      e.preventDefault();
+      check = document.getElementById("last4").value.trim();
+      load();
+    });
   document.querySelectorAll("[data-action=retry]").forEach(function (b) {
     b.addEventListener("click", load);
   });
@@ -319,6 +345,7 @@ const SCRIPT = `
   // leave the previous booking on screen.
   window.addEventListener("hashchange", function () {
     token = decodeURIComponent((location.hash || "").slice(1));
+    check = "";
     document.getElementById("booking").textContent = "";
     document.getElementById("docs").textContent = "";
     load();
@@ -348,6 +375,15 @@ export function pageHtml(nonce: string): string {
 <section class="card" data-view="invalid" hidden><h1>Link not valid</h1>
 <p>This link is not valid, has expired or was replaced. Please contact the
 bus company for your booking details.</p></section>
+<section class="card" data-view="verify" hidden><h1>Confirm it is you</h1>
+<p>For your privacy, enter the last 4 digits of the mobile number this
+message was sent to.</p>
+<form id="verify-form"><label for="last4">Last 4 digits</label>
+<input id="last4" inputmode="numeric" autocomplete="off" maxlength="4"
+pattern="[0-9]{4}" required>
+<p id="verify-msg" class="msg" role="status"></p>
+<button type="submit" class="primary">View my booking</button></form>
+</section>
 <section class="card" data-view="busy" hidden><h1>Please wait</h1>
 <p>Too many requests. Please try again in a minute.</p>
 <button type="button" data-action="retry">Try again</button></section>

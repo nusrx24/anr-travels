@@ -8,11 +8,15 @@
 // - If shortening fails, the full customer link is sent instead: the
 //   message is never blocked and never carries a broken link.
 //
-// TinyURL (OpenAPI spec 2.4.2, server https://api.tinyurl.com): POST
-// /create with "Authorization: Bearer <token>" and JSON {url, domain};
-// the short link is data.tiny_url and code 0 means OK; documented errors
-// 401, 405, 422 and 5xx. No expiry is sent (format and plan limits are
-// unclear); the app's own link expiry and revocation still apply.
+// TinyURL, per its official OpenAPI file (tinyurl.com/openapi/v2.json,
+// 2.4.2) and help pages: POST https://api.tinyurl.com/create with
+// "Authorization: Bearer <token>" (token with the "Create TinyURL"
+// permission) and JSON {url, domain}; the short link is data.tiny_url and
+// code 0 means OK; documented errors 401, 405, 422 and 5xx (no rate limit
+// documented). expires_at, tags and description are paid-plan only and are
+// not sent; free-plan links never expire and cannot be deleted, so access
+// is controlled by the app's own link (expiry, revocation and, for short
+// links, the phone-digits check).
 //
 // Privacy: TinyURL stores the full customer link (with its token) as the
 // redirect target, and anyone with the short link can open the page. The
@@ -93,9 +97,12 @@ export function tinyUrlShortener(o: {token: string; timeoutMs?: number;
         return {ok: false, code: name === "TimeoutError" ||
           name === "AbortError" ? "timeout" : "unreachable"};
       }
+      // 401: token not accepted; 405 (documented "PermissionDenied"): the
+      // token lacks the "Create TinyURL" permission.
       if (status === 401 || status === 403) {
         return {ok: false, code: "not_authorized"};
       }
+      if (status === 405) return {ok: false, code: "not_permitted"};
       if (status === 422) return {ok: false, code: "rejected"};
       if (status === 429) return {ok: false, code: "rate_limited"};
       if (status >= 500) return {ok: false, code: "unavailable"};

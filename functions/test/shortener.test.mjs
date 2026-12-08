@@ -79,6 +79,7 @@ test('TinyURL problems are reported, never a doubtful short link',
     const cases = [
       [() => reply(401, {code: 1}), 'not_authorized'],
       [() => reply(403, {code: 3}), 'not_authorized'],
+      [() => reply(405, {code: 4}), 'not_permitted'],
       [() => reply(422, {code: 5, errors: ['bad url']}), 'rejected'],
       [() => reply(429, 'slow'), 'rate_limited'],
       [() => reply(500, 'x'), 'unavailable'],

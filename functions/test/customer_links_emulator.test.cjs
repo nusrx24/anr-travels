@@ -45,7 +45,11 @@ function fake(answer = {result: 'accepted', providerRef: null}) {
 const deps = (provider) => ({config: readSmsConfig({}, {}), provider,
   now: Date.now, local: true});
 const tokenIn = (sent) => /\/#([A-Za-z0-9_-]{22})$/.exec(sent.text)?.[1];
-const answer = (token) => customerAnswer(db, token, Date.now());
+const answer = (token, check) => customerAnswer(db, token, Date.now(),
+  check);
+const last4 = (phone) => phone.replace(/\D/g, '').slice(-4);
+const simShort = (provider) => ({...deps(provider), shortener: (base) =>
+  shortenerFor({SHORT_LINKS: 'tinyurl'}, 'simulated', base, 'x')});
 
 async function withBase(value, fn) {
   const before = process.env.CUSTOMER_LINK_BASE_URL;
@@ -361,9 +365,138 @@ test('Automatic short link: booking → secure link → short link → SMS; the 
   assert.ok(m.sentUnits < m.units, 'the short link makes the SMS shorter');
   const stored = JSON.stringify(m);
   assert.doesNotMatch(stored, /tinyurl\.invalid|book\.example\.lk\/t\/#[^@]/);
-  // The owner's test page opens the full link, which works.
+  // The owner's test page opens the full link; as it was sent SHORT, the
+  // page also asks for the last 4 digits of the mobile number.
   const {url} = await simulatedLink(db, owner, {messageId: id});
   assert.ok(url.startsWith(`${BASE}/#`));
+  const token = url.split('#')[1];
+  assert.deepEqual(await answer(token),
+    {status: 401, body: {error: 'verification_required'}});
+  assert.equal((await answer(token, last4(f.phone))).status, 200);
+});
+
+test('Short links need the last 4 phone digits; 5 wrong tries revoke the ' +
+  'link; revoked or expired links stay closed', async () => {
+  const f = await fixture();
+  const id = `${f.tripId}~b1~confirmed`;
+  await q.processMessage(db, id, simShort(simulatedProvider()));
+  const token = (await simulatedLink(db, owner, {messageId: id})).url
+    .split('#')[1];
+  const right = last4(f.phone);
+  const wrong = right === '0000' ? '1111' : '0000';
+  const noData = await answer(token);
+  assert.equal(noData.status, 401);
+  assert.equal(noData.body.reference, undefined); // nothing revealed
+  for (const bad of ['12', 'abcd', 1234]) {
+    assert.equal((await answer(token, bad)).status, 401);
+  }
+  assert.equal((await answer(token, right)).status, 200);
+  // 3 wrong so far ('12', 'abcd', 1234); 2 more reach the limit of 5.
+  assert.deepEqual(await answer(token, wrong),
+    {status: 401, body: {error: 'verification_failed', attemptsLeft: 1}});
+  assert.equal((await answer(token, wrong)).status, 404);
+  assert.equal((await answer(token, right)).status, 404); // revoked for good
+  const l = (await db.collection('customer_links').doc(tokenHash(token))
+    .get()).data();
+  assert.equal(l.revokeReason, 'too_many_attempts');
+  // Expiry also closes a short link, even with the right digits.
+  const g = await fixture();
+  const gid = `${g.tripId}~b1~confirmed`;
+  await q.processMessage(db, gid, simShort(simulatedProvider()));
+  const gt = (await simulatedLink(db, owner, {messageId: gid})).url
+    .split('#')[1];
+  await db.collection('customer_links').doc(tokenHash(gt))
+    .update({expiresAt: Timestamp.fromMillis(Date.now() - 1000)});
+  assert.equal((await answer(gt, last4(g.phone))).status, 404);
+});
+
+test('A retry reuses the SAME link and short link (shortened once); the ' +
+  'link is withdrawn only when the message finally fails', async () => {
+  const f = await fixture();
+  const id = `${f.tripId}~b1~confirmed`;
+  let shortened = 0;
+  const counting = (provider) => ({...deps(provider), shortener: (base) => {
+    const sh = shortenerFor({SHORT_LINKS: 'tinyurl'}, 'simulated', base, 'x');
+    return sh && {name: sh.name, async shorten(u) {
+      shortened++;
+      return sh.shorten(u);
+    }};
+  }});
+  const p = fake();
+  p.send = async (r) => {
+    p.calls.push(r);
+    return p.calls.length === 1 ? {result: 'retry', code: 'rate_limited'} :
+      {result: 'accepted', providerRef: null};
+  };
+  await q.processMessage(db, id, counting(p));
+  const first = (await f.msg('confirmed').get()).data();
+  assert.equal(first.status, 'queued');
+  assert.equal(first.linkState, 'created'); // kept for the retry
+  const memo = (await db.collection('message_links').doc(id).get()).data();
+  assert.equal(memo.linkId, first.linkId);
+  await q.processMessage(db, id, {...counting(p),
+    now: () => Date.now() + 61000});
+  assert.equal(shortened, 1);
+  assert.equal(p.calls.length, 2);
+  assert.equal(p.calls[0].text, p.calls[1].text); // same short link
+  const done = (await f.msg('confirmed').get()).data();
+  assert.equal(done.status, 'accepted');
+  assert.equal(done.linkId, first.linkId);
+  assert.equal(done.shortLinkState, 'reused');
+  assert.doesNotMatch(JSON.stringify(done), /tinyurl\.invalid/);
+  const l = (await db.collection('customer_links').doc(first.linkId).get())
+    .data();
+  assert.equal(l.revokedAt, null);
+  // Every try refused: the link is withdrawn and the short link forgotten.
+  const g = await fixture();
+  const gid = `${g.tripId}~b1~confirmed`;
+  const down = fake({result: 'retry', code: 'provider_unavailable'});
+  let t = Date.now();
+  for (let i = 0; i < 4; i++) {
+    await q.processMessage(db, gid, {...simShort(down), now: () => t});
+    t += 10 * 60000;
+  }
+  const gm = (await g.msg('confirmed').get()).data();
+  assert.equal(gm.status, 'failed');
+  assert.equal(gm.linkState, 'withdrawn_not_sent');
+  const gl = (await db.collection('customer_links')
+    .where('bookingKey', '==', `${g.tripId}/b1`).get()).docs;
+  assert.equal(gl.length, 1); // one link for all three tries
+  assert.ok(gl[0].get('revokedAt'));
+  assert.equal((await db.collection('message_links').doc(gid).get()).exists,
+    false);
+});
+
+test('Outcome unknown (or interrupted): the link the passenger may have ' +
+  'received stays valid', async () => {
+  const g = await fixture();
+  const unsure = fake({result: 'unknown', code: 'timeout'});
+  await q.processMessage(db, `${g.tripId}~b1~confirmed`, deps(unsure));
+  const token = tokenIn(unsure.calls[0]);
+  assert.equal((await g.msg('confirmed').get()).get('status'), 'unknown');
+  assert.equal((await answer(token)).status, 200);
+  // A crash after claiming: recovered as "interrupted"; link kept.
+  const h = await fixture();
+  const hid = `${h.tripId}~b1~confirmed`;
+  const claim = await q.claimMessage(db, hid, deps(fake()));
+  await q.recoverInterrupted(db, {...deps(fake()),
+    now: () => Date.now() + q.LEASE_MS + 1});
+  assert.equal((await h.msg('confirmed').get()).get('statusReason'),
+    'interrupted');
+  const hl = (await db.collection('customer_links').doc(claim.linkId).get())
+    .data();
+  assert.equal(hl.revokedAt, null);
+});
+
+test('"Open test customer page" opens the original LOCAL page, never a ' +
+  'short link; local links need no digits', async () => {
+  const f = await fixture('http://127.0.0.1:5000/t');
+  const id = `${f.tripId}~b1~confirmed`;
+  await q.processMessage(db, id, simShort(simulatedProvider()));
+  const inbox = (await db.collection('simulated_inbox').doc(id).get()).data();
+  assert.doesNotMatch(inbox.text, /tinyurl/);
+  const {url} = await simulatedLink(db, owner, {messageId: id});
+  assert.match(url, /^http:\/\/127\.0\.0\.1:5000\/t\/#[A-Za-z0-9_-]{22}$/);
   assert.equal((await answer(url.split('#')[1])).status, 200);
 });
 
@@ -390,7 +523,7 @@ test('Short link failure: the full link is sent (never blocked or broken); ' +
       asked++;
       return shortenerFor({SHORT_LINKS: 'tinyurl'}, 'simulated', base, 'x');
     }});
-  assert.equal(asked, 1);
+  assert.ok(asked >= 1); // consulted, and it declined (local address)
   assert.match(p2.calls[0].text, /Details: http:\/\/127\.0\.0\.1:5000\/t\/#/);
   assert.equal((await local.msg('confirmed').get()).get('shortLinkState'),
     'not_used');

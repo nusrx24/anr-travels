@@ -13,6 +13,7 @@ import {belongsHere} from "./environment";
 import {isLocalDemo} from "./guards";
 
 export const RATE_LIMIT_PER_MINUTE = 20;
+export const MAX_CHECKS = 5;
 export const GLOBAL_LIMIT_PER_MINUTE = 300;
 
 const ms = (v: unknown): number | null =>
@@ -22,17 +23,24 @@ const ms = (v: unknown): number | null =>
  * The customer view for a token, or a uniform "not valid" answer (the same
  * for unknown, malformed, expired, revoked and other-environment links, so
  * the answer reveals nothing).
+ *
+ * A link that was sent as a SHORT link (verify "phone_last4") also needs
+ * the last 4 digits of the booking's mobile number: a third-party short
+ * code may be far easier to guess than the token, and free TinyURL links
+ * cannot be deleted. Five wrong answers revoke that link for good.
  * @param {Firestore} db Firestore.
  * @param {unknown} token Token from the request body.
  * @param {number} now Now.
+ * @param {unknown} check Last 4 phone digits, when asked for.
  * @return {Promise<Object>} HTTP status and JSON body.
  */
 export async function customerAnswer(db: Firestore, token: unknown,
-  now: number): Promise<{status: number; body: Record<string, unknown>}> {
+  now: number, check?: unknown):
+  Promise<{status: number; body: Record<string, unknown>}> {
   const invalid = {status: 404, body: {error: "invalid_link"}};
   if (typeof token !== "string" || !TOKEN_PATTERN.test(token)) return invalid;
-  const link = (await db.collection("customer_links")
-    .doc(tokenHash(token)).get()).data();
+  const linkRef = db.collection("customer_links").doc(tokenHash(token));
+  const link = (await linkRef.get()).data();
   const expires = ms(link?.expiresAt);
   if (!link || link.revokedAt || expires === null || expires <= now ||
       !belongsHere(link) || typeof link.tripId !== "string" ||
@@ -47,6 +55,28 @@ export async function customerAnswer(db: Firestore, token: unknown,
     db.collection("settings").doc("company").get()]);
   const b = booking.data();
   if (!b || !belongsHere(b)) return invalid;
+  if (link.verify === "phone_last4") {
+    if (check === undefined || check === null || check === "") {
+      return {status: 401, body: {error: "verification_required"}};
+    }
+    const digits = String(b.phone ?? "").replace(/\D/g, "").slice(-4);
+    const right = typeof check === "string" && /^\d{4}$/.test(check) &&
+      digits.length === 4 && check === digits;
+    if (!right) {
+      // Counted in a transaction, so parallel guesses cannot exceed it.
+      const left = await db.runTransaction(async (tx) => {
+        const now2 = (await tx.get(linkRef)).data();
+        if (!now2 || now2.revokedAt) return 0;
+        const failed = Number(now2.failedChecks ?? 0) + 1;
+        tx.update(linkRef, failed >= MAX_CHECKS ? {failedChecks: failed,
+          revokedAt: Timestamp.fromMillis(now),
+          revokeReason: "too_many_attempts"} : {failedChecks: failed});
+        return Math.max(0, MAX_CHECKS - failed);
+      });
+      return left === 0 ? invalid :
+        {status: 401, body: {error: "verification_failed", attemptsLeft: left}};
+    }
+  }
   const t = trip.data();
   return {status: 200, body: customerView({
     nowMs: now, linkExpiresMs: expires, company: company.data(),
@@ -143,7 +173,8 @@ export const customerPage = onRequest({
   const body = req.body && typeof req.body === "object" ? req.body : {};
   try {
     const answer = await customerAnswer(getFirestore(),
-      (body as Record<string, unknown>).token, Date.now());
+      (body as Record<string, unknown>).token, Date.now(),
+      (body as Record<string, unknown>).check);
     res.status(answer.status).json(answer.body);
   } catch {
     res.status(500).json({error: "unavailable"});

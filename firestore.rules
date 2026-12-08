@@ -216,6 +216,10 @@ service cloud.firestore {
     match /simulated_inbox/{messageId} {
       allow read, write: if false;
     }
+    // Short link of a message, kept so a retry reuses it. Server-only.
+    match /message_links/{messageId} {
+      allow read, write: if false;
+    }
     match /bus_assignment_locks/{busId} {
       allow read, write: if false;
     }
