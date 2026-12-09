@@ -474,13 +474,51 @@ phone without signing in and sees the booking and billing details.
 Remaining: hosting domain decision; enable and verify on staging with a
 real phone before launch (docs/PHASE_G_CHECKLIST.md §14).
 
+## Customer demonstration and scope approval (NEXT; before staging and launch)
+
+Order agreed with ANR (2026-12-09): **proposal demonstration → ANR scope
+approval → staging activation → pilot → launch.** Details, commands and
+the presentation script: docs/PROPOSAL_DEMO.md.
+
+Completed (local, 2026-12-09):
+- Separate demo dataset (`demo-data`, built by `scripts/demo-build.ps1`
+  on isolated ports; two demo logins, password typed hidden, never in a
+  tracked file); sessions save to `demo-session`; `emulator-backup`
+  untouched. "DEMONSTRATION" label on the app and the customer page.
+- ANR-branded staff interface: shared navy/blue/cyan theme, logo in the
+  header and on sign-in, 48 dp touch targets, seat states with colour +
+  icon + text (legend; screen-reader labels "Seat 03, available").
+- Trips list: upcoming trips first, soonest at the top.
+- Android demo build (debug APK, `ANR Travels`, logo icon): fixed the
+  Firebase "duplicate-app" start-up failure (google-services plugin
+  removed; settings come from Dart), local-emulator HTTP allowed in
+  debug/profile builds only, `adb reverse` for emulator and USB phone,
+  predictive back enabled, content kept above the system navigation bar,
+  light status-bar icons, receipts open in the phone's browser
+  (url_launcher). Checked on an Android 17 (API 37) emulator.
+- Real-SMS presentation mode (`demo-start.ps1 -Sms real`): Notify.lk test
+  mode, approved number only, limit 2, owner approval per message with
+  exact text and part estimate; rehearsals stay simulated.
+- Automated click-through rehearsal of the presentation script
+  (`e2e/demo_rehearsal.mjs`) and Android checks (`e2e/android_check.mjs`).
+
+Pending:
+- Owner: regenerate the Notify.lk API key (the current one appears in
+  chat history) and confirm the balance unit; rehearse; present.
+- Exact Android 16 (API 36) check: on the owner's phone or an API 36
+  emulator image (~1.5 GB download, not installed).
+- After the presentation: ANR's scope decision (section 4 of
+  docs/PROPOSAL_DEMO.md), then staging activation (below).
+
 ## Phase G — pilot preparation
 
-- **PRIORITY (ANR, 2026-12-09), before Android, desktop or more visual
-  work:** the real SMS → TinyURL → customer receipt flow on a staging
-  project (`<id>.web.app`), with one owner-approved test SMS opened on
-  the owner's phone over mobile data. Code and scripts prepared locally;
-  steps in docs/STAGING_RUNBOOK.md. Complete only when the owner receives
+- **Staging (PAUSED 2026-12-09 for the proposal demonstration; resumes
+  after ANR's approval):** the real SMS → TinyURL → customer receipt flow
+  on `anr-travels-staging` (`<id>.web.app`), with one owner-approved test
+  SMS opened on the owner's phone over mobile data. Code and scripts
+  prepared; project created (Spark plan, empty database, rules and
+  indexes only); steps in docs/STAGING_RUNBOOK.md; minimum setup and
+  costs in docs/PROPOSAL_DEMO.md §5. Complete only when the owner receives
   the SMS and its TinyURL opens the correct receipt.
 
 - Replace the `testOnly === true` checks with an explicit environment mode

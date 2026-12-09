@@ -1178,3 +1178,84 @@ Notify.lk result and credits will be recorded separately after the test.
 | HTTP with real sign-in tokens | 7 / 7 |
 | Real app in Chrome | 51 / 51 |
 | Staging web build compiles (refuses to start without staging settings) | yes |
+
+### Proposal demonstration: branded UI, Android build, real-SMS mode (2026-12-09)
+
+ANR's order: **proposal demonstration → scope approval → staging → launch.**
+Staging is paused (project `anr-travels-staging` exists on the free Spark
+plan unless the Blaze upgrade was completed; only an empty database with
+rules and indexes is deployed, so nothing billable runs). Guide:
+docs/PROPOSAL_DEMO.md.
+
+**Demo dataset.** `scripts/demo-build.ps1` builds `demo-data` on isolated
+emulator ports (two sample coaches, 14 trips over 7 days, 5 sample
+bookings, ANR details and logo); one demo password typed hidden, never in
+a tracked file. `scripts/demo-start.ps1` runs it (saves to
+`demo-session`); `emulator-backup` is never used. A first attempt
+exported the WORKING emulators by mistake (`--export-on-exit` found their
+hub): that copy was deleted, nothing was written to the working data, and
+the builder now exports from its own hub only.
+
+**Branded staff interface** (one theme for phone and desktop): navy app
+bar with the ANR logo, navy/blue/cyan accents, white cards, 48 dp touch
+targets, sign-in with the logo; seat map with a legend and three states
+shown by colour + icon + text (available seat icon, selected cyan with a
+tick, booked grey with a lock) and screen-reader labels
+("Seat 03, available"). Trips list: upcoming first, soonest at the top.
+Booking, payment, refund, permission and audit logic unchanged.
+
+**Android** (debug demo APK, "ANR Travels", logo icon), checked on an
+Android 17 / API 37 emulator (the newest image installed; Android 16 =
+API 36 not yet checked — needs the owner's phone or a 1.5 GB image).
+Real problems found and fixed:
+- App stuck on the splash screen: the google-services Gradle plugin
+  auto-created a Firebase app for the PRODUCTION project before Dart ran
+  ("duplicate-app"). Plugin removed; settings come from Dart.
+- Every server call failed ("Please set a valid API key"): the native SDK
+  rejects the web-style placeholder; Android gets format-valid fakes for
+  the local demo project only.
+- FlutterFire rewrote 127.0.0.1 to 10.0.2.2 (emulator-only; breaks USB
+  phones and pointed the app at the working emulators): rewrite off;
+  `adb reverse` serves emulator and USB phone alike.
+- Last buttons sat under the gesture/navigation bar (edge-to-edge): all
+  content now stays above it; status-bar icons light over dark bars.
+- Receipt/customer-page buttons did nothing outside a web browser: open
+  in the phone's browser (url_launcher). Local HTTP allowed in
+  debug/profile builds only, to this computer's addresses only.
+
+`e2e/android_check.mjs` (run by `scripts/android-check.ps1`, fresh demo
+data each time) — 17 / 17 on the emulator: sign-in, keyboard open while
+typing, trips, seat selection (saved seats match taps), booking, booking
+details, part payment, payment SMS, **receipt opens in the phone's
+browser with "Your payment" Rs. 1,000.00**, back to the app, system Back
+navigation, confirmation **print dialog** and **share sheet** (PDF),
+720×1280 small screen. Screenshots: e2e/screenshots/android/.
+
+**Real SMS for the presentation.** Notify.lk account checked read-only
+(no SMS): active, balance **7** (unit not given by the API; check the
+dashboard). The demo's two real messages estimate **3 SMS parts each**
+(confirmation 327 characters, payment about 400; no link, since a local
+link cannot open on a phone): 6 of 7 if charged per part. Presentation
+mode `demo-start.ps1 -Sms real`: test mode, approved number only, limit
+2, owner approval per message showing the exact text and estimate.
+Rehearsals stay simulated. **The current Notify.lk API key appears in
+chat history and is still active: regenerate it before presenting.**
+Actual credits used will be recorded after the presentation.
+
+**SMS → TinyURL → receipt** still needs the online staging backend (the
+page behind a TinyURL must be public and read the online booking);
+minimum setup and costs: docs/PROPOSAL_DEMO.md §5. Nothing deployed,
+billing not enabled, TinyURL not called, no SMS sent.
+
+| Suite (2026-12-09, final code) | Result |
+|---|---|
+| Lint, Flutter analyze | clean |
+| Flutter tests | 70 / 70 |
+| Unit tests | 92 / 92 |
+| Emulator handler + rules tests | 162 / 162 |
+| HTTP with real sign-in tokens | 7 / 7 |
+| Real app in Chrome (branded UI) | 51 / 51 |
+| Demo presentation rehearsal, Chrome (`e2e/demo_rehearsal.mjs`) | 13 / 13 |
+| Android emulator, API 37 (`scripts/android-check.ps1`) | 17 / 17 |
+| Android 16 (API 36) device | not yet tested |
+| Real SMS during the demo | not sent yet (owner approves each) |
