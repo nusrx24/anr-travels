@@ -177,6 +177,7 @@ export {createStaffAccount, updateStaffAccess, issueStaffSetupLink}
   from "./staff_admin";
 export {sendQueuedMessage, sweepMessageQueue, resendMessage,
   reviewMessageOutcome, approveTestMessage, declineTestMessage,
+  prepareTestLink,
   processMessageQueue,
   smsSettingsStatus, checkSmsAccount} from "./sms_queue";
 export {customerPage} from "./customer_page";

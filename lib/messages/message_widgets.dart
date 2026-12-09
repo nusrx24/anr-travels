@@ -132,6 +132,12 @@ class MessageDetailsDialog extends StatelessWidget {
             onPressed: () => _decline(context, m),
             child: const Text("Don't send…"),
           ),
+        if (m.awaitingApproval && access.isOwner &&
+            m.d['linkState'] == 'pending')
+          TextButton(
+            onPressed: () => _prepareLink(context, m),
+            child: const Text('Prepare receipt link (no SMS)…'),
+          ),
         if (m.awaitingApproval && access.isOwner)
           FilledButton.tonal(
             onPressed: () => _approve(context, m),
@@ -193,11 +199,52 @@ class MessageDetailsDialog extends StatelessWidget {
     }
   }
 
+  /// Test mode, owner: the real short link (and exact text) for a waiting
+  /// message, made WITHOUT sending it; null when it has no public link.
+  Future<PreparedSms?> _prepared(BuildContext context, SmsMessage m) async {
+    if (m.d['linkState'] != 'pending') return null;
+    try {
+      final r = await _fn('prepareTestLink').call({'messageId': m.id});
+      return PreparedSms.fromMap(Map<String, dynamic>.from(r.data as Map));
+    } on FirebaseFunctionsException catch (e) {
+      if (e.code == 'failed-precondition') return null;
+      rethrow;
+    }
+  }
+
+  Future<void> _prepareLink(BuildContext context, SmsMessage m) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final p = await _prepared(context, m);
+      if (!context.mounted) return;
+      if (p == null) {
+        messenger.showSnackBar(const SnackBar(content: Text('This message '
+            'has no public customer link, so no short link can be made.')));
+        return;
+      }
+      await showDialog<void>(context: context,
+          builder: (_) => _PreparedDialog(prepared: p, message: m));
+    } on FirebaseFunctionsException catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('No link made: ${e.message ?? e.code}')));
+    }
+  }
+
   Future<void> _approve(BuildContext context, SmsMessage m) async {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    // The exact outgoing text (with the real short link) before approval.
+    PreparedSms? prepared;
+    try {
+      prepared = await _prepared(context, m);
+    } on FirebaseFunctionsException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(
+          'Not sent: the short link could not be made (${e.message ?? e.code})')));
+      return;
+    }
+    if (!context.mounted) return;
     final ok = await showDialog<bool>(context: context,
-        builder: (_) => _ApproveDialog(message: m));
+        builder: (_) => _ApproveDialog(message: m, prepared: prepared));
     if (ok != true) return;
     try {
       final result = await _fn('approveTestMessage').call({
@@ -322,9 +369,70 @@ class _ResendDialogState extends State<_ResendDialog> {
   }
 }
 
-class _ApproveDialog extends StatefulWidget {
-  const _ApproveDialog({required this.message});
+/// What `prepareTestLink` returns: the exact text the phone will receive.
+class PreparedSms {
+  PreparedSms(this.text, this.shortUrl, this.units, this.segments,
+      this.encoding);
+
+  factory PreparedSms.fromMap(Map<String, dynamic> d) => PreparedSms(
+      '${d['text']}', '${d['shortUrl']}', (d['units'] as num).toInt(),
+      (d['segments'] as num).toInt(), '${d['encoding']}');
+
+  final String text;
+  final String shortUrl;
+  final int units;
+  final int segments;
+  final String encoding;
+
+  String get lengthLabel => '$segments SMS part${segments == 1 ? '' : 's'} '
+      '(estimate; ${encoding == 'unicode' ? 'Unicode' : 'standard'} text, '
+      '$units characters, including the short link). Notify.lk charges one '
+      'credit per part.';
+}
+
+/// Shows the prepared short link to test on a phone (nothing is sent).
+class _PreparedDialog extends StatelessWidget {
+  const _PreparedDialog({required this.prepared, required this.message});
+  final PreparedSms prepared;
   final SmsMessage message;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Receipt link ready (no SMS sent)'),
+        content: SizedBox(width: 460, child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Open this short link on your phone using MOBILE DATA '
+              '(Wi-Fi off). It asks for the last 4 digits of the booking\'s '
+              'mobile number, then shows the receipt.'),
+          const SizedBox(height: 8),
+          SelectableText(prepared.shortUrl, style: const TextStyle(
+              fontSize: 18, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 12),
+          Text('The SMS to ${message.recipient} will be exactly:'),
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.all(10),
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            child: SelectableText(prepared.text),
+          ),
+          Text(prepared.lengthLabel),
+          const Text('Nothing is sent until you press "Send this test '
+              'message…". The same short link is used then.'),
+        ]))),
+        actions: [
+          FilledButton(onPressed: () => Navigator.pop(context),
+              child: const Text('Close')),
+        ],
+      );
+}
+
+class _ApproveDialog extends StatefulWidget {
+  const _ApproveDialog({required this.message, this.prepared});
+  final SmsMessage message;
+  /// The exact text with the real short link, when the message has one.
+  final PreparedSms? prepared;
 
   @override
   State<_ApproveDialog> createState() => _ApproveDialogState();
@@ -348,9 +456,9 @@ class _ApproveDialogState extends State<_ApproveDialog> {
           margin: const EdgeInsets.symmetric(vertical: 8),
           padding: const EdgeInsets.all(10),
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: Text(m.displayText),
+          child: SelectableText(widget.prepared?.text ?? m.displayText),
         ),
-        Text(m.lengthLabel),
+        Text(widget.prepared?.lengthLabel ?? m.lengthLabel),
         const Text('The server only sends to approved test numbers and '
             "within today's test limit. An unclear result is never sent "
             'again automatically.'),

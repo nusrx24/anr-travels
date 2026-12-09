@@ -910,6 +910,128 @@ export async function approveAndSend(db: Firestore, uid: string,
 }
 
 /**
+ * Owner, test mode only: make the private customer link and the REAL short
+ * link (TinyURL) for ONE waiting test message WITHOUT sending it, so the
+ * owner can open it on a phone first. The send later reuses exactly this
+ * link and short link (message_links), so no second TinyURL is made.
+ * Returns the exact text the phone would receive and its SMS-part
+ * estimate. Nothing is sent; no SMS credit is used.
+ */
+export const prepareTestLink = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 60,
+  secrets: SECRETS,
+}, async (request) => {
+  assertEnabledEnvironment();
+  const uid = requireSignedIn(request);
+  return prepareLink(getFirestore(), uid, request.data || {},
+    runtimeDeps());
+});
+
+/**
+ * The preparation itself (separate so tests can use a fake shortener).
+ * @param {Firestore} db Firestore.
+ * @param {string} uid Caller.
+ * @param {Object} d Request data.
+ * @param {WorkerDeps} deps Settings and shortener.
+ * @return {Promise<Object>} Exact text, its length and the short link.
+ */
+export async function prepareLink(db: Firestore, uid: string,
+  d: Record<string, unknown>, deps: WorkerDeps): Promise<{
+    messageId: string; text: string; shortUrl: string; units: number;
+    segments: number; encoding: string; reused: boolean}> {
+  const id = validMessageId(d.messageId);
+  const ref = db.collection(OUTBOX).doc(id);
+  const memoRef = db.collection("message_links").doc(id);
+  const now = deps.now();
+  // Checks, and a new customer link unless a valid prepared one exists.
+  const made = await db.runTransaction(async (tx) => {
+    await requireActiveOwner(tx, db, uid);
+    if (deps.config.mode !== "test") {
+      throw new HttpsError("failed-precondition",
+        "Test mode is not switched on for text messages.");
+    }
+    const m = (await tx.get(ref)).data();
+    if (!m) throw new HttpsError("not-found", "Message not found.");
+    if (m.status !== "queued" || m.mode !== "test" ||
+        m.testApprovedAt instanceof Timestamp) {
+      throw new HttpsError("failed-precondition",
+        "Only a waiting test message that is not approved yet can get a " +
+        "prepared link.");
+    }
+    const text = String(m.text ?? "");
+    const base = text.includes(LINK_MARK) ? baseInText(text) : null;
+    if (!base || !linkBase(base, "test").base) {
+      throw new HttpsError("failed-precondition",
+        "This message has no public (HTTPS) customer link, so no short " +
+        "link can be made. Local addresses never work on a phone.");
+    }
+    const shortener = deps.shortener?.(base);
+    if (!shortener || shortener.name !== "tinyurl") {
+      throw new HttpsError("failed-precondition",
+        "Real short links (TinyURL) are not switched on for test mode.");
+    }
+    const memo = (await tx.get(memoRef)).data();
+    const memoLink = typeof memo?.linkId === "string" ? (await tx.get(
+      db.collection("customer_links").doc(memo.linkId))).data() : undefined;
+    if (memoLink && !memoLink.revokedAt &&
+        memoLink.expiresAt instanceof Timestamp &&
+        memoLink.expiresAt.toMillis() > now &&
+        typeof memo?.shortUrl === "string") {
+      return {text, base, shortUrl: memo.shortUrl as string,
+        encoding: String(m.encoding ?? "gsm7")};
+    }
+    const trip = (await tx.get(db.collection("trips").doc(m.tripId))).data();
+    const tripEnd = trip?.arrivalAt instanceof Timestamp ?
+      trip.arrivalAt.toMillis() : trip?.departureAt instanceof Timestamp ?
+        trip.departureAt.toMillis() : null;
+    const token = newToken();
+    const hash = tokenHash(token);
+    // Sent as a short link: opening it also needs the last 4 digits.
+    tx.create(db.collection("customer_links").doc(hash), {
+      tripId: m.tripId, bookingId: m.bookingId, bookingKey: m.bookingKey,
+      source: "sms", messageId: id, createdAt: Timestamp.fromMillis(now),
+      expiresAt: Timestamp.fromMillis(linkExpiry(now, tripEnd)),
+      verify: "phone_last4",
+      focusPaymentId: typeof m.paymentId === "string" ? m.paymentId : null,
+      revokedAt: null, preparedBy: uid, testOnly: demoData()});
+    return {text, base, hash, longUrl: linkFor(base, token),
+      encoding: String(m.encoding ?? "gsm7")};
+  });
+  let shortUrl = made.shortUrl;
+  if (!shortUrl) {
+    // TinyURL is called outside any transaction; the token is never stored.
+    const shortener = deps.shortener?.(made.base) as Shortener;
+    let result: ShortResult;
+    try {
+      result = await shortener.shorten(made.longUrl as string);
+    } catch {
+      result = {ok: false, code: "error"};
+    }
+    if (!result.ok) {
+      await db.collection("customer_links").doc(made.hash as string).update({
+        revokedAt: Timestamp.fromMillis(deps.now()),
+        revokeReason: "short_link_failed"});
+      logger.warn("Short link not prepared", {messageId: id,
+        code: result.code});
+      throw new HttpsError("unavailable",
+        `TinyURL did not make a short link (${result.code}). Nothing was ` +
+        "sent. Try again later.");
+    }
+    shortUrl = result.url;
+    // Server-only, never logged: the send reuses this link and short link.
+    await memoRef.set({linkId: made.hash, shortUrl,
+      createdAt: Timestamp.fromMillis(deps.now()), prepared: true,
+      testOnly: demoData()});
+  }
+  const text = made.text.split(linkFor(made.base, LINK_MARK))
+    .join(shortUrl);
+  const len = smsLength(text);
+  return {messageId: id, text, shortUrl, units: len.units,
+    segments: len.segments, encoding: len.encoding,
+    reused: !!made.shortUrl};
+}
+
+/**
  * Owner, test mode only: leave ONE waiting, unapproved test message
  * unsent (e.g. the booking confirmation when only the payment SMS is to
  * be tested). Nothing is sent; the booking's next message can then go
@@ -950,6 +1072,15 @@ export async function declineHeld(db: Firestore, uid: string,
       throw new HttpsError("failed-precondition",
         "Only a waiting test message that is not approved can be left " +
         "unsent.");
+    }
+    // A link prepared for it (never sent) is withdrawn.
+    const memoRef = db.collection("message_links").doc(id);
+    const memo = (await tx.get(memoRef)).data();
+    if (typeof memo?.linkId === "string") {
+      tx.update(db.collection("customer_links").doc(memo.linkId),
+        {revokedAt: Timestamp.fromMillis(deps.now()),
+          revokeReason: "message_not_sent"});
+      tx.delete(memoRef);
     }
     tx.update(ref, {status: "skipped", statusReason: "declined_by_owner",
       declinedBy: uid,

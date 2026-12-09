@@ -26,7 +26,7 @@ const callables = ['openTrip', 'bookSeats', 'cancelBooking', 'recordPayment',
   'setBusMaintenance', 'changeBusMaintenanceEnd', 'resolveBusMaintenance',
   'createStaffAccount', 'updateStaffAccess', 'issueStaffSetupLink',
   'resendMessage', 'reviewMessageOutcome', 'approveTestMessage',
-  'declineTestMessage',
+  'declineTestMessage', 'prepareTestLink',
   'processMessageQueue', 'smsSettingsStatus', 'checkSmsAccount',
   'createCustomerLink', 'revokeCustomerLinks', 'openSimulatedCustomerPage'];
 

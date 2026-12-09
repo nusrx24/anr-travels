@@ -401,6 +401,93 @@ async () => {
     {messageId: `${plain.tripId}~b1~confirmed`}), /no customer link/);
 });
 
+test('Prepared receipt link: the REAL short link is made BEFORE sending ' +
+  '(nothing sent), needs the phone digits, and the send reuses it',
+async () => {
+  const before = process.env.SMS_MODE;
+  process.env.SMS_MODE = 'test';
+  let f;
+  let local;
+  try {
+    f = await fixture(); // public HTTPS address
+    await withBase(BASE, () => call(recordPayment, {tripId: f.tripId,
+      bookingId: 'b1', amountMinor: 50000, expectedPaidMinor: 0,
+      method: 'cash', reference: ''}));
+    local = await fixture('http://127.0.0.1:5000/t');
+  } finally {
+    if (before === undefined) delete process.env.SMS_MODE;
+    else process.env.SMS_MODE = before;
+  }
+  const config = readSmsConfig({SMS_MODE: 'test', SMS_TEST_DAILY_LIMIT: '20'},
+    {userId: 'u', apiKey: 'k', recipients: f.phone});
+  let made = 0;
+  const tiny = {name: 'tinyurl', async shorten() {
+    made++;
+    return {ok: true, url: 'https://tinyurl.com/anrtest' + made};
+  }};
+  const p = fake();
+  const d = {config, provider: p, now: Date.now, local: true,
+    shortener: () => tiny};
+  const payId = `${f.tripId}~b1~payment_received_0`;
+  const confId = `${f.tripId}~b1~confirmed`;
+  const coworker = 'links_cw_prep_' + suffix;
+  await db.collection('staff').doc(coworker).set({active: true,
+    role: 'coworker', name: 'Co', permissions: {viewBookings: true,
+      resendMessages: true}});
+  await assert.rejects(q.prepareLink(db, coworker, {messageId: payId}, d),
+    /owner/);
+  await assert.rejects(q.prepareLink(db, owner, {messageId: payId},
+    {...d, config: readSmsConfig({}, {})}), /Test mode is not switched on/);
+  await assert.rejects(q.prepareLink(db, owner, {messageId: payId},
+    {...d, shortener: () => null}), /TinyURL\) are not switched on/);
+  await assert.rejects(q.prepareLink(db, owner,
+    {messageId: `${local.tripId}~b1~confirmed`}, d), /no public \(HTTPS\)/);
+
+  const first = await q.prepareLink(db, owner, {messageId: payId}, d);
+  assert.equal(first.shortUrl, 'https://tinyurl.com/anrtest1');
+  assert.ok(first.text.includes(
+    '\nView your receipt:\nhttps://tinyurl.com/anrtest1\n'));
+  assert.match(first.text, /Amount Received: Rs\. 500\.00/);
+  assert.doesNotMatch(first.text, /@@|book\.example\.lk/);
+  assert.equal(first.segments, Math.ceil(first.units / 153));
+  const again = await q.prepareLink(db, owner, {messageId: payId}, d);
+  assert.equal(again.shortUrl, first.shortUrl);
+  assert.equal(again.reused, true);
+  assert.equal(made, 1); // one TinyURL only
+  assert.equal(p.calls.length, 0); // nothing sent
+  const memo = (await db.collection('message_links').doc(payId).get())
+    .data();
+  const link = (await db.collection('customer_links').doc(memo.linkId)
+    .get()).data();
+  assert.equal(link.verify, 'phone_last4'); // short link: digits needed
+  assert.equal(link.focusPaymentId, 'received_0'); // opens THIS receipt
+  assert.equal((await f.msg('payment_received_0').get()).get('status'),
+    'queued');
+
+  // A prepared link for a message left unsent is withdrawn.
+  await q.prepareLink(db, owner, {messageId: confId}, d);
+  const confMemo = (await db.collection('message_links').doc(confId).get())
+    .data();
+  await q.declineHeld(db, owner, {messageId: confId}, d);
+  assert.ok((await db.collection('customer_links').doc(confMemo.linkId)
+    .get()).get('revokedAt'));
+  assert.equal((await db.collection('message_links').doc(confId).get())
+    .exists, false);
+
+  // Approval sends EXACTLY the prepared text: same short link, no new one.
+  const sent = await q.approveAndSend(db, owner,
+    {messageId: payId, confirmRealSms: true}, d);
+  assert.equal(sent.state, 'accepted');
+  assert.equal(p.calls.length, 1);
+  assert.equal(p.calls[0].text, first.text);
+  assert.equal(made, 2); // only the (withdrawn) confirmation made another
+  const m = (await f.msg('payment_received_0').get()).data();
+  assert.equal(m.shortLinkState, 'reused');
+  assert.equal(m.linkId, memo.linkId);
+  await assert.rejects(q.prepareLink(db, owner, {messageId: payId}, d),
+    /not approved yet/);
+});
+
 test('Automatic short link: booking → secure link → short link → SMS; the ' +
   'short link, full link and token are never stored', async () => {
   const f = await fixture(); // public HTTPS address

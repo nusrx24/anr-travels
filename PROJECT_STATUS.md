@@ -1259,3 +1259,28 @@ billing not enabled, TinyURL not called, no SMS sent.
 | Android emulator, API 37 (`scripts/android-check.ps1`) | 17 / 17 |
 | Android 16 (API 36) device | not yet tested |
 | Real SMS during the demo | not sent yet (owner approves each) |
+
+### Real SMS without a link; staging resumed for the TinyURL receipt (2026-12-09)
+
+- **Real SMS sent (local demo, owner-approved):** one booking
+  confirmation reached the owner's phone. It had **no link** (correct:
+  a local address cannot open on a phone). **Notify.lk balance 7 → 4:**
+  the app estimated 3 SMS parts, and Notify.lk charged **1 credit per
+  part**; the balance is in SMS credits. ANR: not complete without the
+  TinyURL → receipt; no further real sends until the public link works.
+- **New: "Prepare receipt link (no SMS)…"** (owner, test mode,
+  `prepareTestLink`): makes the private receipt link and the REAL
+  TinyURL for a waiting message without sending it, shows the exact
+  outgoing text and its true SMS-part count; the send later reuses that
+  same TinyURL (no second one); "Don't send…" withdraws it. The approval
+  dialog now shows the exact outgoing text with the real short link.
+  Emulator tests 163 / 163 (new: prepared link made once, phone digits
+  required, focus on this payment's receipt, send reuses it, refused for
+  coworkers, simulated mode, local addresses and when TinyURL is off).
+- **Staging status (checked):** project, database (us-central1), rules,
+  indexes and web app exist; `.env.anr-travels-staging` ready (test mode,
+  limit 1, `https://anr-travels-staging.web.app/t`, TinyURL on); staging
+  web build compiles. **Blaze is NOT active:** a billing account ("My
+  Billing Account") is linked but it is **closed**, so billing is
+  disabled. **Authentication is not set up** (Email/Password off). No
+  secrets, functions or website deployed.

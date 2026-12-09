@@ -83,12 +83,17 @@ owner's approved phone), `TINYURL_API_TOKEN`, copied from
    logo, "Bookings: 077 93 93 967 / 076 01 62 610", CITY OF ERAVUR,
    Rs. 500 received, Rs. 500 balance, receipt. (This link needs no
    digits.)
-7. Text Messages → **Payment received** → check the preview (estimate
-   ~445 characters, 3 SMS parts) → **Send this test message…**.
-8. On the phone (mobile data): the SMS shows a `https://tinyurl.com/…`
-   link (never `127.0.0.1` or `.invalid`). Open it → enter the last 4
-   digits of your phone → **"Your payment"** shows Rs. 500.00, receipt
-   P1, balance Rs. 500.00, logo and booking numbers.
+7. **Real TinyURL, still no SMS:** Text Messages → **Payment received** →
+   **Prepare receipt link (no SMS)…**. The app shows a real
+   `https://tinyurl.com/…` link and the exact SMS text. Open the TinyURL on
+   your phone over mobile data: it must ask for the **last 4 digits** of
+   the booking's mobile number, then show **"Your payment"** Rs. 500.00,
+   receipt P1, balance Rs. 500.00, logo and booking numbers. (A wrong
+   code 5 times locks that link for good.)
+8. **Only then:** **Send this test message…** → the dialog shows the exact
+   outgoing text WITH that same TinyURL and its real SMS-part count →
+   tick → **Send one SMS**. On the phone, open the TinyURL from the SMS
+   (same link as step 7).
 9. Record a second payment (Rs. 500) in the app. Do **not** approve its
    SMS (limit 1; leave it or press **Don't send…**). On the phone press
    **Refresh**: both payments, balance Rs. 0.00.
