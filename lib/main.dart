@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'bookings_screen.dart';
@@ -7,6 +9,7 @@ import 'trips_screen.dart';
 import 'firebase_options.dart';
 import 'firebase_options_staging.dart';
 import 'common/app_environment.dart';
+import 'common/anr_theme.dart';
 import 'login_screen.dart';
 import 'staff_gate.dart';
 import 'staff/staff_access.dart';
@@ -40,19 +43,29 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (enableSemantics) SemanticsBinding.instance.ensureSemantics();
   if (useFirebaseEmulators) {
-    await Firebase.initializeApp(options: const FirebaseOptions(
-      apiKey: 'demo-api-key',
-      appId: '1:1234567890:web:demo',
+    // Placeholders for the local demo project only (never a real project).
+    // Android's native SDK rejects values that are not in the real format
+    // ("Please set a valid API key"), so it gets format-valid fakes.
+    await Firebase.initializeApp(options: FirebaseOptions(
+      apiKey: kIsWeb ? 'demo-api-key'
+          : 'AIzaSyDemoOnlyLocalEmulatorKey000000000',
+      appId: kIsWeb ? '1:1234567890:web:demo'
+          : '1:1234567890:android:0000000000000000',
       messagingSenderId: '1234567890',
       projectId: 'demo-anr-travels',
       authDomain: 'demo-anr-travels.firebaseapp.com',
     ));
-    await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', authEmulatorPort);
+    // 127.0.0.1 everywhere. On Android, `adb reverse` forwards these ports
+    // to this computer (emulator and USB phone alike), so the plugins'
+    // automatic 10.0.2.2 rewrite (emulator-only) is switched off.
+    await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', authEmulatorPort,
+        automaticHostMapping: false);
     FirebaseFirestore.instance.settings = const Settings(persistenceEnabled: false);
     FirebaseFirestore.instance.useFirestoreEmulator(
-        '127.0.0.1', firestoreEmulatorPort);
+        '127.0.0.1', firestoreEmulatorPort, automaticHostMapping: false);
     FirebaseFunctions.instanceFor(region: 'us-central1')
-        .useFunctionsEmulator('127.0.0.1', functionsEmulatorPort);
+        .useFunctionsEmulator('127.0.0.1', functionsEmulatorPort,
+            automaticHostMapping: false);
   } else if (isStagingBuild) {
     // The staging project only; never the production project.
     const options = stagingWebOptions;
@@ -85,19 +98,42 @@ class AnrApp extends StatelessWidget {
     return MaterialApp(
       title: 'ANR Travels',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF006B9F),
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF5F7FA),
-      ),
+      theme: anrTheme(),
       // Staff access sits above the Navigator so pushed screens and dialogs
       // see permission changes immediately.
       builder: (context, child) => ValueListenableBuilder<StaffAccess?>(
         valueListenable: currentStaff,
-        builder: (context, access, _) =>
-            StaffAccessScope(access: access, child: child!),
+        builder: (context, access, _) {
+          // Android edge-to-edge: keep every screen's content above the
+          // system navigation/gesture bar (no effect on desktop web).
+          final scoped = ColoredBox(color: AnrColors.surface,
+              child: SafeArea(top: false,
+                  child: StaffAccessScope(access: access, child: child!)));
+          if (!demoPresentation) return scoped;
+          return Column(children: [
+            // Light status-bar icons over the dark banner (Android).
+            const AnnotatedRegion<SystemUiOverlayStyle>(
+              value: SystemUiOverlayStyle.light,
+              child: Material(
+              color: Color(0xFF7A4B00),
+              child: SafeArea(bottom: false, child: SizedBox(
+                width: double.infinity,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 4, horizontal: 12),
+                  child: Text('DEMONSTRATION · sample data for the ANR '
+                      'proposal',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white, fontSize: 12,
+                          fontWeight: FontWeight.w700)),
+                ),
+              )),
+            )),
+            // The banner already sits below the status bar: screens below
+            // must not add the status-bar gap again (Android edge-to-edge).
+            Expanded(child: MediaQuery.removePadding(
+                context: context, removeTop: true, child: scoped)),
+          ]);
+        },
       ),
       home: setupCode == null
           ? const AuthGate()
@@ -374,10 +410,14 @@ class _MainScreenState extends State<MainScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'ANR TRAVELS',
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
+        titleSpacing: 12,
+        title: const Row(mainAxisSize: MainAxisSize.min, children: [
+          AnrLogo(size: 36),
+          SizedBox(width: 10),
+          Flexible(child: Text('ANR TRAVELS', overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontWeight: FontWeight.w800,
+                  letterSpacing: 1.2))),
+        ]),
         actions: [
           if (wide)
             Padding(
@@ -387,7 +427,8 @@ class _MainScreenState extends State<MainScreen> {
             ),
           const Padding(
             padding: EdgeInsets.only(right: 8),
-            child: Chip(label: Text(useFirebaseEmulators ? 'Local test'
+            child: Chip(label: Text(demoPresentation ? 'Demonstration'
+                : useFirebaseEmulators ? 'Local test'
                 : isStagingBuild ? 'STAGING test' : 'Setup mode')),
           ),
           IconButton(

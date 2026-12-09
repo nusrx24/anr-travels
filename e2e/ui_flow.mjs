@@ -267,8 +267,8 @@ try {
   });
 
   await check("book-two-seats", async () => {
-    await click("01");
-    await click("55");
+    await click("Seat 01, available");
+    await click("Seat 55, available");
     await type("Passenger name", "Fathima Rizna");
     await type("Phone number", "077 123 4567");
     await click("Confirm booking");
@@ -298,7 +298,7 @@ try {
   });
 
   await check("rebook-released-seat", async () => {
-    await click("01");
+    await click("Seat 01, available");
     await type("Passenger name", "Next Passenger");
     await type("Phone number", "0779998888");
     await click("Confirm booking");
@@ -307,6 +307,8 @@ try {
 
   await check("record-refund", async () => {
     await see(/1 active, 1 cancelled/);
+    // The cancelled booking is listed last (below the fold).
+    await scrollUntil("Payments & record refund");
     await click("Payments & record refund");
     await see("Fathima Rizna");
     await see("Remaining refund due");
@@ -336,7 +338,7 @@ try {
     await page.goBack();
     await page.goBack();
     await see(/Refunded in full: Rs. 3,200.00/);
-    await see(/7 of 8 seats available/);
+    await scrollUntil(/7 of 8 seats available/, -600);
   });
 
   await check("booking-activity-history", async () => {
@@ -566,7 +568,7 @@ try {
   });
 
   await check("coworker-books-but-cannot-take-payment", async () => {
-    await click("03");
+    await click("Seat 03, available");
     await type("Passenger name", "Coworker Passenger");
     await type("Phone number", "0776665555");
     await click("Confirm booking");
@@ -804,7 +806,12 @@ try {
   });
 
   await check("phone-refund-details", async () => {
-    // Fathima's card (cancelled history) is the last one on screen.
+    // Fathima's card (cancelled history) is the last one: scroll to it.
+    await page.mouse.move(195, 500);
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.wheel(0, 600);
+      await page.waitForTimeout(400);
+    }
     await page.getByRole("button", {name: "Details & payments", exact: true})
       .last().click();
     await see("Fathima Rizna");

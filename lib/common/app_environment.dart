@@ -15,6 +15,11 @@ const isStagingBuild = appEnvironment == 'staging' && !usesEmulators;
 /// in this build: the local emulator or staging. Never production.
 const operationsEnabled = usesEmulators || isStagingBuild;
 
+/// Customer demonstration build (`--dart-define=DEMO_MODE=true`, local
+/// emulator only): a visible "Demonstration" banner on every screen.
+const demoPresentation =
+    bool.fromEnvironment('DEMO_MODE') && usesEmulators;
+
 /// Demo records carry `testOnly: true`; staging/production `false`.
 bool get isDemoEnvironment => appEnvironment == 'demo';
 

@@ -4,6 +4,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'common/anr_theme.dart';
 import 'common/app_environment.dart';
 import 'common/format.dart';
 import 'models/booking.dart';
@@ -227,6 +228,11 @@ class _BookingScreenState extends State<BookingScreen> {
       });
       await load();
     } on FirebaseFunctionsException catch (e) {
+      // Debug builds only: the technical reason, for diagnosing devices.
+      assert(() {
+        debugPrint('bookSeats failed: ${e.code} ${e.message} ${e.details}');
+        return true;
+      }());
       // Explicit rejections mean nothing was saved, so editing can resume.
       // Transport/internal errors keep the SAME request ID for a safe retry.
       final rejected = {
@@ -411,11 +417,15 @@ class _BookingScreenState extends State<BookingScreen> {
                           'One confirmation text message is queued per '
                           'booking; check its status before relying on it.'),
                       const SizedBox(height: 12),
-                      const Text('White: available · Blue: selected · '
-                          'Grey with lock: booked. Availability is checked '
-                          'again when you confirm.'),
+                      const SeatLegend(),
+                      const SizedBox(height: 4),
+                      const Text('Availability is checked again when you '
+                          'confirm.', style: TextStyle(
+                              color: AnrColors.muted)),
                       const SizedBox(height: 16),
-                      const Center(child: Text('FRONT OF BUS ↑')),
+                      const Center(child: Text('FRONT OF BUS ↑',
+                          style: TextStyle(fontWeight: FontWeight.w700,
+                              color: AnrColors.navy, letterSpacing: 1))),
                       for (var row = 0; row < cells.length ~/ 6; row++)
                         Row(children: [
                           for (var col = 0; col < 6; col++)
@@ -581,28 +591,85 @@ class _BookingScreenState extends State<BookingScreen> {
     if (number == 0) return const SizedBox(height: 58);
     final booked = reserved.contains(number);
     final chosen = selected.contains(number);
-    return SizedBox(
-      height: 58,
-      child: OutlinedButton(
-        style: OutlinedButton.styleFrom(
-          padding: EdgeInsets.zero,
-          backgroundColor: booked ? Colors.grey.shade300 :
-              chosen ? Colors.lightBlue.shade100 : Colors.white,
-          foregroundColor: Colors.black,
-          disabledForegroundColor: Colors.black54,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    final label = number.toString().padLeft(2, '0');
+    final state = booked ? 'booked' : chosen ? 'selected' : 'available';
+    return Semantics(
+      label: 'Seat $label, $state',
+      button: true,
+      selected: chosen,
+      excludeSemantics: true,
+      onTap: locked || booked || !canCreate(context) ? null : () => toggle(number),
+      child: SizedBox(
+        height: 58,
+        child: OutlinedButton(
+          style: seatStyle(booked: booked, chosen: chosen),
+          onPressed: locked || booked || !canCreate(context)
+              ? null : () => toggle(number),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+            Icon(booked ? Icons.lock_outline : chosen ? Icons.check_circle
+                : Icons.event_seat_outlined, size: 18),
+            Text(label, style: TextStyle(fontSize: 15,
+                fontWeight: chosen ? FontWeight.w800 : FontWeight.w600)),
+          ]),
         ),
-        onPressed: locked || booked || !canCreate(context) ? null : () {
-          setState(() {
-            if (!selected.add(number)) selected.remove(number);
-          });
-        },
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(booked ? Icons.lock_outline : Icons.event_seat_outlined,
-              size: 17),
-          Text(number.toString().padLeft(2, '0')),
-        ]),
       ),
     );
+  }
+
+  void toggle(int number) => setState(() {
+        if (!selected.add(number)) selected.remove(number);
+      });
+}
+
+/// One look for each seat state, also used by the legend. Never colour
+/// alone: available = seat icon, selected = check, booked = lock.
+ButtonStyle seatStyle({required bool booked, required bool chosen}) =>
+    OutlinedButton.styleFrom(
+      padding: EdgeInsets.zero,
+      minimumSize: const Size(44, 48),
+      backgroundColor: booked ? AnrColors.seatBooked
+          : chosen ? AnrColors.seatSelected : AnrColors.seatAvailable,
+      foregroundColor: AnrColors.navy,
+      disabledForegroundColor: AnrColors.muted,
+      side: BorderSide(
+          color: booked ? const Color(0xFFB4C0CF)
+              : chosen ? AnrColors.navy : AnrColors.navyLight,
+          width: chosen ? 2.5 : 1.2),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+    );
+
+/// Legend for the seat map (screen readers read it as text).
+class SeatLegend extends StatelessWidget {
+  const SeatLegend({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item(String text, IconData icon, {bool booked = false,
+        bool chosen = false}) => Row(mainAxisSize: MainAxisSize.min,
+        children: [
+      ExcludeSemantics(child: Container(
+        width: 30, height: 30,
+        decoration: ShapeDecoration(
+          color: booked ? AnrColors.seatBooked
+              : chosen ? AnrColors.seatSelected : AnrColors.seatAvailable,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(7),
+            side: BorderSide(color: booked ? const Color(0xFFB4C0CF)
+                : chosen ? AnrColors.navy : AnrColors.navyLight,
+                width: chosen ? 2.5 : 1.2),
+          ),
+        ),
+        child: Icon(icon, size: 16,
+            color: booked ? AnrColors.muted : AnrColors.navy),
+      )),
+      const SizedBox(width: 6),
+      Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
+    ]);
+    return Wrap(spacing: 18, runSpacing: 8, children: [
+      item('Available', Icons.event_seat_outlined),
+      item('Selected', Icons.check_circle, chosen: true),
+      item('Booked', Icons.lock_outline, booked: true),
+    ]);
   }
 }
