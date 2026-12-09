@@ -505,10 +505,52 @@ Completed (local, 2026-12-09):
 Pending:
 - Owner: regenerate the Notify.lk API key (the current one appears in
   chat history) and confirm the balance unit; rehearse; present.
-- Exact Android 16 (API 36) check: on the owner's phone or an API 36
-  emulator image (~1.5 GB download, not installed).
+- ~~Exact Android 16 (API 36) check~~ Done 2026-12-09 on the owner's
+  OnePlus 13s (Android 16); see the next section.
 - After the presentation: ANR's scope decision (section 4 of
   docs/PROPOSAL_DEMO.md), then staging activation (below).
+
+## Proposal demo: physical phone, shared data, staff design, passenger gender (2026-12-09)
+
+Staging, billing and the public TinyURL receipt are ON HOLD until the
+owner has discussed the proposal with ANR (code and staging preparation
+kept). Firebase architecture unchanged; no Supabase.
+
+Completed (local):
+- Owner's phone (OnePlus 13s, Android 16 / API 36) runs the demo APK
+  (now a profile build, `app-profile.apk`) over USB; `demo-android.ps1`
+  checks the device, `-Reconnect` after re-plugging.
+- Phone and laptop share the demo data; the seat map follows bookings,
+  cancellations and payments made on another device without Refresh; a
+  seat being selected that is taken elsewhere is removed with a message;
+  the server still decides (one booking per seat).
+- Staff design (inspired by the supplied reference, adapted for staff):
+  navy header and navigation, cyan primary actions with navy text,
+  rounded cards; trip cards (route, departure → arrival, AC/non-AC,
+  fare, free seats) with **Book seats** straight to the seat map; seat
+  map with driver/front marker, aisle lanes, large seats, legend; desktop
+  seat map and passenger panel side by side; light tab titles instead of
+  a second navy bar; "Create trip draft" no longer covers a trip card;
+  titles shrink instead of being cut off.
+- Per-seat passenger gender (Male / Female / Not specified, default Not
+  specified; information only): chosen per selected seat, kept with that
+  seat number when seats are added/removed; validated by the server
+  (allowed values, seats in the booking; part of the retry fingerprint
+  only when specified, so older saved requests still match); stored on
+  the booking (`seatGenders`) and seat locks (`gender`); M/F markers on
+  booked seats and the booking details for staff; older bookings show
+  Not specified; cancelling removes the marker. Never in SMS, the
+  customer page, receipts, activity history or logs. No warnings,
+  restrictions, allocation or price changes.
+
+- Staff homepage (2026-12-09): Bookings desk (Book seats / Find
+  booking), today's summary, next departures and permission-appropriate
+  attention items, from existing reads only (see PROJECT_STATUS.md).
+
+Pending:
+- Owner: rehearse with the checklist in docs/PROPOSAL_DEMO.md; regenerate
+  the Notify.lk key before any real SMS.
+- After the presentation: ANR's decision → staging activation (Phase G).
 
 ## Phase G — pilot preparation
 
@@ -586,3 +628,33 @@ A → B (shared model/formatters, search fields) → C (permission helper reused
 by every callable and rule) → D/E (read permissions) → F → G.
 Phase C's rules change touches every read rule, so it lands before reports
 expose more data.
+
+## Owner's changes (2026-12-09): partial seat cancellation, full balance, APK
+
+Done (local demo): cancel some seats of a booking; "Full balance" payment
+shortcut; named local-demo APK. Details and results: PROJECT_STATUS.md.
+
+Refund policy **confirmed by the owner (2026-12-09)**: received money
+stays against the seats kept; only the excess is refundable, less refunds
+already returned; a full cancellation refunds all money received, less
+refunds already returned; receipts and history are never changed. It is
+one function (`seatCancellationMoney`) plus its app mirror
+(`lib/common/seat_cancellation.dart`); records carry the policy name
+(`retain-against-remaining-v1`).
+
+Blockers for an independent online APK (holds stay until approved):
+1. Billing: `anr-travels-staging` has no active Blaze plan (the linked
+   billing account is closed). Owner: reopen/create billing, USD 5 alert.
+2. Deploy approval: Cloud Functions (incl. `cancelSeats`), customer page
+   hosting and secrets (Notify.lk key regenerated first; TinyURL token).
+3. Authentication: Email/Password sign-in is not enabled on staging;
+   then create the owner login (bootstrap_owner.cjs) and staff.
+4. Android app: staging has only a WEB app; register an Android app and
+   give the Android build its own staging settings (today a staging build
+   would reuse the web settings).
+5. App identity and signing: a real package name (not
+   `com.example.anr_travels`) and a private release signing key kept
+   safely; a release build (HTTPS only).
+6. Data: company details, buses/layouts, routes, fares and trips entered
+   on staging (staging_seed.cjs covers a test set).
+The production project `anrbus-bd70a` is not used by any build.

@@ -1,9 +1,11 @@
 # ANR Travels — proposal demonstration
 
 A 10-minute demonstration of the staff app for ANR Travels, run on this
-computer with a separate demo dataset. It is labelled
-"DEMONSTRATION · sample data" on every screen. Your working data
-(`emulator-backup`) is never used or changed.
+computer (and optionally an Android phone on a USB cable) with a separate
+demo dataset. It is labelled "DEMONSTRATION · sample data" on every
+screen. Your working data (`emulator-backup`) is never used or changed.
+Staging, billing and the public TinyURL receipt are **on hold** until
+ANR's owner decides (section 5).
 
 ## 1. Before the day
 
@@ -17,102 +19,139 @@ computer with a separate demo dataset. It is labelled
    (booking clerk: bookings and payments only), both with the password you
    typed. It is not written to any tracked file. (The local Auth emulator
    keeps it inside `demo-data\`, so use a demo-only password.)
+   To refresh only the trips and sample bookings later, keeping the same
+   logins and password (nothing to type):
+   `.\scripts\demo-build.ps1 -KeepLogins`. Then restart Window 1.
 2. **Replace the Notify.lk API key** (the current one appears in chat
    history): Notify.lk → Settings → API keys → regenerate, then
    ```powershell
    .\scripts\set-local-secret.ps1 -Name NOTIFYLK_API_KEY
    ```
-   Check the balance unit in the Notify.lk dashboard (credits or rupees).
-3. Rehearse with simulated SMS (no credits): sections 2 and 3.
+3. Phone (once): Settings → About device → Version → tap "Build number"
+   7 times; Settings → Additional settings → Developer options → **USB
+   debugging** on. Connect the cable, tap **Allow** ("Always allow from
+   this computer"). Optional during the demo: Developer options → "Stay
+   awake" so the screen does not lock while charging.
+4. Rehearse with simulated SMS (no credits): sections 2 and 3.
 
-## 2. Launch commands
+## 2. Startup (laptop, then phone)
 
 Stop your working emulators first (Ctrl+C in their window; this saves
 `emulator-backup`).
 
-**Window 1 — demo backend**
+**Window 1 — demo backend (keep it open)**
 ```powershell
 cd "C:\Users\Nusair\Desktop\web\bus booking eravur\anr_travels"
 .\scripts\demo-start.ps1              # rehearsal: simulated SMS
 .\scripts\demo-start.ps1 -Sms real    # presentation: real test SMS
 ```
-`-Sms real` = Notify.lk test mode, only the approved number(s) in
-`functions\.secret.local`, at most 2 messages today, and each message
-waits until you press "Send this test message…" (exact text and SMS-part
-estimate shown first). Ctrl+C stops it and restores `functions\.env.local`.
+Wait for "All emulators ready". `-Sms real` = Notify.lk test mode, only
+the approved number(s), at most 2 messages today, each waiting until you
+press "Send this test message…" (exact text and SMS-part estimate shown
+first). Ctrl+C stops it and restores `functions\.env.local`.
 
 **Window 2 — staff app on the laptop (Chrome)**
 ```powershell
 cd "C:\Users\Nusair\Desktop\web\bus booking eravur\anr_travels"
 flutter run -d chrome --web-port=7357 --dart-define=USE_FIREBASE_EMULATORS=true --dart-define=DEMO_MODE=true
 ```
+Sign in as `owner@anr-demo.test`.
 
-**Optional — the same app on an Android phone** (USB debugging on, cable
-connected) or the `ANR_Demo_API37` emulator:
+**Window 3 — the same app on the phone** (cable connected, phone
+unlocked):
 ```powershell
-.\scripts\demo-android.ps1            # add -Rebuild after code changes
+cd "C:\Users\Nusair\Desktop\web\bus booking eravur\anr_travels"
+.\scripts\demo-android.ps1              # installs and opens the app
+.\scripts\demo-android.ps1 -Reconnect   # after re-plugging the cable
+.\scripts\demo-android.ps1 -Rebuild     # only after code changes
 ```
-The phone reaches this computer over the USB cable only (`adb reverse`).
-To re-run the automated Android checks (fresh demo data, separate ports;
-your working emulators may keep running):
-```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd ANR_Demo_API37   # if no phone is connected
-.\scripts\android-check.ps1
-```
+Sign in on the phone as `clerk@anr-demo.test` (or the owner).
 
-## 3. Presentation script (about 10 minutes)
+**The demo APK** is
+`dist\ANR-Travels-LOCAL-DEMO-needs-laptop.apk` (a copy of
+`build\app\outputs\flutter-apk\app-profile.apk`; `dist\` is never committed)
+(profile build: smooth like a final app, package `com.example.anr_travels`,
+"ANR Travels" with the ANR icon). It connects only to the demo running on
+this laptop, through the USB cable (`adb reverse` of ports 9099, 8085,
+5001, 5000; nothing is opened on Wi-Fi). So:
+- Window 1 must be running, and the cable connected with USB debugging on.
+- If the cable is unplugged, the app shows "Could not load…": plug it in,
+  run `demo-android.ps1 -Reconnect`, then press Refresh in the app.
+- Copying the APK to another phone does not work on its own (that phone
+  has no cable to this laptop). A shareable app needs the online
+  (staging/production) setup, which is on hold.
+
+Phone and laptop use the same demo data: a seat booked on one turns
+"booked" on the other within a second, without Refresh, and the server
+refuses the second booking if both press Confirm for the same seat.
+
+## 3. 10-minute presentation checklist
+
+Before ANR arrives: Window 1 running ("All emulators ready"); laptop
+signed in as owner on **Trips**; phone signed in as clerk on **Trips**;
+phone charging and unlocked; Notify.lk balance noted (real mode only).
 
 | Min | Say / do |
 |---|---|
-| 0:00 | Sign in as `owner@anr-demo.test`. Point out the ANR logo, the "DEMONSTRATION" banner, Home / Trips / Bookings / More. |
-| 0:45 | "A customer calls about tonight's bus." **Trips** → the first Eravur → Colombo trip (soonest first) → **View opened trip** → **Passenger bookings**. Show the seat legend: available, selected (tick), booked (lock). |
-| 1:45 | Tap two free seats, type the customer's name and **your approved phone number** → **Confirm booking**. The seats turn booked; the booking card shows total and balance. |
-| 2:45 | **Payments & refund** → Text messages → **Booking confirmation**: the exact SMS text and SMS-part estimate. Real mode: **Send this test message…** → tick → **Send one SMS**. Your phone receives it. (Simulated: "Open test customer page".) |
-| 4:00 | Customer page: **Create a link to share…** → open it on the laptop: logo, booking numbers, trip, seats, balance. (Local links open on this computer only.) |
-| 4:45 | Record a **part payment** (e.g. Rs. 1,000) → receipt and balance on the card. Text messages → **Payment received** → check the text and estimate → send it (real mode). |
-| 6:00 | Record the **rest** → "Fully paid". Refresh the customer page: both receipts, balance Rs. 0.00; **Print receipt**. |
-| 7:00 | Back to the seat map → **Cancel booking** → reason → seats are free again immediately; "Refund pending". |
-| 8:00 | **Bookings → Refund pending** → the customer → **Details & record refund** → Return full balance → tick → record. "Refunded in full". |
-| 9:00 | **More → Activity History**: who did what and when. **More → Reports**: today's received, returned and net totals. |
-| 9:45 | Close: what is live now, what needs ANR's approval (section 4). |
+| 0:00 | Laptop **Home**: today's bookings and money, next departures, "Needs attention" (e.g. balances to collect). Then **Trips**: route, departure → arrival, bus, AC, fare and free seats. |
+| 0:45 | "A customer calls about tonight's bus." First **Eravur → Colombo** card → **Book seats**. Point out the driver/front marker, aisle, legend, and M/F markers on booked seats. |
+| 1:45 | Tap two free seats. In **New booking**, set the passengers: one **Female**, one **Male** (optional; "Not specified" by default; staff information only, never sent to the customer). Name + **your approved phone number** → **Confirm booking**. |
+| 2:45 | **Phone:** the same trip → the two seats turned booked with F and M, without Refresh. Tap one of them: it cannot be selected. |
+| 3:30 | **Phone:** book another seat as the clerk → it appears booked on the laptop at once. (Optional: both press Confirm for the same seat — one is refused.) |
+| 4:30 | Laptop booking card → **Payments & refund**: "Passenger gender: Seat …", balance. Text messages → **Booking confirmation**: exact text and SMS-part estimate. Real mode: **Send this test message…** → tick → **Send one SMS**. (Simulated: "Open test customer page".) |
+| 5:30 | Record a **part payment** (e.g. Rs. 1,000): receipt, balance, "Payment received" message. Open the customer page (laptop or phone browser): logo, booking numbers, the payment receipt — no gender shown. |
+| 6:45 | Record the **rest** → "Fully paid"; **Print receipt** / booking confirmation PDF. |
+| 7:30 | Back to the seat map → **Cancel booking** → reason → seats (and their M/F markers) are free again on both devices; "Refund pending". |
+| 8:15 | **Bookings → Refund pending** → **Details & record refund** → Return full balance → tick → record. "Refunded in full". |
+| 9:00 | **More → Activity History** (who did what, when) and **Reports** (today's received, returned, net). |
+| 9:45 | Close: what works now, what needs ANR's approval (section 4). |
 
-Real SMS during the presentation: the confirmation and the payment
-message each estimate **3 SMS parts** (about 330 and 400 characters,
-without a link). Your balance on 2026-12-09 was **7** (unit to confirm in
-the Notify.lk dashboard). Only these two are allowed (limit 2); messages
-for the sample bookings are never sent.
+Real SMS during the presentation: each message is about 3 SMS parts
+(1 Notify.lk credit per part; no link inside, because a local address
+cannot open on a phone). Only two are allowed (limit 2).
 
-## 4. What works, what is simulated, what needs approval
+## 4. What works now, what needs approval
 
-**Working now (local demo)**
-- Staff sign-in with owner / coworker permissions; disabled staff locked out.
-- Trips, bus layouts, seat selection, booking, immediate seat release on
-  cancellation; one booking never double-sells a seat.
-- Part and full payments, receipts, balances; cancellations; refund
-  instalments; payments after departure (policy confirmed).
-- Booking confirmations (print/PDF), branded customer page with receipts,
-  booking activity history, daily cash and trip reports, bus maintenance.
-- Staff app in Chrome (desktop and phone width) and as an Android app
-  (checked on an Android 17 / API 37 emulator).
+**Working now (local demo; laptop and Android phone)**
+- Staff sign-in; owner and clerk permissions (a clerk cannot cancel, for
+  example); disabled staff locked out.
+- Trip cards (route, departure/arrival, AC/non-AC, fare, free seats) →
+  **Book seats** directly; the real bus layouts and seat numbers, driver
+  marker, aisles, legend; large seat buttons.
+- Per-seat passenger gender (Male / Female / Not specified, default Not
+  specified), M/F markers on booked seats for staff, shown in booking
+  details; never in SMS, the customer page, receipts or logs; no
+  restrictions or price changes.
+- Phone + laptop on the same data, live seat updates, no double booking.
+- Part and full payments ("Full balance" fills the exact balance; staff
+  still confirm), receipts, balances; cancellation with immediate seat
+  release; cancelling only some seats of a booking (confirmed refund rule:
+  money received covers the seats kept, only the excess is refunded, less
+  refunds already returned); refund instalments; booking confirmations
+  (print/PDF); branded customer page; activity history; daily reports;
+  bus maintenance.
+- Desktop: seat map and passenger panel side by side; phone: single
+  column, keyboard "next" from name to phone number, small screens.
+- Checked on the owner's **OnePlus 13s, Android 16** and in Chrome.
 
 **Simulated in the demo**
-- Text messages in rehearsal mode (`-Sms simulated`): shown in the app,
-  never sent.
-- Customer links: local addresses that open only on this computer.
+- Text messages in rehearsal mode (`-Sms simulated`): shown, never sent.
+- Customer links: local addresses (laptop, or the phone on the cable).
 - Sample buses, trips and passengers (all labelled demo).
 
-**Real in the presentation (with your approval per message)**
+**Real in the presentation (your approval per message)**
 - Up to 2 Notify.lk test SMS to your approved number (no link inside).
 
-**Needs ANR approval and paid services**
-- Online hosting + backend (Firebase Blaze) so links work on any phone:
-  required for the SMS → TinyURL → receipt demonstration (section 5).
-- Notify.lk paid credits and an approved ANR sender ID (instead of
-  "NotifyDEMO") before messaging customers.
-- Real seat layouts, fares and staff accounts; production project setup,
-  backups and monitoring; Play Store release (signing, package name).
+**Needs ANR approval and paid services (on hold)**
+- Online hosting + backend (Firebase Blaze) so the app and receipt links
+  work on any phone without a cable, and SMS can carry a TinyURL receipt
+  link (section 5).
+- Notify.lk paid credits and an approved ANR sender ID before messaging
+  customers.
+- Real seat layouts, fares and staff accounts; production setup, backups
+  and monitoring; Play Store release (signing, package name).
 
-## 5. The SMS → TinyURL → receipt demonstration: minimum setup and costs
+## 5. On hold: the SMS → TinyURL → receipt demonstration (setup and costs)
 
 A TinyURL only helps if the page behind it is on the public internet,
 and that page reads the booking from the online database. So the booking

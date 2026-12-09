@@ -5,6 +5,8 @@ export type PaymentInput = {
   expectedPaidMinor: number;
   method: "cash" | "bank";
   reference: string;
+  /** Staff used "Full balance": the amount must still be the exact balance. */
+  fullBalance: boolean;
 };
 
 /**
@@ -35,11 +37,15 @@ export function validatePayment(input: unknown): PaymentInput {
     throw new Error(
       "Bank payments require a reference (up to 100 characters).");
   }
+  if (d.fullBalance !== undefined && typeof d.fullBalance !== "boolean") {
+    throw new Error("Invalid payment.");
+  }
   return {
     tripId: d.tripId, bookingId: d.bookingId,
     amountMinor: Number(d.amountMinor),
     expectedPaidMinor: Number(d.expectedPaidMinor),
     method: d.method, reference: d.reference.trim(),
+    fullBalance: d.fullBalance === true,
   };
 }
 
@@ -58,13 +64,26 @@ export function paymentTotals(
   }
   const total = booking.totalMinor;
   const paid = booking.paidMinor;
+  // More than the total can only have been received before some seats
+  // were cancelled (the excess is then a refund due, not a balance).
+  const partly = Array.isArray(booking.cancelledSeats) &&
+    booking.cancelledSeats.length > 0;
   if (!Number.isSafeInteger(total) || !Number.isSafeInteger(paid) ||
       Number(total) <= 0 || Number(total) > 10000000000 ||
-      Number(paid) < 0 || Number(paid) > Number(total)) {
+      Number(paid) < 0 || (Number(paid) > Number(total) && !partly)) {
     throw new Error("The saved payment totals are invalid.");
   }
   if (paid !== input.expectedPaidMinor) {
     throw new Error("Payments changed. Refresh and review payment history.");
+  }
+  const balance = Number(total) - Number(paid);
+  if (balance <= 0) {
+    throw new Error("Nothing is owed on this booking. Refresh it.");
+  }
+  if (input.fullBalance && input.amountMinor !== balance) {
+    // Seats were cancelled (or the total changed) since staff reviewed it.
+    throw new Error("The balance changed. Refresh and review the new " +
+      "balance; nothing was recorded.");
   }
   const nextPaid = Number(paid) + input.amountMinor;
   if (nextPaid > Number(total)) {

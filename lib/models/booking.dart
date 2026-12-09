@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../common/app_environment.dart';
 import '../common/format.dart';
+import '../common/seat_gender.dart';
 
 /// A passenger booking: `trips/{tripId}/bookings/{id}`.
 ///
@@ -13,6 +14,7 @@ class Booking {
     required this.passengerName,
     required this.phone,
     required this.seats,
+    this.seatGenders = const {},
     required this.status,
     required this.totalMinor,
     required this.paidMinor,
@@ -25,6 +27,9 @@ class Booking {
     this.cancelledAt,
     this.refundRecordedAt,
     this.testOnly,
+    this.fareMinor,
+    this.cancelledSeats = const [],
+    this.originalTotalMinor,
   });
 
   final String id;
@@ -32,6 +37,9 @@ class Booking {
   final String passengerName;
   final String phone;
   final List<int> seats;
+
+  /// Seat → "male", "female" or "unspecified" (staff information only).
+  final Map<int, String> seatGenders;
   final String status;
   final int totalMinor;
 
@@ -49,20 +57,44 @@ class Booking {
   /// null when missing).
   final bool? testOnly;
 
+  /// The fare per seat saved when the booking was made (later trip fare
+  /// changes never apply to it). Null only on records without it.
+  final int? fareMinor;
+
+  /// Seats cancelled earlier while the booking stayed confirmed (partial
+  /// cancellation); [seats] lists only the seats still booked.
+  final List<int> cancelledSeats;
+
+  /// The total before any seat was cancelled (null when none was).
+  final int? originalTotalMinor;
+
+  bool get hasCancelledSeats => cancelledSeats.isNotEmpty;
+
   /// Whether this booking belongs to the environment of this app build.
   bool get inThisEnvironment => belongsHere(testOnly);
+
+  String genderOf(int seat) => seatGenders[seat] ?? 'unspecified';
+
+  /// "Seat 09: Female · Seat 10: Not specified".
+  String get seatGenderSummary => seats.map((n) =>
+      'Seat ${n.toString().padLeft(2, '0')}: '
+      '${seatGenderLabel(genderOf(n))}').join(' · ');
 
   bool get isConfirmed => status == 'confirmed';
   bool get isCancelled => status == 'cancelled';
 
-  /// Still owed by the passenger. A cancelled booking owes nothing.
-  int get balanceMinor => isConfirmed ? totalMinor - paidMinor : 0;
+  /// Still owed by the passenger. A cancelled booking owes nothing; after
+  /// seats were cancelled, money received beyond the remaining total is a
+  /// refund due, never a negative balance.
+  int get balanceMinor => isConfirmed && totalMinor > paidMinor
+      ? totalMinor - paidMinor : 0;
 
   /// Still to be returned to the passenger.
   int get refundOutstandingMinor => refundDueMinor - refundedMinor;
 
-  /// Money is still owed back: nothing returned yet, or only part of it.
-  bool get refundPending => isCancelled &&
+  /// Money is still owed back (a cancelled booking, or cancelled seats):
+  /// nothing returned yet, or only part of it.
+  bool get refundPending =>
       (refundStatus == 'pending' || refundStatus == 'partially_refunded') &&
       refundOutstandingMinor > 0;
 
@@ -115,12 +147,18 @@ class Booking {
     if (seats.any((n) => n is! int)) {
       throw FormatException('Booking $id has invalid seats.');
     }
+    // Older bookings have no genders: every seat is "Not specified".
+    final genders = d['seatGenders'] is Map ? d['seatGenders'] as Map
+        : const {};
     return Booking(
       id: id,
       tripId: req<String>('tripId'),
       passengerName: req<String>('passengerName'),
       phone: req<String>('phone'),
       seats: List<int>.from(seats),
+      seatGenders: {
+        for (final n in seats.cast<int>()) n: seatGenderOf(genders['$n']),
+      },
       status: req<String>('status'),
       totalMinor: req<int>('totalMinor'),
       paidMinor: req<int>('paidMinor'),
@@ -133,6 +171,12 @@ class Booking {
       cancelledAt: d['cancelledAt'] as Timestamp?,
       refundRecordedAt: d['refundRecordedAt'] as Timestamp?,
       testOnly: d['testOnly'] is bool ? d['testOnly'] as bool : null,
+      fareMinor: d['fareMinor'] is int ? d['fareMinor'] as int : null,
+      cancelledSeats: d['cancelledSeats'] is List
+          ? (d['cancelledSeats'] as List).whereType<int>().toList()
+          : const [],
+      originalTotalMinor: d['originalTotalMinor'] is int
+          ? d['originalTotalMinor'] as int : null,
     );
   }
 }

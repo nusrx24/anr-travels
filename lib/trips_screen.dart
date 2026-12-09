@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'booking_screen.dart';
+import 'common/anr_theme.dart';
+import 'common/app_environment.dart';
 import 'common/format.dart';
 import 'common/seat_availability.dart';
 import 'trip_review_screen.dart';
@@ -163,118 +166,186 @@ class _TripsScreenState extends State<TripsScreen> {
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-      itemCount: trips.length,
-      itemBuilder: (context, index) {
-        final trip = trips[index].data();
-        final bus = buses[trip['busId']];
-        final route = routes[trip['routeId']];
-        final stops = route == null
-            ? <String>[]
-            : List<String>.from(route['stops'] as List);
+    return LayoutBuilder(builder: (context, box) {
+      // Desktop: two trip cards side by side; phone: one column.
+      final columns = box.maxWidth >= 900 ? 2 : 1;
+      final width = ((box.maxWidth.clamp(0, 1240) - 32 - 16 * (columns - 1)) /
+          columns).floorToDouble();
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+        children: [
+          Center(child: Wrap(spacing: 16, runSpacing: 14, children: [
+            for (final doc in trips)
+              SizedBox(width: width, child: tripCard(doc)),
+          ])),
+        ],
+      );
+    });
+  }
 
-        return Card(
-          margin: const EdgeInsets.only(bottom: 12),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Chip(label: Text(trip['status'] == 'open'
-                    ? 'Open · local test' : 'Draft · bookings closed')),
-                Text(
-                  route?['name'] as String? ?? 'Route unavailable',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                if (stops.isNotEmpty)
-                  Text('${stops.first} → ${stops.last}'),
-                const SizedBox(height: 12),
-                Text(
-                  'Bus: ${bus?['registration'] ?? "Unavailable"}'
-                  ' · ${bus?['isAc'] == true ? "AC" : "Non-AC"}',
-                ),
-                Text(
-                  'Departure: '
-                  '${formatSriLankaTime(trip['departureAt'] as Timestamp)}',
-                ),
-                Text(
-                  'Arrival: '
-                  '${formatSriLankaTime(trip['arrivalAt'] as Timestamp)}',
-                ),
-                Text(
-                  'Per seat: ${formatMoney(trip['fareMinor'] as int)}',
-                ),
-                if (trip['status'] == 'open')
-                  SeatAvailability(
-                      key: ValueKey('${trips[index].id}-$loadCount'),
-                      tripId: trips[index].id),
-                const SizedBox(height: 8),
-                const Text('All times are Sri Lankan time.'),
-                const SizedBox(height: 12),
-                if (trip['status'] == 'open' ||
-                    StaffAccess.of(context).can(StaffAccess.manageFleet))
-                  FilledButton.icon(
-                    onPressed: () async {
-                      await Navigator.of(context).push<void>(MaterialPageRoute(
-                        builder: (_) =>
-                            TripReviewScreen(tripId: trips[index].id),
-                      ));
-                      if (mounted) await load();
-                    },
-                    icon: const Icon(Icons.fact_check_outlined),
-                    label: Text(trip['status'] == 'open'
-                        ? 'View opened trip' : 'Review and open bookings'),
-                  )
-                else
-                  const Text('Not open for bookings yet. Someone who manages '
-                      'buses, routes and trips must open it.'),
-              ],
-            ),
-          ),
+  /// One trip: route, departure → arrival, bus, AC, fare, free seats and
+  /// the next action (book seats, or review a draft).
+  Widget tripCard(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final trip = doc.data();
+    final bus = buses[trip['busId']];
+    final route = routes[trip['routeId']];
+    final stops = route == null
+        ? <String>[]
+        : List<String>.from(route['stops'] as List);
+    final open = trip['status'] == 'open';
+    final departure = trip['departureAt'] as Timestamp;
+    final arrival = trip['arrivalAt'] as Timestamp;
+    final access = StaffAccess.of(context);
+    final text = Theme.of(context).textTheme;
+    Widget time(Timestamp at, CrossAxisAlignment align) => Column(
+          crossAxisAlignment: align,
+          children: [
+            Text(sriLankaClock(at.toDate()), style: const TextStyle(
+                fontSize: 26, fontWeight: FontWeight.w800,
+                color: AnrColors.navy)),
+            Text(sriLankaDay(at.toDate()), style: const TextStyle(
+                color: AnrColors.muted, fontWeight: FontWeight.w600)),
+          ],
         );
-      },
+    Future<void> openScreen(Widget screen) async {
+      await Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => screen));
+      if (mounted) await load();
+    }
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Text(
+                route?['name'] as String? ?? 'Route unavailable',
+                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800,
+                    color: AnrColors.navy),
+              )),
+              const SizedBox(width: 8),
+              StatusPill(open ? 'Open · local test' : 'Draft · bookings closed',
+                  good: open),
+            ]),
+            const SizedBox(height: 14),
+            // Departure → arrival, read out as one sentence.
+            Semantics(
+              label: 'Departure ${formatSriLankaTime(departure)}, arrival '
+                  '${formatSriLankaTime(arrival)}, Sri Lankan time',
+              child: ExcludeSemantics(child: Row(children: [
+                time(departure, CrossAxisAlignment.start),
+                Expanded(child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Column(children: [
+                    Text(travelTime(departure.toDate(), arrival.toDate()),
+                        style: const TextStyle(color: AnrColors.muted,
+                            fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    const Row(children: [
+                      Icon(Icons.circle_outlined, size: 10,
+                          color: AnrColors.blue),
+                      Expanded(child: Divider(color: AnrColors.outline,
+                          thickness: 1.4)),
+                      Icon(Icons.directions_bus, size: 18,
+                          color: AnrColors.blue),
+                      Expanded(child: Divider(color: AnrColors.outline,
+                          thickness: 1.4)),
+                      Icon(Icons.circle, size: 10, color: AnrColors.blue),
+                    ]),
+                  ]),
+                )),
+                time(arrival, CrossAxisAlignment.end),
+              ])),
+            ),
+            if (stops.length >= 2)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(children: [
+                  Expanded(child: Text(stops.first, style: text.bodyMedium)),
+                  Text(stops.last, style: text.bodyMedium),
+                ]),
+              ),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              InfoTag(Icons.directions_bus_outlined,
+                  'Bus ${bus?['registration'] ?? "unavailable"}'),
+              InfoTag(bus?['isAc'] == true ? Icons.ac_unit : Icons.air,
+                  bus?['isAc'] == true ? 'AC' : 'Non-AC'),
+              InfoTag(Icons.payments_outlined,
+                  '${formatMoney(trip['fareMinor'] as int)} per seat'),
+            ]),
+            if (open) ...[
+              const SizedBox(height: 12),
+              SeatAvailability(key: ValueKey('${doc.id}-$loadCount'),
+                  tripId: doc.id),
+            ],
+            const SizedBox(height: 14),
+            if (open)
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                FilledButton.icon(
+                  onPressed: operationsEnabled &&
+                          access.can(StaffAccess.viewBookings)
+                      ? () => openScreen(BookingScreen(tripId: doc.id))
+                      : null,
+                  icon: const Icon(Icons.event_seat),
+                  label: const Text('Book seats'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      openScreen(TripReviewScreen(tripId: doc.id)),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('View opened trip'),
+                ),
+              ])
+            else if (access.can(StaffAccess.manageFleet))
+              FilledButton.icon(
+                onPressed: () => openScreen(TripReviewScreen(tripId: doc.id)),
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Review and open bookings'),
+              )
+            else
+              const Text('Not open for bookings yet. Someone who manages '
+                  'buses, routes and trips must open it.'),
+          ],
+        ),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final manager = StaffAccess.of(context).can(StaffAccess.manageFleet);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Trips'),
-        actions: [
-          IconButton(
-            onPressed: loading ? null : load,
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            color: Theme.of(context).colorScheme.secondaryContainer,
-            child: const Text(
-              'Review each trip before opening it for bookings (local test '
-              'only). Open a trip to book seats, record payments, cancel '
-              'and refund. Text messages are queued automatically; each '
-              'booking shows their status. Upcoming trips first, '
-              'soonest at the top (latest 50 trips).',
+      appBar: pageBar('Trips', actions: [
+        IconButton(
+          onPressed: loading ? null : load,
+          tooltip: 'Refresh',
+          icon: const Icon(Icons.refresh),
+        ),
+        if (manager)
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: OutlinedButton.icon(
+              onPressed: loading || error != null ? null : addTrip,
+              icon: const Icon(Icons.add),
+              label: const Text('Create trip draft'),
             ),
+          ),
+      ]),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
+            child: Text('Upcoming trips first, soonest at the top. All times '
+                'are Sri Lankan time.', style: TextStyle(
+                    color: AnrColors.muted)),
           ),
           Expanded(child: content()),
         ],
       ),
-      floatingActionButton:
-          !StaffAccess.of(context).can(StaffAccess.manageFleet)
-              ? null
-              : FloatingActionButton.extended(
-                  onPressed: loading || error != null ? null : addTrip,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Create trip draft'),
-                ),
     );
   }
 }

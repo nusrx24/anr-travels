@@ -21,7 +21,8 @@ const {isLocalDemo, isEnabledEnvironment} = require('../lib/guards.js');
 const db = getFirestore();
 const owner = 'env_owner_' + Date.now().toString(36);
 
-const callables = ['openTrip', 'bookSeats', 'cancelBooking', 'recordPayment',
+const callables = ['openTrip', 'bookSeats', 'cancelBooking', 'cancelSeats',
+  'recordPayment',
   'recordRefund', 'backfillBookingSearch', 'cashReport', 'tripReport',
   'setBusMaintenance', 'changeBusMaintenanceEnd', 'resolveBusMaintenance',
   'createStaffAccount', 'updateStaffAccess', 'issueStaffSetupLink',

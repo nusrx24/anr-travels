@@ -34,3 +34,23 @@ test('Does not mutate the caller seat array', () => {
   result.seats.push(2);
   assert.deepEqual(input.seats, [55, 1]);
 });
+test('Seat genders: one entry per seat, "unspecified" by default', () => {
+  assert.deepEqual(validateBooking(valid()).seatGenders,
+    {1: 'unspecified', 55: 'unspecified'});
+  assert.deepEqual(validateBooking({...valid(),
+    seatGenders: {55: 'female', 1: 'male'}}).seatGenders,
+  {1: 'male', 55: 'female'});
+  assert.deepEqual(validateBooking({...valid(),
+    seatGenders: {55: 'female'}}).seatGenders,
+  {1: 'unspecified', 55: 'female'});
+});
+test('Seat genders: only allowed values, only for seats in the booking',
+  () => {
+    for (const seatGenders of [{1: 'M'}, {1: 'other'}, {1: ''}, {1: 1},
+      {2: 'male'}, {'01': 'male'}, JSON.parse('{"__proto__": "male"}'),
+      ['male'],
+      'female', 5]) {
+      assert.throws(() => validateBooking({...valid(), seatGenders}),
+        undefined, JSON.stringify(seatGenders));
+    }
+  });

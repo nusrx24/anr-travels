@@ -277,6 +277,85 @@ test('Only an active owner can open trips', async () => {
     false);
 });
 
+// Passenger gender per seat: information for staff only.
+const withGenders = (tripId, requestId, seats, seatGenders) =>
+  ({...booking(tripId, requestId, seats), seatGenders});
+const lockGenders = async (trip) =>
+  Object.fromEntries((await trip.collection('seat_reservations').get())
+    .docs.map((d) => [d.id, d.get('gender')]));
+
+test('A mixed-gender booking keeps each gender with its own seat',
+  async () => {
+    const t = await openTestTrip();
+    await call(bookSeats, withGenders(t.tripId, 'mixed', [55, 1, 2],
+      {1: 'female', 55: 'male'}));
+    const saved = (await t.trip.collection('bookings').doc('mixed').get())
+      .data();
+    assert.deepEqual(saved.seatGenders,
+      {1: 'female', 2: 'unspecified', 55: 'male'});
+    assert.deepEqual(await lockGenders(t.trip),
+      {1: 'female', 2: 'unspecified', 55: 'male'});
+    // Never in the activity history or the text message.
+    const event = (await t.trip.collection('bookings').doc('mixed')
+      .collection('events').doc('created').get()).data();
+    assert.ok(!/gender|female|male/i.test(JSON.stringify(event)));
+    const sms = (await db.collection('message_outbox')
+      .doc(`${t.tripId}~mixed~confirmed`).get()).data();
+    assert.ok(sms && !/gender|female|male/i.test(sms.text));
+  });
+
+test('Invalid genders or genders for other seats book nothing', async () => {
+  const t = await openTestTrip();
+  for (const seatGenders of [{1: 'woman'}, {3: 'male'}, ['female']]) {
+    assert.equal(await outcome(call(bookSeats,
+      withGenders(t.tripId, 'bad', [1], seatGenders))), 'invalid-argument');
+  }
+  assert.equal((await t.trip.collection('bookings').get()).size, 0);
+  assert.deepEqual(await reservations(t.trip), {});
+});
+
+test('A retry must repeat the same genders; older requests still match',
+  async () => {
+    const t = await openTestTrip();
+    await call(bookSeats, withGenders(t.tripId, 'g1', [1], {1: 'female'}));
+    assert.equal((await call(bookSeats,
+      withGenders(t.tripId, 'g1', [1], {1: 'female'}))).alreadyBooked, true);
+    assert.equal(await outcome(call(bookSeats,
+      withGenders(t.tripId, 'g1', [1], {1: 'male'}))), 'already-exists');
+    // A request saved before gender existed (none sent) matches a booking
+    // whose seats are all "Not specified".
+    await call(bookSeats, booking(t.tripId, 'g2', [2]));
+    assert.equal((await call(bookSeats, withGenders(t.tripId, 'g2', [2],
+      {2: 'unspecified'}))).alreadyBooked, true);
+    assert.equal((await t.trip.collection('bookings').get()).size, 2);
+  });
+
+test('Cancelling removes the seat marker; rebooking shows the new passenger',
+  async () => {
+    const t = await openTestTrip();
+    await call(bookSeats, withGenders(t.tripId, 'first', [3], {3: 'female'}));
+    await call(cancelBooking, {tripId: t.tripId, bookingId: 'first',
+      reason: 'Changed plans', expectedPaidMinor: 0});
+    assert.deepEqual(await lockGenders(t.trip), {});
+    await call(bookSeats, booking(t.tripId, 'second', [3]));
+    assert.deepEqual(await lockGenders(t.trip), {3: 'unspecified'});
+    assert.deepEqual(await reservations(t.trip), {3: 'second'});
+  });
+
+test('Two staff booking the same seat: the winner\'s gender is kept',
+  async () => {
+    const t = await openTestTrip();
+    const results = await Promise.allSettled([
+      call(bookSeats, withGenders(t.tripId, 'staffF', [2], {2: 'female'})),
+      call(bookSeats, withGenders(t.tripId, 'staffM', [2], {2: 'male'})),
+    ]);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+    const winner = results[0].status === 'fulfilled' ? 'staffF' : 'staffM';
+    assert.deepEqual(await reservations(t.trip), {2: winner});
+    assert.deepEqual(await lockGenders(t.trip),
+      {2: winner === 'staffF' ? 'female' : 'male'});
+  });
+
 test.after(async () => {
   await db.terminate();
 });

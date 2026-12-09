@@ -95,8 +95,22 @@ export function customerView(v: ViewInput): Record<string, unknown> {
   const company = v.company ?? {};
   const dep = dateAndTime(v.departureMs);
   const arr = dateAndTime(v.arrivalMs);
-  const fare = Number.isSafeInteger(trip.fareMinor) ?
-    Number(trip.fareMinor) : null;
+  // The fare saved with the booking (a later trip fare change never
+  // changes what this passenger pays).
+  const fare = Number.isSafeInteger(b.fareMinor) ? Number(b.fareMinor) :
+    Number.isSafeInteger(trip.fareMinor) ? Number(trip.fareMinor) : null;
+  // Some seats cancelled earlier (the booking itself may still be valid).
+  const cancelledSeats = Array.isArray(b.cancelledSeats) ?
+    b.cancelledSeats.filter((n) => Number.isInteger(n)) : [];
+  const partial = !cancelled && cancelledSeats.length > 0;
+  const refundBlock = {
+    owedTotal: formatRupees(due),
+    returned: formatRupees(returned),
+    stillOwed: formatRupees(Math.max(0, due - returned)),
+    state: due <= 0 ? "No refund due (nothing was paid)" :
+      returned >= due ? "Refunded in full" :
+        returned > 0 ? "Partly refunded" : "Refund owed (not yet returned)",
+  };
   return {
     company: {
       name: str(company.businessName, 100) || "ANR Travels",
@@ -131,22 +145,19 @@ export function customerView(v: ViewInput): Record<string, unknown> {
     seatCount: seats,
     seatsNote: cancelled ?
       "These seats were released when the booking was cancelled." : null,
-    fare: Number.isSafeInteger(trip.fareMinor) ?
-      `${formatRupees(Number(trip.fareMinor))} per seat` : null,
+    cancelledSeats: cancelledSeats.length ? seatList(cancelledSeats) : null,
+    partial,
+    originalTotal: partial && Number.isSafeInteger(b.originalTotalMinor) ?
+      formatRupees(Number(b.originalTotalMinor)) : null,
+    fare: fare === null ? null : `${formatRupees(fare)} per seat`,
     total: formatRupees(total),
     received: formatRupees(paid),
     balance: cancelled ? null : formatRupees(Math.max(0, total - paid)),
     paymentState: cancelled ? "Cancelled: no balance is due" :
       paid <= 0 ? "No payment received yet" :
         paid >= total ? "Fully paid" : "Partly paid",
-    refund: !cancelled ? null : {
-      owedTotal: formatRupees(due),
-      returned: formatRupees(returned),
-      stillOwed: formatRupees(Math.max(0, due - returned)),
-      state: due <= 0 ? "No refund due (nothing was paid)" :
-        returned >= due ? "Refunded in full" :
-          returned > 0 ? "Partly refunded" : "Refund owed (not yet returned)",
-    },
+    // Fully cancelled, or money due back on cancelled seats.
+    refund: cancelled || (partial && due > 0) ? refundBlock : null,
     payments: payments.map((p, i) => ({
       receiptNo: `${ref}-P${i + 1}`,
       date: time(p.atMs) ?? "Not recorded",

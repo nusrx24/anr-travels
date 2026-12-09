@@ -22,6 +22,27 @@ String formatSriLankaDateTime(DateTime instant) {
       '${_two(d.hour)}:${_two(d.minute)}';
 }
 
+/// `19:30` in Sri Lankan time.
+String sriLankaClock(DateTime instant) {
+  final d = toSriLanka(instant);
+  return '${_two(d.hour)}:${_two(d.minute)}';
+}
+
+/// `Wed, 9 Dec` in Sri Lankan time.
+String sriLankaDay(DateTime instant) {
+  final d = toSriLanka(instant);
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug',
+    'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${days[d.weekday - 1]}, ${d.day} ${months[d.month - 1]}';
+}
+
+/// `7h 05m` between two instants (empty when the order is wrong).
+String travelTime(DateTime from, DateTime to) {
+  final m = to.difference(from).inMinutes;
+  return m <= 0 ? '' : '${m ~/ 60}h ${_two(m % 60)}m';
+}
+
 /// Formats a Firestore timestamp; server timestamps not yet written show
 /// as pending.
 String formatTimestamp(Object? value) => value is Timestamp

@@ -111,6 +111,25 @@ HistoryEntry describeEvent(String id, Map<String, dynamic> e,
             ? 'Refund owed: ${formatMoney(owed)} (everything received, no fee)'
             : 'No refund owed (nothing was received)');
       }
+    case 'seats_cancelled':
+      kind = 'cancelled';
+      title = '$who cancelled seats ${formatSeats(e['seats'])}';
+      details.add('Reason: ${_str(e['reason']) ?? 'not recorded'}');
+      if (e['seatsKept'] != null) {
+        details.add('Seats still booked: ${formatSeats(e['seatsKept'])}');
+      }
+      final before = _int(e['totalMinorBefore']);
+      final after = _int(e['totalMinorAfter']);
+      if (before != null && after != null) {
+        details.add('Total ${formatMoney(before)} → ${formatMoney(after)}');
+      }
+      final due = _int(e['refundDueMinorAfter']);
+      final balance = _int(e['balanceMinorAfter']);
+      if (due != null && due > 0) {
+        details.add('Refund due on cancelled seats: ${formatMoney(due)}');
+      } else if (balance != null) {
+        details.add('Balance after this: ${formatMoney(balance)}');
+      }
     case 'refund_recorded':
       kind = 'refund';
       title = '$who recorded a ${_method(e['method'] ?? r['method'])} '
@@ -272,6 +291,7 @@ const activityActions = <({String? value, String label})>[
   (value: 'booking_created', label: 'Booking created'),
   (value: 'payment_recorded', label: 'Payment recorded'),
   (value: 'booking_cancelled', label: 'Booking cancelled'),
+  (value: 'seats_cancelled', label: 'Seats cancelled'),
   (value: 'refund_recorded', label: 'Refund recorded'),
   (value: 'sms_resend_requested', label: 'Text message resent'),
   (value: 'sms_outcome_reviewed', label: 'Text message reviewed'),

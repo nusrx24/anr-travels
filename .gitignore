@@ -63,3 +63,6 @@ e2e/screenshots/
 demo-data/
 demo-data.new/
 demo-session/
+
+# Built APKs for handing out (large; never committed)
+/dist/

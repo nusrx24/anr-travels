@@ -43,7 +43,7 @@ ThemeData anrTheme() {
     secondaryContainer: AnrColors.cyanSoft,
     onSecondaryContainer: AnrColors.navy,
   );
-  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
+  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
@@ -65,16 +65,18 @@ ThemeData anrTheme() {
     cardTheme: CardThemeData(
       color: AnrColors.card,
       surfaceTintColor: Colors.transparent,
-      elevation: 0,
+      elevation: 1,
+      shadowColor: const Color(0x220B2545),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         side: const BorderSide(color: Color(0xFFDDE4EE)),
       ),
     ),
+    // Primary actions: cyan with navy text (white on cyan is too faint).
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
-      minimumSize: _touch, shape: shape,
-      backgroundColor: AnrColors.navy, foregroundColor: Colors.white,
-      textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+      minimumSize: const Size(64, 50), shape: shape,
+      backgroundColor: AnrColors.cyan, foregroundColor: AnrColors.navy,
+      textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
     )),
     elevatedButtonTheme: ElevatedButtonThemeData(style: ElevatedButton.styleFrom(
       minimumSize: _touch, shape: shape,
@@ -93,35 +95,43 @@ ThemeData anrTheme() {
     inputDecorationTheme: const InputDecorationTheme(
       filled: true,
       fillColor: Colors.white,
-      border: OutlineInputBorder(),
+      border: OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(12))),
       enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(12)),
           borderSide: BorderSide(color: AnrColors.outline)),
       focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(12)),
           borderSide: BorderSide(color: AnrColors.blue, width: 2)),
     ),
     chipTheme: const ChipThemeData(
       backgroundColor: Colors.white,
       selectedColor: AnrColors.cyanSoft,
       side: BorderSide(color: AnrColors.outline),
+      shape: StadiumBorder(),
       labelStyle: TextStyle(color: AnrColors.ink),
     ),
+    // Navy navigation (phone bar and desktop rail): white labels, the
+    // current tab on a cyan pill.
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: Colors.white,
-      indicatorColor: AnrColors.cyanSoft,
+      backgroundColor: AnrColors.navy,
+      indicatorColor: AnrColors.cyan,
+      height: 68,
       labelTextStyle: WidgetStateProperty.all(const TextStyle(
           fontSize: 12.5, fontWeight: FontWeight.w600,
-          color: AnrColors.navy)),
-      iconTheme: WidgetStateProperty.all(
-          const IconThemeData(color: AnrColors.navy)),
+          color: Colors.white)),
+      iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+          color: states.contains(WidgetState.selected)
+              ? AnrColors.navy : Colors.white)),
     ),
     navigationRailTheme: const NavigationRailThemeData(
-      backgroundColor: Colors.white,
-      indicatorColor: AnrColors.cyanSoft,
+      backgroundColor: AnrColors.navy,
+      indicatorColor: AnrColors.cyan,
       selectedIconTheme: IconThemeData(color: AnrColors.navy),
-      unselectedIconTheme: IconThemeData(color: AnrColors.muted),
-      selectedLabelTextStyle: TextStyle(color: AnrColors.navy,
+      unselectedIconTheme: IconThemeData(color: Colors.white),
+      selectedLabelTextStyle: TextStyle(color: Colors.white,
           fontWeight: FontWeight.w700),
-      unselectedLabelTextStyle: TextStyle(color: AnrColors.muted),
+      unselectedLabelTextStyle: TextStyle(color: Color(0xFFD6E2F0)),
     ),
     snackBarTheme: const SnackBarThemeData(
       backgroundColor: AnrColors.navy,
@@ -130,6 +140,78 @@ ThemeData anrTheme() {
     ),
     dividerTheme: const DividerThemeData(color: Color(0xFFDDE4EE)),
   );
+}
+
+/// An app-bar title that shrinks to fit a small phone instead of being cut
+/// off ("Booking deta…").
+class BarTitle extends StatelessWidget {
+  const BarTitle(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(text),
+      );
+}
+
+/// The light title bar of a main tab (Trips, Bookings) under the navy ANR
+/// header, so the two never look like two stacked headers.
+AppBar pageBar(String title, {List<Widget> actions = const []}) => AppBar(
+      automaticallyImplyLeading: false,
+      backgroundColor: AnrColors.surface,
+      foregroundColor: AnrColors.navy,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      toolbarHeight: 60,
+      titleSpacing: 20,
+      titleTextStyle: const TextStyle(color: AnrColors.navy, fontSize: 24,
+          fontWeight: FontWeight.w800),
+      title: BarTitle(title),
+      actions: [...actions, const SizedBox(width: 8)],
+    );
+
+/// A small rounded status label ("Open · local test"). Green-tinted when
+/// [good]; the words carry the meaning, never the colour alone.
+class StatusPill extends StatelessWidget {
+  const StatusPill(this.text, {super.key, this.good = false});
+  final String text;
+  final bool good;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: ShapeDecoration(
+          color: good ? const Color(0xFFE3F5EA) : const Color(0xFFEDF1F6),
+          shape: StadiumBorder(side: BorderSide(color: good
+              ? const Color(0xFF8CC9A3) : AnrColors.outline)),
+        ),
+        child: Text(text, style: TextStyle(fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: good ? const Color(0xFF14532D) : AnrColors.ink)),
+      );
+}
+
+/// An icon and a short fact on a light tag (bus, AC, fare).
+class InfoTag extends StatelessWidget {
+  const InfoTag(this.icon, this.text, {super.key});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(color: const Color(0xFFEFF4FA),
+            borderRadius: BorderRadius.circular(10)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          ExcludeSemantics(child: Icon(icon, size: 16,
+              color: AnrColors.navyLight)),
+          const SizedBox(width: 6),
+          Text(text, style: const TextStyle(fontSize: 13.5,
+              fontWeight: FontWeight.w600, color: AnrColors.ink)),
+        ]),
+      );
 }
 
 /// The ANR logo, sized for headers (rounded, never stretched).

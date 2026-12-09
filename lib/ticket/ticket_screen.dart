@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../common/anr_theme.dart';
 import '../models/booking.dart';
 import '../staff/staff_access.dart';
 import 'ticket.dart';
@@ -123,7 +124,7 @@ class _TicketScreenState extends State<TicketScreen> {
     final missing = d?.company.missing ?? const [];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Booking confirmation'),
+        title: const BarTitle('Booking confirmation'),
         actions: [IconButton(onPressed: loading ? null : load,
             tooltip: 'Refresh', icon: const Icon(Icons.refresh))],
       ),

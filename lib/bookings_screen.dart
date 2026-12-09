@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'booking_screen.dart';
+import 'common/anr_theme.dart';
 import 'common/format.dart';
 import 'common/seat_availability.dart';
 import 'models/booking.dart';
@@ -17,8 +18,12 @@ class BookingsScreen extends StatefulWidget {
   /// [visit] increases each time the tab is opened; the tab then reloads,
   /// so it never shows results from before the latest bookings were made.
   /// Nothing is queried while [visit] is 0 (tab not opened yet).
-  const BookingsScreen({super.key, required this.visit});
+  const BookingsScreen({super.key, required this.visit, this.requestedView});
   final int visit;
+
+  /// The list to show on this visit (from Home: e.g. "Refund pending");
+  /// null keeps the current choice.
+  final BookingView? requestedView;
 
   @override
   State<BookingsScreen> createState() => _BookingsScreenState();
@@ -65,7 +70,10 @@ class _BookingsScreenState extends State<BookingsScreen> {
   @override
   void didUpdateWidget(BookingsScreen old) {
     super.didUpdateWidget(old);
-    if (widget.visit != old.visit) refreshAll();
+    if (widget.visit != old.visit) {
+      if (widget.requestedView != null) view = widget.requestedView!;
+      refreshAll();
+    }
   }
 
   void refreshAll() {
@@ -287,16 +295,13 @@ class _BookingsScreenState extends State<BookingsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Bookings'),
-        actions: [
-          IconButton(
-            onPressed: loading ? null : refreshAll,
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+      appBar: pageBar('Bookings', actions: [
+        IconButton(
+          onPressed: loading ? null : refreshAll,
+          tooltip: 'Refresh',
+          icon: const Icon(Icons.refresh),
+        ),
+      ]),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 820),
@@ -629,10 +634,17 @@ class _BookingsScreenState extends State<BookingsScreen> {
             Text(tripLabel(b.tripId)),
             Text('Seats ${b.seats.join(', ')} · ${b.phone} · '
                 'Ref ${b.shortRef}'),
+            if (b.hasCancelledSeats)
+              Text('Cancelled seats ${b.cancelledSeats.join(', ')} '
+                  '(released)'),
             if (b.isConfirmed)
               Text('Total ${formatMoney(b.totalMinor)} · Received '
                   '${formatMoney(b.paidMinor)} · Balance '
                   '${formatMoney(b.balanceMinor)}'),
+            if (b.isConfirmed && b.refundDueMinor > 0)
+              Text(b.refundSummary, style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: b.refundPending ? theme.colorScheme.error : null)),
             if (b.isCancelled) ...[
               Text('Cancelled ${formatTimestamp(b.cancelledAt)} · '
                   '${b.cancellationReason ?? 'No reason recorded'}'),

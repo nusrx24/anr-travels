@@ -253,7 +253,7 @@ try {
     await type("Email", email);
     await type("Password", password);
     await click("Sign in");
-    await see("Welcome to ANR");
+    await see(/Good (morning|afternoon|evening)/);
   });
 
   await check("open-trip-from-review", async () => {
@@ -787,7 +787,7 @@ try {
     await type("Email", email);
     await type("Password", password);
     await click("Sign in");
-    await see("Welcome to ANR");
+    await see(/Good (morning|afternoon|evening)/);
   });
 
   await check("phone-bookings-tab", async () => {

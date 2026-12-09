@@ -127,8 +127,12 @@ TicketData buildTicket({required Booking booking,
   final cancelled = booking.isCancelled;
   final fullyPaid = !cancelled && booking.balanceMinor == 0 &&
       booking.totalMinor > 0;
-  final fareMinor = trip['fareMinor'] is int ? trip['fareMinor'] as int
-      : (booking.seats.isEmpty ? 0 : booking.totalMinor ~/ booking.seats.length);
+  // The fare saved with the booking (a later trip fare change never
+  // applies to it).
+  final fareMinor = booking.fareMinor ?? (trip['fareMinor'] is int
+      ? trip['fareMinor'] as int
+      : (booking.seats.isEmpty ? 0
+          : booking.totalMinor ~/ booking.seats.length));
   return TicketData(
     company: company,
     reference: booking.shortRef,
@@ -142,7 +146,10 @@ TicketData buildTicket({required Booking booking,
       if (bus['registration'] is String) bus['registration'],
       if (bus['isAc'] is bool) bus['isAc'] == true ? 'AC' : 'Non-AC',
     ].join(' · '),
-    seats: formatSeats(booking.seats),
+    seats: booking.hasCancelledSeats
+        ? '${formatSeats(booking.seats)} (cancelled: '
+            '${formatSeats(booking.cancelledSeats)})'
+        : formatSeats(booking.seats),
     seatCount: booking.seats.length,
     fare: formatMoney(fareMinor),
     total: formatMoney(booking.totalMinor),
@@ -159,7 +166,9 @@ TicketData buildTicket({required Booking booking,
                 'receipt.'
             : 'This is a booking confirmation, not a payment receipt. '
                 'Balance due: ${formatMoney(booking.balanceMinor)}.',
-    refundLine: !cancelled ? null : switch (booking.refundStatus) {
+    // Cancelled booking, or money due back on cancelled seats.
+    refundLine: !cancelled && booking.refundDueMinor <= 0 ? null
+        : switch (booking.refundStatus) {
       'pending' => 'Refund due to passenger: '
           '${formatMoney(booking.refundOutstandingMinor)}',
       // One amount per line, so an amount never wraps after "Rs.".

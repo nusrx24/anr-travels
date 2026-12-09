@@ -222,10 +222,15 @@ export async function tripLine(
 ): Promise<TripLine> {
   const bookings = trip.collection("bookings");
   const sum = (f: string) => AggregateField.sum(f);
-  const [active, cancelled, seats] = await Promise.all([
+  const [active, activeRefunds, cancelled, seats] = await Promise.all([
     bookings.where("status", "==", "confirmed").aggregate({
       n: AggregateField.count(), value: sum("totalMinor"),
       paid: sum("paidMinor")}).get(),
+    // Refunds due on cancelled seats of confirmed bookings. A separate
+    // query: most bookings have no refund fields, and they must still be
+    // counted above.
+    bookings.where("status", "==", "confirmed").aggregate({
+      due: sum("refundDueMinor"), refunded: sum("refundedMinor")}).get(),
     bookings.where("status", "==", "cancelled").aggregate({
       n: AggregateField.count(), paid: sum("paidMinor"),
       due: sum("refundDueMinor"), refunded: sum("refundedMinor")}).get(),
@@ -235,7 +240,13 @@ export async function tripLine(
   const c = cancelled.data();
   const value = Number(a.value ?? 0);
   const paidActive = Number(a.paid ?? 0);
-  const refunded = Number(c.refunded ?? 0);
+  // Confirmed bookings with cancelled seats: money received beyond the
+  // remaining seats is a refund due (refundDueMinor), never a negative
+  // balance. Per booking, total − paid + refundDue = what is still owed.
+  const r = activeRefunds.data();
+  const dueActive = Number(r.due ?? 0);
+  const refundedActive = Number(r.refunded ?? 0);
+  const refunded = Number(c.refunded ?? 0) + refundedActive;
   return {
     confirmedBookings: Number(a.n ?? 0),
     cancelledBookings: Number(c.n ?? 0),
@@ -243,10 +254,10 @@ export async function tripLine(
     seatCount,
     activeValueMinor: value,
     receivedOnActiveMinor: paidActive,
-    outstandingMinor: value - paidActive,
+    outstandingMinor: value - paidActive + dueActive,
     receivedMinor: paidActive + Number(c.paid ?? 0),
     refundsReturnedMinor: refunded,
-    refundLiabilityMinor: Number(c.due ?? 0) - refunded,
+    refundLiabilityMinor: Number(c.due ?? 0) + dueActive - refunded,
   };
 }
 

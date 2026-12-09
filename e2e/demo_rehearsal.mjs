@@ -183,7 +183,7 @@ try {
     await type("Email", "owner@anr-demo.test");
     await type("Password", password);
     await click("Sign in");
-    await see("Welcome to ANR");
+    await see(/Good (morning|afternoon|evening)/);
   });
 
   await step("choose-trip", async () => {

@@ -71,8 +71,19 @@ export const cancelBooking = onCall({
         e instanceof Error ? e.message : "Invalid reservations.");
     }
     // Full amount received is owed back; no cancellation fee.
-    // Never reduce paidMinor or modify existing payment receipts.
+    // Never reduce paidMinor or modify existing payment receipts. Refunds
+    // already returned (after some seats were cancelled earlier) stay
+    // counted, so only the rest is still owed.
     const refundDueMinor = receivedAmount(booking);
+    const refundedMinor = Number(booking.refundedMinor ?? 0);
+    if (!Number.isSafeInteger(refundedMinor) || refundedMinor < 0 ||
+        refundedMinor > refundDueMinor) {
+      throw new HttpsError("failed-precondition",
+        "The saved refund totals are invalid. Report this.");
+    }
+    const refundStatus = refundDueMinor === 0 ? "not_required" :
+      refundedMinor >= refundDueMinor ? "refunded" :
+        refundedMinor > 0 ? "partially_refunded" : "pending";
     const sms = await prepareMessage(tx, db, data.tripId, data.bookingId,
       "cancelled");
     const now = FieldValue.serverTimestamp();
@@ -80,16 +91,14 @@ export const cancelBooking = onCall({
     tx.update(bookingRef, {
       status: "cancelled", cancelledAt: now, cancelledBy: uid,
       cancellationReason: data.reason.trim(),
-      refundDueMinor, refundedMinor: 0,
-      refundStatus: refundDueMinor > 0 ? "pending" : "not_required",
+      refundDueMinor, refundedMinor, refundStatus,
     });
     tx.create(bookingRef.collection("events").doc("cancelled"), {
       ...eventBase({actorUid: uid, staff, tripId: data.tripId,
         bookingId: data.bookingId, passengerName: booking.passengerName}),
       action: "booking_cancelled", reason: data.reason.trim(), seats,
       totalMinor: booking.totalMinor, paidMinor: booking.paidMinor,
-      refundDueMinor,
-      refundStatus: refundDueMinor > 0 ? "pending" : "not_required",
+      refundDueMinor, refundedMinor, refundStatus,
     });
     sms.queue({kind: "booking_cancelled", eventId: "cancelled",
       phone: booking.phone, actorUid: uid, staff, departureMs: null,
@@ -98,8 +107,8 @@ export const cancelBooking = onCall({
         routeName: String(trip.route?.name ?? ""),
         departureMs: trip.departureAt.toMillis(), seats,
         paidMinor: Number(booking.paidMinor ?? 0),
-        refundOwedMinor: refundDueMinor, bookingsPhone: sms.phone,
-        link: sms.link})});
+        refundOwedMinor: refundDueMinor - refundedMinor, refundedMinor,
+        bookingsPhone: sms.phone, link: sms.link})});
     return {bookingId: data.bookingId, status: "cancelled",
       alreadyCancelled: false, refundDueMinor};
   });

@@ -123,14 +123,23 @@ export type RefundTotals = {
 export function refundTotals(
   booking: Record<string, unknown>, input: RefundInput, demo = true,
 ): RefundTotals {
-  if (booking.status !== "cancelled" || booking.testOnly !== demo) {
-    throw new Error("Refunds apply only to cancelled bookings.");
+  // A cancelled booking owes back everything received; a confirmed booking
+  // with cancelled seats owes back what was received beyond the remaining
+  // seats (see SEAT_CANCELLATION_POLICY in cancellation_validation.ts).
+  const cancelled = booking.status === "cancelled";
+  const partly = booking.status === "confirmed" &&
+    Array.isArray(booking.cancelledSeats) &&
+    booking.cancelledSeats.length > 0;
+  if ((!cancelled && !partly) || booking.testOnly !== demo) {
+    throw new Error("Refunds apply only to cancelled bookings or " +
+      "cancelled seats.");
   }
   const due = booking.refundDueMinor;
   const paid = booking.paidMinor;
   const refunded = booking.refundedMinor;
-  if (booking.refundStatus === "not_required" || due === 0) {
-    throw new Error("No refund is due: nothing was received.");
+  if (booking.refundStatus === "not_required" || !due) {
+    throw new Error(cancelled ? "No refund is due: nothing was received." :
+      "No refund is due on this booking.");
   }
   if (booking.refundStatus === "refunded") {
     throw new Error("The full refund has already been recorded.");
@@ -138,7 +147,8 @@ export function refundTotals(
   if ((booking.refundStatus !== "pending" &&
        booking.refundStatus !== "partially_refunded") ||
       !Number.isSafeInteger(due) || Number(due) <= 0 ||
-      Number(due) > MAX_MINOR || due !== paid ||
+      Number(due) > MAX_MINOR || !Number.isSafeInteger(paid) ||
+      (cancelled ? due !== paid : Number(due) > Number(paid)) ||
       !Number.isSafeInteger(refunded) || Number(refunded) < 0 ||
       Number(refunded) >= Number(due) ||
       (booking.refundStatus === "pending") !== (refunded === 0)) {

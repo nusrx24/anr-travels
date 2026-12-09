@@ -1284,3 +1284,149 @@ billing not enabled, TinyURL not called, no SMS sent.
   Billing Account") is linked but it is **closed**, so billing is
   disabled. **Authentication is not set up** (Email/Password off). No
   secrets, functions or website deployed.
+
+### Physical phone, shared data, staff design, passenger gender (2026-12-09)
+
+Staging, Blaze billing and the public TinyURL receipt are **on hold**
+until the owner has discussed the proposal with ANR's owner (Firebase
+kept; no Supabase). Nothing deployed, no billing, no TinyURL call, no
+real SMS; all checks used isolated demo data and simulated SMS.
+
+- **Owner's phone tested:** OnePlus 13s (CPH2723), **Android 16 / API
+  36**, 1080×2344, large display size, Chrome default. Demo APK now a
+  profile build (`build\app\outputs\flutter-apk\app-profile.apk`);
+  `demo-android.ps1` checks the device and has `-Reconnect`.
+- **Found on the phone and fixed:**
+  - App: seat map stale on a second device → reloads on any booking
+    change (new booking, cancellation, payment) without Refresh; a seat
+    being selected that is booked elsewhere is removed with a message;
+    "Booking deta…" titles cut off → shrink to fit; keyboard "next"
+    from passenger name to phone number; "Create trip draft" button
+    covered a trip card → moved to the page title; booking messages were
+    merged into one long screen-reader label → kept separate (announced).
+  - Checks: OnePlus refuses `pm clear` over USB (app data cleared via
+    `run-as`); taps/swipes sized from the screen; fling-free swipes; the
+    trip is chosen by its card (list order changes with the time of day).
+- **Staff design:** navy header and navigation, cyan primary actions
+  (navy text for contrast), rounded cards; trip cards (route, departure →
+  arrival, AC/non-AC, fare, free seats, **Book seats**); seat map with
+  driver/front marker, aisle lanes, large seats and legend; desktop seat
+  map and passenger panel side by side; booking details summary card.
+  Bus layouts and seat numbers unchanged.
+- **Per-seat passenger gender** (information only; Male / Female / Not
+  specified, default Not specified): server-validated, stored on the
+  booking and seat lock, M/F markers for staff, Not specified for older
+  bookings, removed on cancellation; never in SMS, customer page,
+  receipts, activity history or logs; no restrictions or price changes.
+
+Verification (2026-12-09, final build):
+
+| Check | Result |
+|---|---|
+| `flutter analyze` | No issues |
+| Flutter tests | 77 / 77 (7 new: per-seat gender, old bookings) |
+| Functions unit tests | 95 / 95 (3 new: gender validation, customer page) |
+| Functions emulator tests | 168 / 168 (5 new: mixed genders, invalid values, retry fingerprint, cancel/rebook, two staff same seat) |
+| Android checks on the owner's OnePlus 13s (Android 16) | 19 / 19 |
+| Phone + laptop (Chrome) together | 9 / 9 (live updates both ways, markers, same-moment race booked once, cancel/rebook clears marker) |
+| Demo rehearsal (Chrome) | 13 / 13 |
+| Chrome UI flow (51) and HTTP (7) | **Not re-run**: they refuse to start while `functions\.env.local` sets `CUSTOMER_LINK_BASE_URL` (the running demo needs it) |
+
+Before/after screenshots: `e2e\screenshots\before\` and
+`e2e\screenshots\after\` (phone and desktop).
+
+### Staff homepage (2026-12-09)
+
+Stage 1 (prototype, isolated preview with sample data:
+`lib/preview/home_preview.dart`) approved by the owner; Stage 2 replaced
+the working homepage (`lib/home/home_screen.dart` +
+`lib/home/home_dashboard.dart`). No server code, index, rule or
+deployment change; existing reads only:
+
+- **Bookings desk:** next departure with free seats; **Book seats** →
+  Trips, **Find booking** → Bookings (each only for staff allowed to).
+- **Today** (Sri Lankan date): active bookings and seats on today's
+  departures (Bookings-tab day query); received / returned / net from the
+  existing `cashReport` (report viewers only).
+- **Next departures:** the next 4 open trips (route, bus, AC, fare, free
+  seats; maintenance holds show "Bookings paused"); **Book** opens the
+  seat map.
+- **Needs attention**, only for those who can act: balances still owed on
+  today's departures (payments), refunds to return (refunds), text
+  messages with an unknown outcome (owner), maintenance holds and trip
+  drafts waiting (fleet managers).
+- Reloads when Home is opened, after returning from a screen opened from
+  it, and on Refresh; a part that cannot load is named, the rest shows.
+
+Verification: `flutter analyze` clean; Flutter tests 81/81 (4 new:
+permission filtering, unavailable parts); homepage check on the owner's
+OnePlus 13s + Chrome 8/8 (`android-check.ps1 -Check home`: figures match
+the database, Book/Find/attention navigation, Home updates after a
+booking, clerk sees no money, desktop same figures); Android checks 19/19;
+demo rehearsal 13/13 (one earlier run failed at sign-in with a blank page
+that did not repeat). Screenshots: `e2e\screenshots\home\`.
+
+### Partial seat cancellation, "Full balance" shortcut, named demo APK (2026-12-09)
+
+- **Cancel some seats** (permission: cancel bookings): "Cancel seats…" on a
+  booking with 2+ seats → choose seats + reason → review summary (seats
+  released/kept, total at the booking's own fare, received, balance or
+  refund after) → confirm. New server action `cancelSeats`: one
+  transaction; releases only those seats; keeps the reference, the other
+  seats and their passenger details, `originalSeats`/`originalTotalMinor`,
+  `cancelledSeats`; records who/when/why (`seats_cancelled` event, policy
+  name); one "Seats cancelled" SMS (simulated in development); idempotent
+  per request (a retry after a lost response changes nothing) and refused
+  if seats or payments changed meanwhile. Choosing every remaining seat
+  uses the existing full cancellation, which now keeps refunds already
+  returned. Receipts are never changed or deleted.
+- **Money policy: CONFIRMED by the owner (2026-12-09)**
+  (`SEAT_CANCELLATION_POLICY` = `retain-against-remaining-v1` in
+  functions/src/cancellation_validation.ts, one function): money received
+  stays against the remaining seats; only the excess is refundable, less
+  refunds already returned; what is due never goes down. Cancelling the
+  whole booking refunds all money received, less refunds already
+  returned. Original payment/refund receipts and history are never
+  changed (records made before confirmation keep the name
+  `proposed-retain-against-remaining-v1`; same rule). Refunds can be
+  recorded on a confirmed booking for that excess.
+- Customer page, booking confirmation, Bookings tab, booking details,
+  activity history, trip reports (outstanding, refund liability) and the
+  Home "refunds to return" item all distinguish cancelled seats from a
+  cancelled booking. Fares come from the booking, not today's trip fare.
+- **"Full balance — Rs. …"** beside Amount received: fills the exact
+  balance only; staff still choose the method and confirm. The server
+  rechecks it (`fullBalance`); if another payment or a seat cancellation
+  changed the balance, nothing is recorded and the app shows the new
+  balance for review. Duplicate-payment protection unchanged.
+- **APK:** `dist\ANR-Travels-LOCAL-DEMO-needs-laptop.apk` (profile build;
+  local demo only, needs this laptop's demo and the USB cable).
+
+Verification: functions unit 104/104, emulator 179/179 (11 new: 5→cancel
+2→3 kept, only cancelled seats rebookable, unpaid/partly/fully paid,
+repeated cancellations with refunds returned then full cancellation,
+payment vs cancellation at once, cancellation vs rebooking at once, retry
+after a lost response, every-seat refusal, permission, full balance with a
+changed balance, trip report); Flutter 81→85/85; phone check on the
+OnePlus 13s and the API 37 emulator 9/9 each
+(`android-check.ps1 -Check partial`). The standard 19 phone checks and
+the Chrome rehearsal were not re-run at first: they rely on the first
+sample trip, which had departed (see below).
+
+### Policy confirmed; demo data rebuilt; checks re-run (2026-12-09)
+
+- The owner **confirmed the refund policy** (see above): server constant
+  `retain-against-remaining-v1`, the review dialog says "Refund rule
+  (confirmed by ANR)", docs updated. Calculation unchanged.
+- `demo-data` rebuilt with trips from 10/12 for 7 days:
+  `demo-build.ps1 -KeepLogins` (new switch: same two demo logins and
+  password, saved login file put back unchanged; nothing to type).
+  `emulator-backup` checked unchanged (file hashes before/after).
+- Fixed: the "Amount received" field's accessibility node also covered the
+  "Full balance" button below it (a tap on its centre missed the field;
+  screen readers saw one element). The field now has its own node.
+- `partial_check.mjs` picks seven free seats in a row (after a late
+  rebuild, tomorrow's trip holds the sample bookings).
+- Results: Chrome rehearsal 13/13; standard phone checks 19/19 and
+  cancel-seats check 9/9 on the OnePlus 13s (new APK installed 21:20);
+  functions unit 104/104, emulator 179/179; Flutter 85/85, analyze clean.

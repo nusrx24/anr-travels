@@ -12,10 +12,16 @@
   Rebuild on the day of the demonstration: trips run for 7 days from the
   build date.
 
+.PARAMETER KeepLogins
+  New trips and sample bookings, but the SAME two demo logins and password
+  as the current .\demo-data (nothing to type). Needs an earlier full build.
+
 .EXAMPLE
   .\scripts\demo-build.ps1
+  .\scripts\demo-build.ps1 -KeepLogins
 #>
-param([switch]$RandomPassword)   # for automated checks: unknown password
+param([switch]$RandomPassword,   # for automated checks: unknown password
+  [switch]$KeepLogins)
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $envFile = Join-Path $root 'functions\.env.local'
@@ -23,7 +29,14 @@ if ((Test-Path $envFile) -and
     (Get-Content $envFile | Where-Object { $_ -match '^\s*SMS_MODE\s*=\s*(?!simulated\s*$)\S' })) {
   throw 'functions\.env.local must have SMS_MODE=simulated for the demo.'
 }
-if (-not $RandomPassword) {
+$logins = Join-Path $root 'demo-data\auth_export'
+if ($KeepLogins) {
+  if (-not (Test-Path (Join-Path $logins 'accounts.json'))) {
+    throw 'No demo logins to keep. Run .\scripts\demo-build.ps1 without -KeepLogins.'
+  }
+  # A throwaway password for the build only; the saved logins come back below.
+  $env:DEMO_KEEP_LOGINS = Join-Path $logins 'accounts.json'
+} elseif (-not $RandomPassword) {
   $a = Read-Host 'Demo password for both demo logins (min. 8 characters, hidden)' -AsSecureString
   $b = Read-Host 'Type it again' -AsSecureString
   $plain = { param($s) $p = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)
@@ -50,8 +63,11 @@ try {
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $new 'firebase-export-metadata.json'))) {
     throw 'Building the demo data failed. Your existing demo-data is unchanged.'
   }
+  # Same user IDs, so the saved logins (and their password) fit the new data.
+  if ($KeepLogins) { Copy-Item (Join-Path $logins '*') (Join-Path $new 'auth_export') -Force }
 } finally {
   Pop-Location
+  Remove-Item Env:DEMO_KEEP_LOGINS -ErrorAction SilentlyContinue
   Remove-Item Env:DEMO_PASSWORD -ErrorAction SilentlyContinue
   Remove-Item Env:DEMO_BUILD -ErrorAction SilentlyContinue
   Remove-Item Env:DEMO_EXPORT_DIR -ErrorAction SilentlyContinue

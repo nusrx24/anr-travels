@@ -1,10 +1,48 @@
+/** Passenger gender per seat: information for staff only. */
+export const SEAT_GENDERS = ["male", "female", "unspecified"] as const;
+export type SeatGender = typeof SEAT_GENDERS[number];
+
 export type BookingInput = {
   tripId: string;
   requestId: string;
   passengerName: string;
   phone: string;
   seats: number[];
+  /** Every booked seat (as a string key) → its gender. */
+  seatGenders: Record<string, SeatGender>;
 };
+
+/**
+ * Gender for each seat. Optional; a seat left out is "unspecified".
+ * @param {unknown} input Untrusted {seatNumber: gender} map.
+ * @param {number[]} seats The validated seat numbers.
+ * @return {Record<string, SeatGender>} One entry for every seat.
+ */
+function validateSeatGenders(input: unknown,
+  seats: number[]): Record<string, SeatGender> {
+  if (input !== undefined && input !== null &&
+      (typeof input !== "object" || Array.isArray(input))) {
+    throw new Error("Passenger gender must be given per seat.");
+  }
+  const given = (input ?? {}) as Record<string, unknown>;
+  const keys = Object.keys(given);
+  if (keys.length > seats.length ||
+      keys.some((k) => !/^[1-9][0-9]{0,2}$/.test(k) ||
+        !seats.includes(Number(k)))) {
+    throw new Error("Passenger gender was given for a seat that is not " +
+      "in this booking.");
+  }
+  const out: Record<string, SeatGender> = {};
+  for (const n of seats) {
+    const value = given[String(n)] ?? "unspecified";
+    if (!SEAT_GENDERS.includes(value as SeatGender)) {
+      throw new Error("Passenger gender must be Male, Female or " +
+        "Not specified.");
+    }
+    out[String(n)] = value as SeatGender;
+  }
+  return out;
+}
 
 /**
  * Normalize and validate a booking request.
@@ -37,11 +75,13 @@ export function validateBooking(input: unknown): BookingInput {
       new Set(d.seats).size !== d.seats.length) {
     throw new Error("Choose unique, valid seat numbers.");
   }
+  const seats = [...d.seats].sort((a, b) => a - b);
   return {
     tripId: d.tripId,
     requestId: d.requestId,
     passengerName: d.passengerName.trim(),
     phone: phone.startsWith("0") ? "+94" + phone.slice(1) : phone,
-    seats: [...d.seats].sort((a, b) => a - b),
+    seats,
+    seatGenders: validateSeatGenders(d.seatGenders, seats),
   };
 }

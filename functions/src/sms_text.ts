@@ -3,7 +3,7 @@
 // are not built.
 
 export type SmsKind = "booking_confirmed" | "payment_received" |
-  "booking_cancelled" | "refund_recorded";
+  "booking_cancelled" | "seats_cancelled" | "refund_recorded";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug",
   "Sep", "Oct", "Nov", "Dec"];
@@ -330,13 +330,38 @@ export function paymentText(f: TripFacts & {
  * @return {string} Message text.
  */
 export function cancelledText(f: TripFacts & {paidMinor: number;
-  refundOwedMinor: number}): string {
+  refundOwedMinor: number; refundedMinor?: number}): string {
   const t = tripLines(f, "Seats released");
+  const returned = f.refundedMinor ?? 0;
   return fit({title: "Booking cancelled", facts: [...t.lines,
+    `Amount Paid: ${formatRupees(f.paidMinor)}`,
+    // Refunds already returned earlier (after some seats were cancelled).
+    ...(returned > 0 ? [`Already Returned: ${formatRupees(returned)}`] : []),
+    f.refundOwedMinor > 0 ?
+      `Refund Owed: ${formatRupees(f.refundOwedMinor)} (not yet returned)` :
+      returned > 0 ? "Refund: nothing more owed" :
+        "Refund: none due (nothing was paid)"],
+  linkLabel: "View your booking:", link: f.link, footer: t.footer});
+}
+
+/**
+ * Some seats cancelled (the booking stays confirmed): the seats released,
+ * the seats still booked, the revised total and what is now owed either
+ * way. Never mentions passenger gender.
+ * @param {Object} f Facts at this change.
+ * @return {string} Message text.
+ */
+export function seatsCancelledText(f: TripFacts & {seatsKept: number[];
+  totalMinor: number; paidMinor: number; balanceMinor: number;
+  refundOwedMinor: number}): string {
+  const t = tripLines(f, "Seats Cancelled");
+  return fit({title: "Seats cancelled", facts: [...t.lines,
+    `Seats Still Booked: ${seatList(f.seatsKept)}`,
+    `New Booking Total: ${formatRupees(f.totalMinor)}`,
     `Amount Paid: ${formatRupees(f.paidMinor)}`,
     f.refundOwedMinor > 0 ?
       `Refund Owed: ${formatRupees(f.refundOwedMinor)} (not yet returned)` :
-      "Refund: none due (nothing was paid)"],
+      `Balance Due: ${formatRupees(f.balanceMinor)}`],
   linkLabel: "View your booking:", link: f.link, footer: t.footer});
 }
 

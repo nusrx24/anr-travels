@@ -19,7 +19,9 @@ String smsModeLabel(Object? mode) => switch (mode) {
 
 /// Owner view of every text message, the masked settings, and queue tools.
 class MessageQueueScreen extends StatefulWidget {
-  const MessageQueueScreen({super.key});
+  /// [initialFilter]: a status to show first (e.g. "unknown" from Home).
+  const MessageQueueScreen({super.key, this.initialFilter});
+  final String? initialFilter;
 
   @override
   State<MessageQueueScreen> createState() => _MessageQueueScreenState();
@@ -27,7 +29,7 @@ class MessageQueueScreen extends StatefulWidget {
 
 class _MessageQueueScreenState extends State<MessageQueueScreen> {
   static const pageSize = 25;
-  String? filter;
+  late String? filter = widget.initialFilter;
   final docs = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
   bool loading = false;
   bool more = false;

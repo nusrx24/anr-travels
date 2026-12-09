@@ -188,8 +188,16 @@ const SCRIPT = `
         ["Returned so far", v.refund.returned],
         ["Still owed to you", v.refund.stillOwed, "total"]];
     }
-    return [["Fare", v.fareDetail, "sub"], ["Total", v.total],
+    var lines = [["Fare", v.fareDetail, "sub"],
+      ["Original total", v.originalTotal, "sub"], ["Total", v.total],
       ["Received", v.received], ["Balance due", v.balance, "total"]];
+    // Some seats cancelled: money due back on those seats.
+    if (v.refund) {
+      lines.push(["Refund due to you", v.refund.owedTotal],
+        ["Returned so far", v.refund.returned],
+        ["Still owed to you", v.refund.stillOwed, "total"]);
+    }
+    return lines;
   }
   function tripRows(v) {
     return rows([["Passenger", v.passengerName], ["Phone", v.phoneMasked],
@@ -197,7 +205,8 @@ const SCRIPT = `
       ["Departure", v.departure + " (Sri Lankan time)"],
       ["Arrival", v.arrival ? v.arrival + " (Sri Lankan time)" : null],
       ["Bus", v.bus],
-      [v.cancelled ? "Seats (released)" : "Seats", v.seats]]);
+      [v.cancelled ? "Seats (released)" : "Seats", v.seats],
+      ["Cancelled seats (released)", v.cancelledSeats]]);
   }
   function snapshot(v) {
     return el("p", "Generated " + v.generatedAt + " (Sri Lankan time). " +
@@ -233,6 +242,10 @@ const SCRIPT = `
     if (v.cancelled) {
       main.appendChild(el("div", "This booking was cancelled and is not " +
         "valid for travel. " + (v.seatsNote || ""), "alert"));
+    } else if (v.partial) {
+      main.appendChild(el("div", "Some seats were cancelled: " +
+        v.cancelledSeats + " (released). Your booking stays valid for " +
+        "seat" + (v.seatCount === 1 ? " " : "s ") + v.seats + ".", "alert"));
     }
 
     var trip = card("Your trip", [el("div", v.route, "route"),
@@ -256,6 +269,7 @@ const SCRIPT = `
     trip.appendChild(seats);
     trip.appendChild(rows([["Passenger", v.passengerName],
       ["Phone", v.phoneMasked], ["Bus", v.bus],
+      ["Cancelled seats (released)", v.cancelledSeats],
       ["Arrives", v.arrivalTime], ["Times", "Sri Lankan time"]]));
     main.appendChild(trip);
 

@@ -23,11 +23,16 @@ export const bookSeats = onCall({
     throw new HttpsError("invalid-argument",
       e instanceof Error ? e.message : "Invalid booking.");
   }
-  const {tripId, requestId, passengerName, phone, seats} = input;
+  const {tripId, requestId, passengerName, phone, seats, seatGenders} = input;
   const db = getFirestore();
   const tripRef = db.collection("trips").doc(tripId);
   const bookingRef = tripRef.collection("bookings").doc(requestId);
-  const fingerprint = JSON.stringify({uid, passengerName, phone, seats});
+  // Gender is part of the request (a retry must repeat it exactly). Left
+  // out when nothing was specified, so requests saved before gender existed
+  // still match their booking.
+  const specified = Object.values(seatGenders).some((g) => g !== "unspecified");
+  const fingerprint = JSON.stringify({uid, passengerName, phone, seats,
+    ...(specified ? {seatGenders} : {})});
   return db.runTransaction(async (tx) => {
     const staff = await requirePermission(tx, db, uid, "createBookings");
     const existing = await tx.get(bookingRef);
@@ -79,7 +84,7 @@ export const bookSeats = onCall({
     // Every seat is read above and created in the SAME transaction.
     // Concurrent bookings contend on the same deterministic seat documents.
     tx.create(bookingRef, {
-      tripId, passengerName, phone, seats, totalMinor,
+      tripId, passengerName, phone, seats, seatGenders, totalMinor,
       fareMinor: trip.fareMinor, status: "confirmed",
       paymentStatus: "unpaid", paidMinor: 0,
       createdBy: uid, createdAt: now, testOnly: demoData(), fingerprint,
@@ -88,6 +93,8 @@ export const bookSeats = onCall({
     });
     seatRefs.forEach((ref, i) => tx.create(ref, {
       seatNumber: seats[i], bookingId: requestId,
+      // The seat map shows a small M/F marker for staff (never customers).
+      gender: seatGenders[String(seats[i])],
       createdAt: now, testOnly: demoData(),
     }));
     tx.create(bookingRef.collection("events").doc("created"), {

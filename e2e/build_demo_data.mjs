@@ -7,7 +7,7 @@
 // wrapper); without it a random one is used and never shown.
 import {readFile} from "node:fs/promises";
 import {randomBytes} from "node:crypto";
-import {db, auth, createStaff, signIn, callHttp, Timestamp, newPassword}
+import {db, auth, signIn, callHttp, Timestamp, newPassword}
   from "./common.mjs";
 
 if (process.env.DEMO_BUILD !== "1") {
@@ -15,8 +15,21 @@ if (process.env.DEMO_BUILD !== "1") {
 }
 const password = process.env.DEMO_PASSWORD || newPassword();
 if (password.length < 8) throw new Error("Use at least 8 characters.");
+// -KeepLogins: the same two logins (same user IDs) as the current
+// demo-data; the wrapper puts their saved sign-in details back after the
+// export, so the password stays the one typed at the last full build.
+const kept = process.env.DEMO_KEEP_LOGINS ? JSON.parse(await readFile(
+  process.env.DEMO_KEEP_LOGINS, "utf8")).users ?? [] : null;
+const keptUid = (email) => kept?.find((u) => u.email === email)?.localId;
+if (kept && !(keptUid("owner@anr-demo.test") &&
+    keptUid("clerk@anr-demo.test"))) {
+  throw new Error("The current demo-data has no demo logins to keep.");
+}
+const withUid = (email) => keptUid(email) ? {uid: keptUid(email)} : {};
 
-await createStaff("owner@anr-demo.test", password, {active: true,
+const ownerUid = (await auth.createUser({...withUid("owner@anr-demo.test"),
+  email: "owner@anr-demo.test", password})).uid;
+await db.collection("staff").doc(ownerUid).set({active: true,
   role: "owner", name: "ANR Owner (demo)", email: "owner@anr-demo.test"});
 const owner = await signIn("owner@anr-demo.test", password);
 if ((await callHttp("smsSettingsStatus", {}, owner)).mode !== "simulated") {
@@ -24,8 +37,9 @@ if ((await callHttp("smsSettingsStatus", {}, owner)).mode !== "simulated") {
 }
 
 // Booking clerk: makes bookings and takes payments only.
-const clerkUid = (await auth.createUser({email: "clerk@anr-demo.test",
-  password, displayName: "Booking Clerk (demo)"})).uid;
+const clerkUid = (await auth.createUser({...withUid("clerk@anr-demo.test"),
+  email: "clerk@anr-demo.test", password,
+  displayName: "Booking Clerk (demo)"})).uid;
 await db.collection("staff").doc(clerkUid).set({active: true,
   role: "coworker", name: "Booking Clerk (demo)",
   email: "clerk@anr-demo.test", revision: 1,
@@ -36,7 +50,6 @@ const clerk = await signIn("clerk@anr-demo.test", password);
 // Company details as in Settings → Company (logo supplied by ANR).
 const logo = await readFile(new URL("../branding/anr_logo_settings.jpg",
   import.meta.url));
-const ownerUid = (await auth.getUserByEmail("owner@anr-demo.test")).uid;
 await db.collection("settings").doc("company").set({
   businessName: "ANR Travels", phone: "077 93 93 967 / 076 01 62 610",
   address: "CITY OF ERAVUR", footer: "",

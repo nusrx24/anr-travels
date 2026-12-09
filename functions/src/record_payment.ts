@@ -36,7 +36,11 @@ export const recordPayment = onCall({
   // paymentTotals().
   const paymentId = "received_" + input.expectedPaidMinor;
   const paymentRef = bookingRef.collection("payments").doc(paymentId);
-  const fingerprint = JSON.stringify({uid, ...input});
+  // "Full balance" is part of the request only when used, so payments
+  // saved before it existed still match their retries.
+  const {fullBalance, ...details} = input;
+  const fingerprint = JSON.stringify({uid, ...details,
+    ...(fullBalance ? {fullBalance} : {})});
   return db.runTransaction(async (tx) => {
     const staff = await requirePermission(tx, db, uid, "recordPayments");
     const previous = await tx.get(paymentRef);

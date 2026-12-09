@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import '../common/anr_theme.dart';
 import '../common/format.dart';
 import '../history/booking_history.dart';
 import '../staff/staff_access.dart';
@@ -57,7 +58,7 @@ class MaintenanceScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final canEdit = StaffAccess.of(context).can(StaffAccess.manageFleet);
     return Scaffold(
-      appBar: AppBar(title: Text('Maintenance · $registration')),
+      appBar: AppBar(title: BarTitle('Maintenance · $registration')),
       floatingActionButton: !canEdit ? null : FloatingActionButton.extended(
         onPressed: () => markUnavailable(context),
         icon: const Icon(Icons.build_outlined),
@@ -435,6 +436,15 @@ class _AcknowledgeDialogState extends State<_AcknowledgeDialog> {
 /// Why new bookings on [trip] are paused by maintenance, or null. Mirrors
 /// the server check (bookSeats enforces it); used only to explain.
 Future<String?> maintenanceHoldReason(Map<String, dynamic> trip) async {
+  final b = await activeMaintenanceBlock(trip);
+  return b == null ? null : 'Bus marked unavailable (maintenance): '
+      '${b.reason}. New bookings are paused; existing bookings are kept and '
+      'can still be cancelled and refunded.';
+}
+
+/// The maintenance period that pauses new bookings on [trip], if any.
+Future<MaintenanceBlock?> activeMaintenanceBlock(
+    Map<String, dynamic> trip) async {
   final ids = [
     for (final x in (trip['maintenanceBlockIds'] as List? ?? const []))
       if (x is String) x,
@@ -449,9 +459,7 @@ Future<String?> maintenanceHoldReason(Map<String, dynamic> trip) async {
     final b = MaintenanceBlock(doc.id, doc.data()!);
     if (b.active && b.start != null && b.start!.isBefore(arr) &&
         (b.end == null || b.end!.isAfter(dep))) {
-      return 'Bus marked unavailable (maintenance): ${b.reason}. New '
-          'bookings are paused; existing bookings are kept and can still be '
-          'cancelled and refunded.';
+      return b;
     }
   }
   return null;

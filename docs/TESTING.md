@@ -58,6 +58,39 @@ npm run acceptance  # a rehearsed working day: "ALL STEPS PASSED"
 Screenshots of every step are saved in `e2e\screenshots\`. If a step fails,
 the screenshot and a `FAILED-….txt` file show what the screen contained.
 
+### Android phone and phone + laptop together
+
+These start the isolated demo-check emulators (a throwaway copy of
+`demo-data`, ports 9199/8186/5101/5050) and drive the app on a USB phone
+(USB debugging on, unlocked, **not touched during the run**) or the
+`ANR_Demo_API37` emulator. Text messages are always simulated. Install
+the demo APK first (`.\scripts\demo-android.ps1`; OnePlus phones may ask
+to confirm the install on screen).
+
+```powershell
+cd "C:\Users\Nusair\Desktop\web\bus booking eravur\anr_travels"
+adb devices                                   # the phone's serial
+.\scripts\android-check.ps1 -Device <serial>  # 19 phone checks
+cd e2e; npm run build-demo-app; cd ..         # desktop build for the next two
+.\scripts\android-check.ps1 -Check cross-device -Device <serial>  # 9 checks
+.\scripts\android-check.ps1 -Check screens -Label after -Device <serial>
+.\scripts\android-check.ps1 -Check home -Device <serial>   # homepage: 8 checks
+.\scripts\android-check.ps1 -Check partial -Device <serial> # cancel seats, full balance: 9
+```
+
+- `android`: sign-in, keyboard ("next" from name to phone), seats with
+  per-seat gender (mixed; remove and re-pick a seat), booking, payment,
+  receipt in the phone's browser (no gender shown), Back, print/share,
+  small screen.
+- `cross-device`: phone (clerk) and Chrome (owner) on the same trip; a
+  seat booked on one turns booked (with its M/F marker) on the other
+  without Refresh; a seat being selected is removed when taken
+  elsewhere; Confirm on both at the same moment books it once;
+  cancelling frees the seat and its marker; rebooking shows no old
+  marker; server records consistent.
+- `screens`: before/after screenshots of the main phone and desktop
+  screens (`e2e\screenshots\<label>\`).
+
 ## 2. Start the app for manual testing
 
 Window 1 (emulators, keeps your test data between runs):

@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../fleet/maintenance_screen.dart';
+import 'anr_theme.dart';
 
 /// "X of Y seats available" for an opened trip, using a server-side count of
 /// its seat reservations (one aggregation read, no documents downloaded).
@@ -50,7 +51,19 @@ class _SeatAvailabilityState extends State<SeatAvailability> {
         final (available, total, hold) = snapshot.data!;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('$available of $total seats available',
-              style: const TextStyle(fontWeight: FontWeight.w600)),
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          if (total > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: ExcludeSemantics(child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: (total - available) / total, minHeight: 7,
+                  color: AnrColors.blue,
+                  backgroundColor: const Color(0xFFE1E8F1),
+                ),
+              )),
+            ),
           if (hold != null)
             Text('NEEDS ATTENTION: $hold', style: TextStyle(
                 fontWeight: FontWeight.w600,

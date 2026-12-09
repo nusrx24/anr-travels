@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../common/anr_theme.dart';
 import '../common/browser_url.dart';
 import '../staff/staff_access.dart';
 import 'ticket.dart';
@@ -120,7 +121,7 @@ class _CompanyScreenState extends State<CompanyScreen> {
                   border: const OutlineInputBorder())),
         );
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings · Company details')),
+      appBar: AppBar(title: const BarTitle('Settings · Company details')),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : Center(child: ConstrainedBox(

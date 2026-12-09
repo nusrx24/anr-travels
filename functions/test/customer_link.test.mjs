@@ -195,3 +195,36 @@ test('Customer view never contains internal or sensitive data', () => {
   }
   assert.equal(v.phoneMasked, '+94 77 *** 4567');
 });
+
+test("Customer view never includes passenger gender", () => {
+  const view = customerView({...base, booking: booking({
+    seatGenders: {1: "female", 55: "male"}})});
+  const text = JSON.stringify(view).toLowerCase();
+  for (const word of ["gender", "female", "male"]) {
+    assert.ok(!text.includes(word), word);
+  }
+});
+
+test('Customer view: some seats cancelled, refund due on them', () => {
+  const view = customerView({...base, trip: {...base.trip,
+    fareMinor: 200000}, booking: booking({seats: [1], cancelledSeats: [55],
+    fareMinor: 160000, totalMinor: 160000, originalTotalMinor: 320000,
+    paidMinor: 320000, paymentStatus: 'paid', refundDueMinor: 160000,
+    refundedMinor: 0, refundStatus: 'pending'})});
+  assert.equal(view.status, 'CONFIRMED');
+  assert.equal(view.partial, true);
+  assert.equal(view.cancelledSeats, '55');
+  assert.equal(view.seats, '01');
+  // The booking's own fare, not a later trip fare.
+  assert.equal(view.fare, 'Rs. 1,600.00 per seat');
+  assert.equal(view.total, 'Rs. 1,600.00');
+  assert.equal(view.originalTotal, 'Rs. 3,200.00');
+  assert.equal(view.balance, 'Rs. 0.00');
+  assert.equal(view.refund.stillOwed, 'Rs. 1,600.00');
+  assert.equal(view.refund.state, 'Refund owed (not yet returned)');
+  // A booking without cancelled seats shows none of this.
+  const plain = customerView({...base, booking: booking({})});
+  assert.equal(plain.partial, false);
+  assert.equal(plain.cancelledSeats, null);
+  assert.equal(plain.refund, null);
+});

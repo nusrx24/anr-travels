@@ -5,6 +5,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'common/anr_theme.dart';
 import 'common/app_environment.dart';
 import 'common/format.dart';
 import 'models/booking.dart';
@@ -38,6 +39,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
   bool tripOpen = false;
   Booking? booking;
   Map<String, dynamic>? pending;
+
+  /// The balance "Full balance" filled in (null once the amount is used).
+  int? fullBalanceFilled;
+
+  /// The balance staff reviewed when confirming the current payment.
+  int? reviewedBalanceMinor;
   List<QueryDocumentSnapshot<Map<String, dynamic>>> payments = [];
   String? error;
   String? message;
@@ -176,11 +183,16 @@ class _PaymentScreenState extends State<PaymentScreen> {
         setState(() => busy = false);
         return;
       }
+      reviewedBalanceMinor = balance;
       pending = {
         'tripId': widget.tripId, 'bookingId': widget.bookingId,
         'amountMinor': minor,
         'expectedPaidMinor': booking!.paidMinor,
         'method': method, 'reference': reference.text.trim(),
+        // "Full balance" used: the server rechecks it is still exact.
+        if (fullBalanceFilled != null && fullBalanceFilled == minor &&
+            minor == balance)
+          'fullBalance': true,
       };
     }
     setState(() { busy = true; error = null; message = null; });
@@ -196,6 +208,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
       if (!mounted) return;
       amount.clear();
       reference.clear();
+      fullBalanceFilled = null;
       await load();
       if (mounted) {
         setState(() => message = data['alreadyRecorded'] == true
@@ -219,8 +232,20 @@ class _PaymentScreenState extends State<PaymentScreen> {
         }
       }
       if (!mounted) return;
+      final reviewed = reviewedBalanceMinor;
       await load();
-      if (mounted) {
+      final now = booking?.balanceMinor;
+      if (mounted && pending == null && reviewed != null && now != null &&
+          now != reviewed) {
+        // Another payment (or a seat cancellation) was recorded meanwhile:
+        // show the new balance and let staff review it; never re-fill it.
+        amount.clear();
+        fullBalanceFilled = null;
+        setState(() => error = 'Nothing was recorded: the balance changed '
+            'from ${formatMoney(reviewed)} to ${formatMoney(now)} because '
+            'another payment or a seat cancellation was recorded. Review '
+            'the payment history, then enter the amount again.');
+      } else if (mounted) {
         setState(() => error = pending != null
             ? 'Result not confirmed. Use Retry same payment. '
                 'Do not enter another payment yet. (${e.code})'
@@ -275,7 +300,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
       canPop: !busy,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Booking details & payments'),
+          title: const BarTitle('Booking details & payments'),
           actions: [IconButton(
             onPressed: busy || loading ? null :
                 storageReady ? load : initialize,
@@ -287,13 +312,49 @@ class _PaymentScreenState extends State<PaymentScreen> {
               constraints: const BoxConstraints(maxWidth: 700),
               child: ListView(padding: const EdgeInsets.all(20), children: [
                 if (data != null) ...[
-                  Text(data.passengerName,
-                      style: Theme.of(context).textTheme.headlineSmall),
-                  Text('Seats ${data.seats.join(', ')} · ${data.phone}'),
-                  Text('Reference ${data.shortRef} (full: ${data.id})'),
-                  Text('Booking: ${bookingStatusLabel(data.status)}',
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 4),
+                  Card(margin: EdgeInsets.zero, child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Row(children: [
+                        Expanded(child: Text(data.passengerName,
+                            style: Theme.of(context).textTheme.headlineSmall
+                                ?.copyWith(fontWeight: FontWeight.w800,
+                                    color: AnrColors.navy))),
+                        StatusPill(bookingStatusLabel(data.status),
+                            good: data.isConfirmed),
+                      ]),
+                      Text('Seats ${data.seats.join(', ')} · ${data.phone}'),
+                      if (data.hasCancelledSeats)
+                        Text('Cancelled seats '
+                            '${data.cancelledSeats.join(', ')} (released; '
+                            'the booking stays valid for the other seats)',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w600)),
+                      // Staff information only; older bookings show
+                      // "Not specified".
+                      Text('Passenger gender: ${data.seatGenderSummary}',
+                          style: const TextStyle(color: AnrColors.muted)),
+                      Text('Reference ${data.shortRef} (full: ${data.id})'),
+                      Text('Booking: ${bookingStatusLabel(data.status)}',
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                      const Divider(height: 24),
+                      Text('Booking total: ${formatMoney(data.totalMinor)}'
+                          '${data.originalTotalMinor == null ? '' : ' (was '
+                              '${formatMoney(data.originalTotalMinor!)} '
+                              'before seats were cancelled)'}'),
+                      Text('Received: ${formatMoney(data.paidMinor)} · '
+                          '${paymentStatusLabel(data.paidMinor,
+                              data.totalMinor)}'),
+                      Text(data.isConfirmed
+                          ? 'Balance still to collect: '
+                              '${formatMoney(data.balanceMinor)}'
+                          : 'Cancelled booking: no balance is due.',
+                          style: const TextStyle(fontWeight: FontWeight.w800,
+                              fontSize: 16, color: AnrColors.navy)),
+                    ]),
+                  )),
+                  const SizedBox(height: 12),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     OutlinedButton.icon(
                       onPressed: () => Navigator.of(context).push(
@@ -312,23 +373,25 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       label: const Text('Activity history'),
                     ),
                   ]),
-                  const SizedBox(height: 16),
-                  Text('Booking total: ${formatMoney(data.totalMinor)}'),
-                  Text('Received: ${formatMoney(data.paidMinor)} · '
-                      '${paymentStatusLabel(data.paidMinor, data.totalMinor)}'),
-                  Text(data.isConfirmed
-                      ? 'Balance still to collect: '
-                          '${formatMoney(data.balanceMinor)}'
-                      : 'Cancelled booking: no balance is due.'),
-                  if (data.isCancelled) ...[
+                  // A cancelled booking, or money due back on cancelled
+                  // seats of a booking that is still confirmed.
+                  if (data.isCancelled || data.refundDueMinor > 0) ...[
                     const SizedBox(height: 16),
-                    Text('Cancelled ${formatTimestamp(data.cancelledAt)}. '
-                        'Reason: ${data.cancellationReason ?? 'not recorded'}'),
+                    if (data.isCancelled)
+                      Text('Cancelled ${formatTimestamp(data.cancelledAt)}. '
+                          'Reason: ${data.cancellationReason ?? 'not recorded'}')
+                    else
+                      const Text('Refund due on cancelled seats',
+                          style: TextStyle(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 8),
                     RefundSummaryCard(booking: data),
-                    const Text('Original payment receipts stay below. The '
-                        'seats were released at cancellation; recording a '
-                        'refund does not affect anyone\'s seats.'),
+                    Text(data.isCancelled
+                        ? 'Original payment receipts stay below. The '
+                            'seats were released at cancellation; recording '
+                            'a refund does not affect anyone\'s seats.'
+                        : 'Money received beyond the seats kept is returned '
+                            'to the passenger. Payment receipts stay below '
+                            'unchanged.'),
                     const SizedBox(height: 8),
                     if (data.refundPending) ...[
                       RefundActionButtons(
@@ -350,9 +413,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       label: const Text('Refund history'),
                     ),
                   ],
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 20),
                   Text('Record payment received',
-                      style: Theme.of(context).textTheme.titleLarge),
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: AnrColors.navy)),
                   const Text('Record cash or bank money you have already '
                       'received. This app does not collect payments.'),
                   if (blocked != null && pending == null)
@@ -373,13 +438,40 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 ],
                 if (canRecord || pending != null) ...[
                   const SizedBox(height: 16),
-                  TextField(
-                    controller: amount, enabled: !frozen,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Amount received (Rs.)', hintText: '500.00'),
-                  ),
+                  LayoutBuilder(builder: (context, box) {
+                    final balance = data?.balanceMinor ?? 0;
+                    // Its own accessibility node: otherwise the field's node
+                    // also covers the "Full balance" button beside it.
+                    final field = Semantics(container: true, child: TextField(
+                      controller: amount, enabled: !frozen,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Amount received (Rs.)',
+                        hintText: '500.00'),
+                    ));
+                    // Fills in the exact balance only; staff still choose
+                    // the method and confirm the money was received.
+                    final shortcut = OutlinedButton.icon(
+                      onPressed: frozen || balance <= 0 ? null : () =>
+                          setState(() {
+                            amount.text = '${balance ~/ 100}.'
+                                '${(balance % 100).toString().padLeft(2, '0')}';
+                            fullBalanceFilled = balance;
+                          }),
+                      icon: const Icon(Icons.done_all),
+                      label: Text('Full balance — ${formatMoney(balance)}'),
+                    );
+                    return box.maxWidth >= 520
+                        ? Row(crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [Expanded(child: field),
+                              const SizedBox(width: 10),
+                              Padding(padding: const EdgeInsets.only(top: 4),
+                                  child: shortcut)])
+                        : Column(crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [field, const SizedBox(height: 8),
+                              shortcut]);
+                  }),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: method,

@@ -157,9 +157,11 @@ class _RefundScreenState extends State<RefundScreen> {
     if (pending != null) {
       return 'An earlier refund record is not confirmed yet. Retry it first.';
     }
-    if (!b.isCancelled) {
-      return 'Refunds apply only to cancelled bookings. Cancel the booking '
-          'first if the passenger is not travelling.';
+    // Cancelled bookings, or money due back on cancelled seats.
+    if (!b.isCancelled && b.refundDueMinor <= 0) {
+      return 'Refunds apply to cancelled bookings or cancelled seats. Cancel '
+          'the booking (or the seats) first if the passenger is not '
+          'travelling.';
     }
     return switch (b.refundStatus) {
       'refunded' => 'The full refund has been returned and recorded.',
@@ -291,7 +293,12 @@ class _RefundScreenState extends State<RefundScreen> {
                     Text(b.passengerName,
                         style: Theme.of(context).textTheme.headlineSmall),
                     Text('Reference ${b.shortRef} · ${b.phone}'),
-                    Text('Original seats: ${b.seats.join(', ')}'),
+                    Text(b.isCancelled
+                        ? 'Original seats: ${b.seats.join(', ')}'
+                        : 'Seats still booked: ${b.seats.join(', ')}'),
+                    if (b.hasCancelledSeats)
+                      Text('Cancelled seats: '
+                          '${b.cancelledSeats.join(', ')}'),
                     Text('Booking: ${bookingStatusLabel(b.status)}'
                         '${b.isCancelled ? ' on '
                             '${formatTimestamp(b.cancelledAt)}' : ''}'),

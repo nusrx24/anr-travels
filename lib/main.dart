@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'bookings_screen.dart';
+import 'home/home_screen.dart';
+import 'search/booking_search.dart';
 import 'trips_screen.dart';
 import 'firebase_options.dart';
 import 'firebase_options_staging.dart';
@@ -105,8 +107,9 @@ class AnrApp extends StatelessWidget {
         valueListenable: currentStaff,
         builder: (context, access, _) {
           // Android edge-to-edge: keep every screen's content above the
-          // system navigation/gesture bar (no effect on desktop web).
-          final scoped = ColoredBox(color: AnrColors.surface,
+          // system navigation/gesture bar (no effect on desktop web). The
+          // strip behind that bar is navy, like the app's navigation.
+          final scoped = ColoredBox(color: AnrColors.navy,
               child: SafeArea(top: false,
                   child: StaffAccessScope(access: access, child: child!)));
           if (!demoPresentation) return scoped;
@@ -199,8 +202,13 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int selectedIndex = 0;
+  int homeVisit = 0;
   int bookingsVisit = 0;
   int tripsVisit = 0;
+
+  /// The Bookings list requested from Home ("Refund pending"); null when
+  /// the tab is opened normally.
+  BookingView? bookingsView;
   bool moreOpen = false;
 
   final List<BusProfile> buses = [];
@@ -274,10 +282,21 @@ class _MainScreenState extends State<MainScreen> {
 
     setState(() {
       selectedIndex = index;
+      if (index == 0) homeVisit++;
       if (index == 1) tripsVisit++;
-      if (index == 2) bookingsVisit++;
+      if (index == 2) {
+        bookingsView = null;
+        bookingsVisit++;
+      }
     });
   }
+
+  /// The Bookings tab showing [view] (from Home).
+  void openBookings(BookingView view) => setState(() {
+        selectedIndex = 2;
+        bookingsView = view;
+        bookingsVisit++;
+      });
 
   Future<void> openMore() async {
     if (moreOpen) return;
@@ -412,24 +431,30 @@ class _MainScreenState extends State<MainScreen> {
       appBar: AppBar(
         titleSpacing: 12,
         title: const Row(mainAxisSize: MainAxisSize.min, children: [
-          AnrLogo(size: 36),
+          AnrLogo(size: 34),
           SizedBox(width: 10),
-          Flexible(child: Text('ANR TRAVELS', overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: FontWeight.w800,
-                  letterSpacing: 1.2))),
+          Flexible(child: Text('ANR Travels', overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800,
+                  letterSpacing: 0.3))),
         ]),
         actions: [
           if (wide)
             Padding(
-              padding: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.only(right: 12),
               child: Text('${access.name.isEmpty ? 'Staff' : access.name}'
                   ' · ${access.isOwner ? 'Owner' : 'Coworker'}'),
             ),
-          const Padding(
-            padding: EdgeInsets.only(right: 8),
-            child: Chip(label: Text(demoPresentation ? 'Demonstration'
+          // Which data this is (a small badge; the banner says more).
+          Container(
+            margin: const EdgeInsets.only(right: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: const ShapeDecoration(color: AnrColors.cyan,
+                shape: StadiumBorder()),
+            child: const Text(demoPresentation ? 'Demo'
                 : useFirebaseEmulators ? 'Local test'
-                : isStagingBuild ? 'STAGING test' : 'Setup mode')),
+                : isStagingBuild ? 'STAGING test' : 'Setup mode',
+                style: TextStyle(color: AnrColors.navy, fontSize: 12.5,
+                    fontWeight: FontWeight.w800)),
           ),
           IconButton(
             tooltip: 'Sign out',
@@ -473,9 +498,10 @@ class _MainScreenState extends State<MainScreen> {
             child: IndexedStack(
               index: selectedIndex,
               children: [
-                HomePage(
+                HomeScreen(
+                  visit: homeVisit,
                   onOpenTrips: () => selectDestination(1),
-                  onOpenMore: openMore,
+                  onOpenBookings: openBookings,
                 ),
                 access.canSeeTrips
                     ? TripsScreen(visit: tripsVisit)
@@ -486,7 +512,8 @@ class _MainScreenState extends State<MainScreen> {
                             'trips and bookings.',
                       ),
                 access.can(StaffAccess.viewBookings)
-                    ? BookingsScreen(visit: bookingsVisit)
+                    ? BookingsScreen(visit: bookingsVisit,
+                        requestedView: bookingsView)
                     : const EmptyPage(
                         icon: Icons.lock_outline,
                         title: 'No access to bookings',
@@ -525,92 +552,6 @@ class _MainScreenState extends State<MainScreen> {
                 ),
               ],
             ),
-    );
-  }
-}
-
-class HomePage extends StatelessWidget {
-  const HomePage({
-    super.key,
-    required this.onOpenTrips,
-    required this.onOpenMore,
-  });
-
-  final VoidCallback onOpenTrips;
-  final VoidCallback onOpenMore;
-
-  @override
-  Widget build(BuildContext context) {
-    final access = StaffAccess.of(context);
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        Text(
-          'Welcome to ANR',
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-        ),
-        const SizedBox(height: 8),
-        Text(access.isOwner
-            ? 'Signed in as ${access.name.isEmpty ? 'owner' : access.name} '
-                '(owner): you can use every feature and manage staff.'
-            : 'Signed in as ${access.name.isEmpty ? 'coworker' : access.name} '
-                '(coworker). You can: ${[
-                  for (final p in StaffAccess.all)
-                    if (access.can(p.key)) p.label.toLowerCase(),
-                ].join(', ').ifEmpty('nothing yet; ask the owner for access')}.'),
-        const SizedBox(height: 24),
-        if (access.can(StaffAccess.manageFleet)) Card(
-          elevation: 0,
-          color: Theme.of(context).colorScheme.primaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.directions_bus_rounded, size: 42),
-                const SizedBox(height: 16),
-                Text(
-                  'Set up your fleet and routes',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Add bus profiles, prepare seat-layout drafts, '
-                  'and enter stops in travel order.',
-                ),
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  onPressed: onOpenMore,
-                  icon: const Icon(Icons.grid_view),
-                  label: const Text('Open setup features'),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 20),
-        if (access.canSeeTrips) ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-          leading: const Icon(Icons.calendar_month_outlined),
-          title: const Text('Trips'),
-          subtitle: const Text('Open a trip to book seats, take payments, '
-              'cancel and refund'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: onOpenTrips,
-        ),
-        const SizedBox(height: 24),
-        const Text(
-          'Local test version: buses, layouts, routes, trips, bookings, '
-          'booking search, payments, cancellations, refund instalments, '
-          'coworker permissions, booking confirmations, reports, bus '
-          'maintenance and the text message queue work on the local '
-          'emulator. Text messages are simulated unless a controlled test '
-          'is set up on the server.',
-          style: TextStyle(color: Colors.black54),
-        ),
-      ],
     );
   }
 }
@@ -682,10 +623,6 @@ class FeatureScreen extends StatelessWidget {
     );
   }
 }
-extension on String {
-  String ifEmpty(String fallback) => isEmpty ? fallback : this;
-}
-
 /// Shows "Set your password" first, then the normal sign-in flow.
 class _SetupThenSignIn extends StatefulWidget {
   const _SetupThenSignIn({required this.code});
