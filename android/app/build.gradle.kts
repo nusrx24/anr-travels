@@ -1,8 +1,9 @@
 plugins {
     id("com.android.application")
-    // START: FlutterFire Configuration
-    id("com.google.gms.google-services")
-    // END: FlutterFire Configuration
+    // No google-services plugin: it auto-created a Firebase app for the
+    // PRODUCTION project before Dart started, which broke the local demo
+    // ("duplicate-app") and could attach a test build to production. The
+    // app passes its Firebase settings explicitly from Dart (main.dart).
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }

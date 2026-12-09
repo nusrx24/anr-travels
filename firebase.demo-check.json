@@ -1,0 +1,30 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default"
+    }
+  ],
+  "hosting": {
+    "public": "build/web_demo_check",
+    "rewrites": [
+      {"source": "/t", "function": {"functionId": "customerPage", "region": "us-central1"}},
+      {"source": "/t/**", "function": {"functionId": "customerPage", "region": "us-central1"}},
+      {"source": "**", "destination": "/index.html"}
+    ]
+  },
+  "emulators": {
+    "auth": {"port": 9199},
+    "firestore": {"port": 8186},
+    "functions": {"port": 5101},
+    "hosting": {"port": 5050},
+    "hub": {"port": 4411},
+    "logging": {"port": 4511},
+    "ui": {"enabled": false},
+    "singleProjectMode": true
+  }
+}
