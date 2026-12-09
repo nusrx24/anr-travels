@@ -10,6 +10,23 @@ import 'staff/staff_access.dart';
 String formatSriLankaTime(Timestamp timestamp) =>
     formatSriLankaDateTime(timestamp.toDate());
 
+/// Upcoming trips first (soonest at the top), then past trips (most recent
+/// first). Trips without a departure time go last.
+List<T> upcomingFirst<T extends DocumentSnapshot<Map<String, dynamic>>>(
+    List<T> trips, DateTime now) {
+  DateTime? at(T t) => (t.data()?['departureAt'] as Timestamp?)?.toDate();
+  final upcoming = trips.where((t) => at(t)?.isAfter(now) ?? false).toList()
+    ..sort((a, b) => at(a)!.compareTo(at(b)!));
+  final past = trips.where((t) => !(at(t)?.isAfter(now) ?? false)).toList()
+    ..sort((a, b) {
+      final x = at(a);
+      final y = at(b);
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+      return y.compareTo(x);
+    });
+  return [...upcoming, ...past];
+}
+
 class TripsScreen extends StatefulWidget {
   /// [visit] increases each time the Trips tab is opened; the list (and each
   /// trip's seat count and maintenance status) then reloads.
@@ -67,7 +84,9 @@ class _TripsScreenState extends State<TripsScreen> {
       if (!mounted) return;
 
       setState(() {
-        trips = results[0].docs;
+        // Upcoming trips first, soonest at the top (the next bus a caller
+        // asks about), then past trips, most recent first.
+        trips = upcomingFirst(results[0].docs, DateTime.now());
         buses = {
           for (final document in results[1].docs)
             document.id: document.data(),
@@ -241,8 +260,8 @@ class _TripsScreenState extends State<TripsScreen> {
               'Review each trip before opening it for bookings (local test '
               'only). Open a trip to book seats, record payments, cancel '
               'and refund. Text messages are queued automatically; each '
-              'booking shows their status. Showing the latest 50 '
-              'trips by departure date.',
+              'booking shows their status. Upcoming trips first, '
+              'soonest at the top (latest 50 trips).',
             ),
           ),
           Expanded(child: content()),

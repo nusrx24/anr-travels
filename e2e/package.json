@@ -6,7 +6,9 @@
     "build-app": "cd .. && flutter build web -o build/web_e2e --no-web-resources-cdn --no-wasm-dry-run --dart-define=USE_FIREBASE_EMULATORS=true --dart-define=AUTH_EMULATOR_PORT=9199 --dart-define=FIRESTORE_EMULATOR_PORT=8186 --dart-define=FUNCTIONS_EMULATOR_PORT=5101 --dart-define=ENABLE_SEMANTICS=true",
     "http": "node guard_sms_mode.mjs && firebase --config ../firebase.e2e.json emulators:exec --project demo-anr-travels --only auth,firestore,functions \"node --test http_flow.test.mjs\"",
     "acceptance": "node guard_sms_mode.mjs --allow-link-base && firebase --config ../firebase.e2e.json emulators:exec --project demo-anr-travels --only auth,firestore,functions \"node acceptance_day.mjs\"",
-    "ui": "node guard_sms_mode.mjs && firebase --config ../firebase.e2e.json emulators:exec --project demo-anr-travels --only auth,firestore,functions \"node ui_flow.mjs\""
+    "ui": "node guard_sms_mode.mjs && firebase --config ../firebase.e2e.json emulators:exec --project demo-anr-travels --only auth,firestore,functions \"node ui_flow.mjs\"",
+    "build-demo-app": "cd .. && flutter build web -o build/web_demo_check --no-web-resources-cdn --no-wasm-dry-run --dart-define=USE_FIREBASE_EMULATORS=true --dart-define=DEMO_MODE=true --dart-define=AUTH_EMULATOR_PORT=9199 --dart-define=FIRESTORE_EMULATOR_PORT=8186 --dart-define=FUNCTIONS_EMULATOR_PORT=5101 --dart-define=ENABLE_SEMANTICS=true",
+    "demo-rehearsal": "node guard_sms_mode.mjs --allow-link-base && firebase --config ../firebase.e2e.json emulators:exec --project demo-anr-travels --only auth,firestore,functions --import ../demo-data \"node demo_rehearsal.mjs\""
   },
   "devDependencies": {
     "pdfjs-dist": "6.5.438",

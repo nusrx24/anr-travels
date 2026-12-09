@@ -10,7 +10,7 @@ import {TOKEN_PATTERN, tokenHash} from "./customer_link";
 import {customerView} from "./customer_view";
 import {pageHtml, unavailableHtml} from "./customer_page_html";
 import {belongsHere} from "./environment";
-import {isEnabledEnvironment} from "./guards";
+import {isEnabledEnvironment, isLocalDemo} from "./guards";
 
 export const RATE_LIMIT_PER_MINUTE = 20;
 export const MAX_CHECKS = 5;
@@ -159,7 +159,7 @@ export const customerPage = onRequest({
     return;
   }
   if (req.method === "GET" || req.method === "HEAD") {
-    res.status(200).type("html").send(pageHtml(nonce));
+    res.status(200).type("html").send(pageHtml(nonce, isLocalDemo()));
     return;
   }
   if (req.method !== "POST") {

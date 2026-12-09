@@ -58,3 +58,8 @@ ui-debug.log*
 
 # End-to-end test output
 e2e/screenshots/
+
+# Customer demonstration data (local only; contains demo logins)
+demo-data/
+demo-data.new/
+demo-session/

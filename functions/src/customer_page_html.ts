@@ -87,6 +87,8 @@ gap:12px;margin:12px 0 4px}
 .doc .sub{font-size:.85rem;color:var(--muted);margin:0 0 10px}
 .doc .snapshot{margin-top:14px;font-size:.8rem;color:var(--muted);
 border-top:1px solid var(--line);padding-top:6px}
+.demo{background:#7a4b00;color:#fff;text-align:center;font-weight:700;
+padding:6px 12px;font-size:.85rem;letter-spacing:.04em}
 @media print{
 @page{size:A5;margin:10mm}
 body{background:#fff;font-size:10.5pt}
@@ -381,12 +383,17 @@ const SCRIPT = `
 })();
 `;
 
+// Shown on the local demo only, also on printed documents.
+const DEMO_STRIP = "<div class=\"demo\">DEMONSTRATION: sample data. Not a " +
+  "real booking, payment or receipt.</div>";
+
 /**
  * The page.
  * @param {string} nonce Per-response CSP nonce.
+ * @param {boolean} demo Show the demonstration strip (local demo only).
  * @return {string} HTML.
  */
-export function pageHtml(nonce: string): string {
+export function pageHtml(nonce: string, demo = false): string {
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
@@ -397,7 +404,7 @@ export function pageHtml(nonce: string): string {
 <title>Your booking</title>
 <style nonce="${nonce}">${STYLE}</style>
 </head><body>
-<main>
+${demo ? DEMO_STRIP : ""}<main>
 <section class="card" data-view="loading"><p>Loading your booking…</p></section>
 <section class="card" data-view="invalid" hidden><h1>Link not valid</h1>
 <p>This link is not valid, has expired or was replaced. Please contact the
