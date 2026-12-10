@@ -567,8 +567,8 @@ test('Payment SMS test: the held confirmation is left unsent by the owner, ' +
     /not approved/);
 });
 
-test('Sending runs only on the local demo or the approved staging; never ' +
-  'in production mode', async () => {
+test('Sending runs only on the local demo, the approved staging or ANR\'s ' +
+  'real project; production mode ONLY in the real project', async () => {
   await resetTestCounter();
   const f = await inMode('test', () => fixture());
   await approve(f);
@@ -579,14 +579,58 @@ test('Sending runs only on the local demo or the approved staging; never ' +
     'skipped');
   assert.equal((await data(f.msg('confirmed'))).statusReason,
     'production_disabled');
-  const g = await inMode('production', () => fixture());
-  await approve(g);
-  const prod = deps({config: readSmsConfig({SMS_MODE: 'production'},
-    {userId: 'u', apiKey: 'k', recipients: g.phone}), provider: p,
-  local: false, staging: true});
-  assert.equal(await q.processMessage(db, g.id('confirmed'), prod),
-    'skipped');
+  const live = readSmsConfig({SMS_MODE: 'production'},
+    {userId: 'u', apiKey: 'k'});
+  for (const where of [{local: true}, {local: false, staging: true}]) {
+    const g = await inMode('production', () => fixture());
+    await approve(g); // even an approval cannot help
+    assert.equal(await q.processMessage(db, g.id('confirmed'),
+      deps({config: live, provider: p, ...where})), 'skipped');
+    assert.equal((await data(g.msg('confirmed'))).statusReason,
+      'production_disabled');
+  }
   assert.equal(p.calls.length, 0);
+});
+
+test('Production: customers\' messages go out without approval, never more ' +
+  'than the daily limit, even when sent at the same moment', async () => {
+  const day = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  const counter = db.collection('sms_counters').doc('live_' + day);
+  await counter.delete();
+  const live = readSmsConfig({SMS_MODE: 'production', SMS_DAILY_LIMIT: '2'},
+    {userId: 'u', apiKey: 'k'});
+  assert.equal(live.dailyLimit, 2);
+  const p = fake();
+  const prod = deps({config: live, provider: p, local: false,
+    production: true});
+  const all = await inMode('production', async () =>
+    [await fixture(), await fixture(), await fixture()]);
+  await Promise.all(all.map((f) =>
+    q.processMessage(db, f.id('confirmed'), prod)));
+  assert.equal(p.calls.length, 2);
+  const saved = await Promise.all(all.map((f) => data(f.msg('confirmed'))));
+  assert.equal(saved.filter((m) => m.status === 'accepted').length, 2);
+  const over = saved.filter((m) => m.status !== 'accepted');
+  assert.equal(over.length, 1);
+  assert.equal(over[0].status, 'skipped');
+  assert.equal(over[0].statusReason, 'daily_limit_reached');
+  assert.ok(saved.every((m) => m.testApprovedAt === null));
+  const c = await data(counter);
+  assert.equal(c.count, 2);
+  assert.equal(c.mode, 'production');
+  assert.equal(c.month, day.slice(0, 7));
+  assert.equal(c.parts, saved.filter((m) => m.status === 'accepted')
+    .reduce((n, m) => n + m.segments, 0));
+  // A message created in production mode is never sent in test mode.
+  const t = await inMode('production', () => fixture());
+  await approve(t);
+  assert.equal(await q.processMessage(db, t.id('confirmed'),
+    deps({config: testConfig([t.phone], '5'), provider: p, local: false,
+      production: true})), 'skipped');
+  assert.equal((await data(t.msg('confirmed'))).statusReason,
+    'mode_changed');
+  assert.equal(p.calls.length, 2);
+  await counter.delete();
 });
 
 test('Crash after the provider ACCEPTED: the same message is never sent ' +

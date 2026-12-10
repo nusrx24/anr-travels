@@ -15,6 +15,7 @@ import 'models/booking.dart';
 import 'payment_screen.dart';
 import 'staff/staff_access.dart';
 import 'fleet/maintenance_screen.dart';
+import 'common/server.dart';
 
 class BookingScreen extends StatefulWidget {
   const BookingScreen({super.key, required this.tripId});
@@ -258,10 +259,7 @@ class _BookingScreenState extends State<BookingScreen> {
     try {
       // Save the exact request BEFORE calling the server.
       await prefs.setString(storageKey, jsonEncode(pending));
-      final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('bookSeats', options: HttpsCallableOptions(
-            timeout: const Duration(seconds: 70),
-          )).call(pending);
+      final result = await serverAction('bookSeats').call(pending);
       final data = Map<String, dynamic>.from(result.data as Map);
       final bookingId = data['bookingId'] as String;
       await clearPending();
@@ -345,10 +343,7 @@ class _BookingScreenState extends State<BookingScreen> {
   Future<void> sendSeatCancellation(Map<String, dynamic> request) async {
     setState(() { busy = true; error = null; receipt = null; });
     try {
-      final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('cancelSeats', options: HttpsCallableOptions(
-            timeout: const Duration(seconds: 70),
-          )).call(request);
+      final result = await serverAction('cancelSeats').call(request);
       final data = Map<String, dynamic>.from(result.data as Map);
       seatCancelRetry = null;
       final seats = List<int>.from(data['seats'] as List);
@@ -440,10 +435,7 @@ class _BookingScreenState extends State<BookingScreen> {
     if (!mounted || reason == null) return;
     setState(() { busy = true; error = null; receipt = null; });
     try {
-      final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('cancelBooking', options: HttpsCallableOptions(
-            timeout: const Duration(seconds: 70),
-          )).call({
+      final result = await serverAction('cancelBooking').call({
             'tripId': widget.tripId,
             'bookingId': booking.id,
             'reason': reason,

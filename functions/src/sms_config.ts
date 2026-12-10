@@ -1,12 +1,13 @@
 // Text message (SMS) settings. Read on the server only, from environment
-// parameters (mode, sender ID, daily test limit) and secrets (Notify.lk
+// parameters (mode, sender ID, daily limits) and secrets (Notify.lk
 // credentials and the approved test numbers). The app can never change them.
 import {maskPhone, providerNumber, isSriLankanMobile} from "./sms_text";
 
 /**
  * simulated: default; no external requests, nothing is sent.
  * test: Notify.lk, approved test numbers only, small daily limit.
- * production: refused in this version (needs explicit authorization).
+ * production: Notify.lk to customers, ONLY in ANR's real project
+ *   (sms_queue.ts), with a hard daily limit for all staff together.
  */
 export type SmsMode = "simulated" | "test" | "production" | "invalid";
 
@@ -24,6 +25,9 @@ export type SmsConfig = {
 export const DEFAULT_SENDER_ID = "NotifyDEMO";
 export const DEFAULT_DAILY_LIMIT = 5;
 export const MAX_DAILY_LIMIT = 20;
+/** Production trial: 10 messages a day (owner, 2026-12-10). */
+export const DEFAULT_PRODUCTION_DAILY_LIMIT = 10;
+export const MAX_PRODUCTION_DAILY_LIMIT = 200;
 
 /**
  * Whether a secret value is really set (placeholders count as missing).
@@ -52,8 +56,14 @@ export function readSmsConfig(
     "simulated" : rawMode === "test" || rawMode === "production" ?
       rawMode : "invalid";
   const senderId = (env.SMS_SENDER_ID ?? "").trim() || DEFAULT_SENDER_ID;
-  const limit = Number((env.SMS_TEST_DAILY_LIMIT ?? "").trim() ||
-    DEFAULT_DAILY_LIMIT);
+  // Production has its own limit setting, so a test limit is never
+  // mistaken for the customer limit (or the other way round).
+  const live = mode === "production";
+  const [defaultLimit, maxLimit] = live ?
+    [DEFAULT_PRODUCTION_DAILY_LIMIT, MAX_PRODUCTION_DAILY_LIMIT] :
+    [DEFAULT_DAILY_LIMIT, MAX_DAILY_LIMIT];
+  const limit = Number(((live ? env.SMS_DAILY_LIMIT :
+    env.SMS_TEST_DAILY_LIMIT) ?? "").trim() || defaultLimit);
   const entries = isSet(secrets.recipients) ?
     secrets.recipients.split(/[,;\n]+/).map((x) => x.trim())
       .filter((x) => x) : [];
@@ -65,7 +75,7 @@ export function readSmsConfig(
     // Notify.lk: up to 11 characters; "NotifyDEMO" is case sensitive.
     senderIdValid: /^[A-Za-z0-9]{1,11}$/.test(senderId),
     dailyLimit: Number.isInteger(limit) && limit >= 1 &&
-      limit <= MAX_DAILY_LIMIT ? limit : DEFAULT_DAILY_LIMIT,
+      limit <= maxLimit ? limit : defaultLimit,
     allowlist,
     ignoredAllowlistEntries: entries.length - allowlist.length,
     credentials: isSet(secrets.userId) && isSet(secrets.apiKey) ?
@@ -88,6 +98,6 @@ export function maskedSummary(c: SmsConfig): Record<string, unknown> {
     testRecipients: c.allowlist.map(maskPhone),
     ignoredTestRecipients: c.ignoredAllowlistEntries,
     credentialsSet: c.credentials !== null,
-    productionEnabled: false,
+    productionEnabled: c.mode === "production",
   };
 }

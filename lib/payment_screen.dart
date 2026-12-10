@@ -14,6 +14,7 @@ import 'history/history_screens.dart';
 import 'messages/customer_link_card.dart';
 import 'messages/message_widgets.dart';
 import 'ticket/ticket_screen.dart';
+import 'common/server.dart';
 
 class PaymentScreen extends StatefulWidget {
   const PaymentScreen({
@@ -199,10 +200,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
     try {
       // Save the exact retry payload BEFORE calling the server.
       await prefs.setString(storageKey, jsonEncode(pending));
-      final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('recordPayment', options: HttpsCallableOptions(
-            timeout: const Duration(seconds: 70),
-          )).call(pending);
+      final result = await serverAction('recordPayment').call(pending);
       final data = Map<String, dynamic>.from(result.data as Map);
       await clearPending();
       if (!mounted) return;

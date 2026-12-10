@@ -152,8 +152,8 @@ export const customerPage = onRequest({
 }, async (req, res) => {
   const nonce = randomBytes(16).toString("base64");
   res.set(privateHeaders(nonce));
-  // Only the local demo and the approved staging project; production is
-  // not enabled in this version.
+  // Only the local demo, the approved staging project and ANR's real
+  // project.
   if (!isEnabledEnvironment()) {
     res.status(503).type("html").send(unavailableHtml());
     return;

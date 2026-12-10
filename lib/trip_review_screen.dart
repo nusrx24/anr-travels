@@ -5,6 +5,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'common/app_environment.dart';
 import 'common/format.dart';
 import 'staff/staff_access.dart';
+import 'common/server.dart';
 
 class TripReviewScreen extends StatefulWidget {
   const TripReviewScreen({super.key, required this.tripId});
@@ -107,10 +108,7 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
     }
     setState(() { saving = true; error = null; });
     try {
-      await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('openTrip', options: HttpsCallableOptions(
-            timeout: const Duration(seconds: 70),
-          ))
+      await serverAction('openTrip')
           .call(<String, dynamic>{
         'tripId': widget.tripId,
         'layoutRevision': layout!['revision'],

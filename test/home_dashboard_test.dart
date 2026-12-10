@@ -71,6 +71,24 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('The owner sees text messages used today against the daily '
+      'limit', (tester) async {
+    HomeSnapshot withUsage(String mode) => HomeSnapshot(
+        now: sampleSnapshot.now, today: TodaySummary(bookings: 1, seats: 2,
+            messages: TextMessageUsage(mode: mode, sentToday: 3,
+                dailyLimit: 10, monthMessages: 41, monthParts: 97)),
+        departures: const [], attention: const []);
+    await show(tester, owner, snapshot: withUsage('production'),
+        width: 400);
+    expect(find.text('Text messages'), findsOneWidget);
+    expect(find.text('3 of 10'), findsOneWidget);
+    expect(find.text('This month: 41 messages, 97 SMS parts'),
+        findsOneWidget);
+    await show(tester, owner, snapshot: withUsage('simulated'));
+    expect(find.text('Simulated'), findsOneWidget);
+    expect(find.text('3 of 10'), findsNothing);
+  });
+
   testWidgets('Parts that could not load are named', (tester) async {
     await show(tester, owner, snapshot: HomeSnapshot(
       now: sampleSnapshot.now, today: const TodaySummary(bookings: 0,

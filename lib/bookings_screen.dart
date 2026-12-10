@@ -9,6 +9,7 @@ import 'models/booking.dart';
 import 'payment_screen.dart';
 import 'search/booking_search.dart';
 import 'staff/staff_access.dart';
+import 'common/server.dart';
 
 /// The Bookings tab: search and filter bookings across all trips.
 ///
@@ -214,11 +215,8 @@ class _BookingsScreenState extends State<BookingsScreen> {
       var trips = 0;
       var updated = 0;
       while (true) {
-        final result = await FirebaseFunctions.instanceFor(
-                region: 'us-central1')
-            .httpsCallable('backfillBookingSearch',
-                options: HttpsCallableOptions(
-                    timeout: const Duration(seconds: 130)))
+        final result = await serverAction('backfillBookingSearch',
+                timeout: const Duration(seconds: 130))
             .call({'afterTripId': after});
         final data = Map<String, dynamic>.from(result.data as Map);
         trips += (data['tripsScanned'] as num).toInt();

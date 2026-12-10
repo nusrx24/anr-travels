@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import '../booking_screen.dart';
 import '../common/app_environment.dart';
@@ -11,6 +10,7 @@ import '../reports/report_models.dart';
 import '../search/booking_search.dart';
 import '../staff/staff_access.dart';
 import 'home_dashboard.dart';
+import '../common/server.dart';
 
 /// The staff homepage with live data ([HomeDashboard] draws it). Every
 /// figure comes from reads the app already makes elsewhere (Trips, seat
@@ -159,10 +159,8 @@ Future<HomeSnapshot> loadHomeSnapshot(StaffAccess access) async {
           day: today).first.build(db, limit: 300).get(server))
       : Future.value(null);
   final cashF = access.can(StaffAccess.viewReports)
-      ? part("today's money", () => FirebaseFunctions
-          .instanceFor(region: 'us-central1')
-          .httpsCallable('cashReport', options: HttpsCallableOptions(
-              timeout: const Duration(seconds: 60)))
+      ? part("today's money", () => serverAction('cashReport',
+              timeout: const Duration(seconds: 60))
           .call({'fromDay': today, 'toDay': today}))
       : Future.value(null);
   final refundsF = access.can(StaffAccess.recordRefunds)
@@ -172,6 +170,8 @@ Future<HomeSnapshot> loadHomeSnapshot(StaffAccess access) async {
   final messagesF = access.isOwner ? part('text messages', () => db
       .collection('message_outbox').where('status', isEqualTo: 'unknown')
       .count().get()) : Future.value(null);
+  final usageF = access.isOwner ? part('text message use', () =>
+      serverAction('smsSettingsStatus').call()) : Future.value(null);
   final maintenanceF = access.can(StaffAccess.manageFleet)
       ? part('maintenance', () => db.collection('bus_maintenance')
           .where('status', isEqualTo: 'active').get(server))
@@ -229,6 +229,13 @@ Future<HomeSnapshot> loadHomeSnapshot(StaffAccess access) async {
         bankMinor: t.receivedBank, returnedMinor: t.returned,
         refunds: t.refunds);
   }
+  TextMessageUsage? usage;
+  if ((await usageF)?.data case final Map<Object?, Object?> d) {
+    int n(String k) => (d[k] as num?)?.toInt() ?? 0;
+    usage = TextMessageUsage(mode: '${d['mode']}', sentToday: n('sentToday'),
+        dailyLimit: n('dailyLimit'), monthMessages: n('monthMessages'),
+        monthParts: n('monthParts'));
+  }
 
   final attention = <AttentionItem>[];
   if (owed.isNotEmpty) {
@@ -283,7 +290,8 @@ Future<HomeSnapshot> loadHomeSnapshot(StaffAccess access) async {
 
   return HomeSnapshot(
     now: now,
-    today: TodaySummary(bookings: bookings, seats: seats, money: money),
+    today: TodaySummary(bookings: bookings, seats: seats, money: money,
+        messages: usage),
     departures: departures,
     attention: attention,
     unavailable: unavailable,

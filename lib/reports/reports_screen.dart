@@ -5,6 +5,7 @@ import '../common/format.dart';
 import '../history/booking_history.dart';
 import '../staff/staff_access.dart';
 import 'report_models.dart';
+import '../common/server.dart';
 
 /// Reports for people with "View reports". Figures are computed by Cloud
 /// Functions from the existing receipts and bookings; the server checks the
@@ -104,10 +105,9 @@ class _ReportTabState extends State<_ReportTab>
       }
     });
     try {
-      final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable(isCash ? 'cashReport' : 'tripReport',
-              options: HttpsCallableOptions(
-                  timeout: const Duration(seconds: 130)))
+      final result = await serverAction(
+              isCash ? 'cashReport' : 'tripReport',
+              timeout: const Duration(seconds: 130))
           .call({'fromDay': dayKey(fromDay), 'toDay': dayKey(toDay),
             'tripId': tripId});
       final data = Map<String, dynamic>.from(result.data as Map);

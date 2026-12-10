@@ -81,8 +81,8 @@ test('The customer page is not available in staging or production',
     assert.match(r.body, /<title>Your booking<\/title>/);
   });
 
-test('Every callable refuses staging, production and unknown settings',
-  async () => {
+test('On an emulator, every callable refuses staging, production and ' +
+  'unknown settings', async () => {
     await db.collection('staff').doc(owner).set({active: true,
       role: 'owner', name: 'Env Owner'});
     for (const value of ['staging', 'production', 'prod']) {
@@ -94,8 +94,7 @@ test('Every callable refuses staging, production and unknown settings',
         for (const name of callables) {
           await assert.rejects(index[name].run({data: {},
             auth: {uid: owner}}),
-          value === 'prod' ? /Staging and production are not enabled/ :
-            /not enabled in this version/, `${name} with ${value}`);
+          /Available on the local demo only/, `${name} with ${value}`);
         }
       } finally {
         delete process.env.APP_ENV;

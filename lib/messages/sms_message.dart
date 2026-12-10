@@ -175,8 +175,11 @@ String explainReason(String? reason) => switch (reason) {
       'expired' => 'Not sent: it waited too long (over 6 hours). Resend it '
           'if it is still useful.',
       'booking_missing' => 'Not sent: the booking could not be found.',
-      'production_disabled' => 'Not sent: real sending is not enabled in '
-          'this version.',
+      'production_disabled' => 'Not sent: real sending is not enabled '
+          'here.',
+      'daily_limit_reached' => "Not sent: today's text message limit was "
+          'reached. Tell the passenger another way (call or WhatsApp), or '
+          'resend it tomorrow if still useful.',
       'settings_invalid' => 'Not sent: the text message settings on the '
           'server are invalid.',
       'mode_changed' => 'Not sent: it was created under different text '

@@ -9,8 +9,8 @@ Goal of the first staging test (owner's priority, 2026-12-09):
 
 Every command below changes a real Google Cloud / Firebase project. Run
 nothing here without the owner's explicit approval. Always name the
-project with `--project`: the repository default (`.firebaserc`) is the
-REAL production project `anrbus-bd70a`, which this test never touches.
+project with `--project` (there is no default project); this test never
+touches the REAL production project `anrbus-bd70a`.
 
 ## What the code allows (prepared locally, 2026-12-09)
 

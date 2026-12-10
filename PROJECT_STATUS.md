@@ -1430,3 +1430,37 @@ sample trip, which had departed (see below).
 - Results: Chrome rehearsal 13/13; standard phone checks 19/19 and
   cancel-seats check 9/9 on the OnePlus 13s (new APK installed 21:20);
   functions unit 104/104, emulator 179/179; Flutter 85/85, analyze clean.
+
+### Production trial: Phase 1 prepared on the laptop (2026-12-10)
+
+ANR's owner accepted the demo and asked for a production trial: iPhone
+web app for the owner, Android APK for staff, at most 10 Notify.lk
+messages a day, no link in messages, trial on `anrbus-bd70a`, app ID
+`lk.anrtravels.staff` (docs/PRODUCTION_PLAN.md). Nothing deployed.
+
+- Server: production enabled ONLY in `anrbus-bd70a`, deployed, with
+  `APP_ENV=production` (`productionAllowed`); `SMS_MODE=production` sends
+  there only, without per-message approval, with a hard daily limit
+  (`SMS_DAILY_LIMIT`, default 10, max 200; all staff; counted when
+  claimed, also SMS parts) → "daily_limit_reached". Test mode may also run
+  in the real project (for the one-message check). `smsSettingsStatus`
+  adds today's and this month's use; `checkSmsAccount` works in production.
+- App: production only with `APP_ENV=production`
+  (lib/firebase_options_production.dart); a build without an environment
+  refuses to start (it used to fall back to the real project);
+  `lib/firebase_options.dart` removed. Owner's Home: "Text messages 3 of
+  10" tile. Message screen: live usage, Notify.lk balance check.
+- `.firebaserc` has no default project; `firebase.json` FlutterFire block
+  removed. Android: `lk.anrtravels.staff` + ANR key for production builds
+  only. `scripts/android-keystore.ps1`, `scripts/build-production.ps1`
+  (`build\web_production` + `firebase.production.json`, signed
+  `dist\ANR-Travels-Staff.apk`). `functions/.env.anrbus-bd70a` (not in
+  Git). Go-live steps: docs/PRODUCTION_RUNBOOK.md.
+- Results: functions unit 106/106, emulator 180/180 (new: production only
+  in the real project; daily limit holds with simultaneous sends); Flutter
+  86/86, analyze clean; Chrome rehearsal 13/13; WebKit (Safari engine)
+  rehearsal 13/13; production web build compiles and uses only the real
+  project; demo APK still `com.example.anr_travels`; a production APK
+  built with a throwaway key was `lk.anrtravels.staff` (then deleted).
+- Not yet: phone checks after these changes (phone in use); real iPhone
+  check; everything in the runbook (needs the owner's go per step).

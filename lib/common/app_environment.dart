@@ -1,8 +1,8 @@
 /// Which environment this app build serves. Mirrors
 /// functions/src/environment.ts: set with `--dart-define=APP_ENV=...`.
-/// Enabled: "demo" on the local emulator, and "staging" in the one approved
-/// staging project (controlled online test). Production builds stay
-/// switched off until the Phase G sign-off; the server refuses them too.
+/// "demo" on the local emulator, "staging" in the one approved staging
+/// project, "production" in ANR's real project (only with that explicit
+/// setting; a build without an environment connects nowhere, main.dart).
 const appEnvironment = String.fromEnvironment('APP_ENV', defaultValue: 'demo');
 
 /// Local emulator build (`--dart-define=USE_FIREBASE_EMULATORS=true`).
@@ -11,9 +11,12 @@ const usesEmulators = bool.fromEnvironment('USE_FIREBASE_EMULATORS');
 /// Staging build: the online test project, never the emulator.
 const isStagingBuild = appEnvironment == 'staging' && !usesEmulators;
 
+/// Production build: ANR's real project, never the emulator.
+const isProductionBuild = appEnvironment == 'production' && !usesEmulators;
+
 /// Whether bookings, payments, refunds and opening trips are switched on
-/// in this build: the local emulator or staging. Never production.
-const operationsEnabled = usesEmulators || isStagingBuild;
+/// in this build: the local emulator, staging or production.
+const operationsEnabled = usesEmulators || isStagingBuild || isProductionBuild;
 
 /// Customer demonstration build (`--dart-define=DEMO_MODE=true`, local
 /// emulator only): a visible "Demonstration" banner on every screen.

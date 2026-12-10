@@ -8,6 +8,17 @@ bank, recorded by staff); no online payment gateway.
 
 Nothing below is deployed or paid for until you approve that step.
 
+**Decided (2026-12-10):** trial on `anrbus-bd70a`; Android app ID
+`lk.anrtravels.staff`; booking confirmation, payment received,
+cancellation, seats cancelled and refund messages all count toward the 10;
+at the limit a message is not sent (staff see why); **no link** in text
+messages. Exact go-live steps: docs/PRODUCTION_RUNBOOK.md.
+
+**Phase 1 status (2026-12-10):** items 1, 2, 4 and 5 done and tested on
+this laptop; item 3 web build done (iPhone check needs the owner's
+iPhone); item 6 is a go-live command (runbook step 5). The production APK
+is built at go-live (it needs the registered app and ANR's key).
+
 ## The shape of the live system
 
 | Part | What it is | Who uses it |

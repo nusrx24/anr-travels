@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +9,7 @@ import 'bookings_screen.dart';
 import 'home/home_screen.dart';
 import 'search/booking_search.dart';
 import 'trips_screen.dart';
-import 'firebase_options.dart';
+import 'firebase_options_production.dart';
 import 'firebase_options_staging.dart';
 import 'common/app_environment.dart';
 import 'common/anr_theme.dart';
@@ -73,20 +74,45 @@ Future<void> main() async {
     const options = stagingWebOptions;
     if (options.projectId == 'anrbus-bd70a' ||
         options.projectId.startsWith('demo-')) {
-      runApp(const MaterialApp(home: Scaffold(body: Center(child: Text(
-          'This staging build has no staging project settings. '
-          'See docs/STAGING_RUNBOOK.md.')))));
+      runApp(const _NotConfigured('This staging build has no staging '
+          'project settings. See docs/STAGING_RUNBOOK.md.'));
+      return;
+    }
+    await Firebase.initializeApp(options: options);
+  } else if (isProductionBuild) {
+    // ANR's real project: only a build made with APP_ENV=production.
+    final options = kIsWeb ? productionWebOptions
+        : defaultTargetPlatform == TargetPlatform.android
+            ? productionAndroidOptions : null;
+    if (options == null) {
+      runApp(const _NotConfigured('This production build has no app '
+          'settings for this device yet. See docs/PRODUCTION_RUNBOOK.md.'));
       return;
     }
     await Firebase.initializeApp(options: options);
   } else {
-    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    // No environment chosen: never connect anywhere by default.
+    runApp(const _NotConfigured('This build has no environment. Use the '
+        'demo scripts or scripts/build-production.ps1.'));
+    return;
   }
   // Opened from a coworker's password setup link: keep the one-time code
   // in memory only and remove it from the address bar and history at once.
   final setupCode = setupCodeFromUrl(Uri.base);
   if (setupCode != null) clearAddressBarQuery();
   runApp(AnrApp(setupCode: setupCode));
+}
+
+/// Shown instead of the app when a build cannot be connected safely.
+class _NotConfigured extends StatelessWidget {
+  const _NotConfigured(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(home: Scaffold(
+      body: Center(child: Padding(padding: const EdgeInsets.all(24),
+          child: Text(message, textAlign: TextAlign.center)))));
 }
 
 class AnrApp extends StatelessWidget {
@@ -444,8 +470,9 @@ class _MainScreenState extends State<MainScreen> {
               child: Text('${access.name.isEmpty ? 'Staff' : access.name}'
                   ' · ${access.isOwner ? 'Owner' : 'Coworker'}'),
             ),
-          // Which data this is (a small badge; the banner says more).
-          Container(
+          // Which data this is (a small badge; the banner says more). The
+          // real system has none.
+          if (!isProductionBuild) Container(
             margin: const EdgeInsets.only(right: 4),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: const ShapeDecoration(color: AnrColors.cyan,

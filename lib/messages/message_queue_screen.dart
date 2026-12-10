@@ -4,16 +4,16 @@ import 'package:flutter/material.dart';
 import '../staff/staff_access.dart';
 import 'message_widgets.dart';
 import 'sms_message.dart';
+import '../common/server.dart';
 
 HttpsCallable _fn(String name) =>
-    FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable(name,
-        options: HttpsCallableOptions(timeout: const Duration(seconds: 130)));
+    serverAction(name, timeout: const Duration(seconds: 130));
 
 /// "Simulated: nothing is sent" etc.
 String smsModeLabel(Object? mode) => switch (mode) {
       'simulated' => 'Simulated: nothing is sent to passengers',
       'test' => 'Test: Notify.lk, approved test numbers only',
-      'production' => 'Production: refused in this version (nothing is sent)',
+      'production' => 'Live: Notify.lk to passengers, with a daily limit',
       _ => 'Invalid settings: nothing is sent',
     };
 
@@ -163,12 +163,19 @@ class _MessageQueueScreenState extends State<MessageQueueScreen> {
                           '${s['senderIdValid'] == true ? '' : ' (invalid)'}'
                           ' · Notify.lk account details on the server: '
                           '${s['credentialsSet'] == true ? 'set' : 'not set'}'),
-                      Text('Approved test numbers: '
-                          '${(s['testRecipients'] as List?)?.isEmpty ?? true
-                              ? 'none' : (s['testRecipients'] as List)
-                                  .join(', ')}'
-                          ' · Test sends today: ${s['testSentToday']} of '
-                          '${s['dailyLimit']}'),
+                      if (s['mode'] == 'production')
+                        Text('Customer messages today: ${s['sentToday']} of '
+                            '${s['dailyLimit']} · This month: '
+                            '${s['monthMessages']} messages, '
+                            '${s['monthParts']} SMS parts (Notify.lk '
+                            'charges per part)')
+                      else
+                        Text('Approved test numbers: '
+                            '${(s['testRecipients'] as List?)?.isEmpty ?? true
+                                ? 'none' : (s['testRecipients'] as List)
+                                    .join(', ')}'
+                            ' · Test sends today: ${s['testSentToday']} of '
+                            '${s['dailyLimit']}'),
                       Text('Short links: ${switch (s['shortLinks']) {
                         'tinyurl' => 'TinyURL',
                         'simulated' => 'simulated',
@@ -194,7 +201,7 @@ class _MessageQueueScreenState extends State<MessageQueueScreen> {
               icon: const Icon(Icons.play_arrow_outlined),
               label: const Text('Process due messages now'),
             ),
-            if (s?['mode'] == 'test')
+            if (s?['mode'] == 'test' || s?['mode'] == 'production')
               OutlinedButton.icon(
                 onPressed: busy ? null : checkAccount,
                 icon: const Icon(Icons.account_balance_outlined),

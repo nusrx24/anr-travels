@@ -78,6 +78,13 @@ cd e2e; npm run build-demo-app; cd ..         # desktop build for the next two
 .\scripts\android-check.ps1 -Check partial -Device <serial> # cancel seats, full balance: 9
 ```
 
+Safari's engine (a first pass for the owner's iPhone; the iPhone itself
+is still checked by hand):
+
+```powershell
+cd e2e; $env:REHEARSAL_BROWSER = "webkit"; npm run demo-rehearsal  # 13 steps
+```
+
 - `android`: sign-in, keyboard ("next" from name to phone), seats with
   per-seat gender (mixed; remove and re-pick a seat), booking, payment,
   receipt in the phone's browser (no gender shown), Back, print/share,

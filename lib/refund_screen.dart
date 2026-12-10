@@ -8,6 +8,7 @@ import 'common/app_environment.dart';
 import 'common/format.dart';
 import 'models/booking.dart';
 import 'staff/staff_access.dart';
+import 'common/server.dart';
 
 enum RefundAction { part, fullBalance }
 
@@ -217,10 +218,7 @@ class _RefundScreenState extends State<RefundScreen> {
     try {
       // Save the exact request BEFORE calling the server.
       await prefs.setString(pendingKey ?? storageKey, jsonEncode(request));
-      final result = await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('recordRefund', options: HttpsCallableOptions(
-            timeout: const Duration(seconds: 70),
-          )).call(request);
+      final result = await serverAction('recordRefund').call(request);
       final data = Map<String, dynamic>.from(result.data as Map);
       await clearPending();
       if (!mounted) return;

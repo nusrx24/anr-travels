@@ -14,7 +14,7 @@ import http from "node:http";
 import {readFile, mkdir} from "node:fs/promises";
 import {extname, join, normalize} from "node:path";
 import {fileURLToPath} from "node:url";
-import {chromium} from "playwright-core";
+import {chromium, webkit} from "playwright-core";
 import {auth, db, newPassword, FUNCTIONS_URL} from "./common.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -47,7 +47,11 @@ const password = newPassword();
 const owner = await auth.getUserByEmail("owner@anr-demo.test");
 await auth.updateUser(owner.uid, {password});
 
-const browser = await chromium.launch({channel: "chrome", headless: true});
+// REHEARSAL_BROWSER=webkit: the same steps in Safari's engine (a first
+// pass for the owner's iPhone; the iPhone itself is checked by hand).
+const browser = process.env.REHEARSAL_BROWSER === "webkit" ?
+  await webkit.launch({headless: true}) :
+  await chromium.launch({channel: "chrome", headless: true});
 const context = await browser.newContext({viewport: {width: 1280,
   height: 1000}});
 let page = await context.newPage();

@@ -5,10 +5,10 @@ import 'package:flutter/services.dart';
 import '../common/format.dart';
 import 'set_password_screen.dart';
 import 'staff_access.dart';
+import '../common/server.dart';
 
 HttpsCallable _callable(String name) =>
-    FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable(name,
-        options: HttpsCallableOptions(timeout: const Duration(seconds: 70)));
+    serverAction(name);
 
 String _newRequestId() => FirebaseFirestore.instance.collection('_').doc().id;
 

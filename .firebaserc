@@ -1,6 +1,6 @@
 {
   "projects": {
-    "default": "anrbus-bd70a",
+    "production": "anrbus-bd70a",
     "staging": "anr-travels-staging"
   }
 }

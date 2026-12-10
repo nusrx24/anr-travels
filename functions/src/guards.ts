@@ -2,7 +2,8 @@ import {getApp} from "firebase-admin/app";
 import {Firestore, Transaction} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 import {hasPermission, LABELS, Permission} from "./permissions";
-import {appEnvironment, stagingAllowed} from "./environment";
+import {appEnvironment, productionAllowed, stagingAllowed}
+  from "./environment";
 
 export const DEMO_PROJECT_ID = "demo-anr-travels";
 
@@ -16,21 +17,30 @@ export function isStaging(): boolean {
 }
 
 /**
- * Where the app's server functions may run: the local demo emulator or
- * the one approved staging project. Production stays refused.
- * @return {boolean} True when enabled here.
+ * Whether this is ANR's real project, deployed (environment.ts).
+ * @return {boolean} True only there.
  */
-export function isEnabledEnvironment(): boolean {
-  return isLocalDemo() || isStaging();
+export function isProduction(): boolean {
+  return productionAllowed(process.env,
+    getApp().options.projectId || process.env.GCLOUD_PROJECT);
 }
 
 /**
- * Refuse to run anywhere except the local demo emulator and the approved
- * staging project. Production is a separate, reviewed change (Phase G).
+ * Where the app's server functions may run: the local demo emulator, the
+ * one approved staging project, or ANR's real project.
+ * @return {boolean} True when enabled here.
+ */
+export function isEnabledEnvironment(): boolean {
+  return isLocalDemo() || isStaging() || isProduction();
+}
+
+/**
+ * Refuse to run anywhere except the local demo emulator, the approved
+ * staging project and ANR's real project.
  * @return {void} Throws elsewhere.
  */
 export function assertEnabledEnvironment(): void {
-  if (isStaging()) return;
+  if (isStaging() || isProduction()) return;
   assertLocalDemo();
 }
 
@@ -42,7 +52,7 @@ export function assertEnabledEnvironment(): void {
 export function assertLocalDemo(): void {
   if (appEnvironment() !== "demo") {
     throw new HttpsError("failed-precondition",
-      "Staging and production are not enabled in this version.");
+      "Available on the local demo only.");
   }
   if (!isLocalDemo()) {
     throw new HttpsError("failed-precondition", "Local demo testing only.");

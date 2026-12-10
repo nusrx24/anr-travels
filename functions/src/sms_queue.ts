@@ -16,10 +16,14 @@
 // 5. Each message records the mode it was created in and is only sent in
 //    that mode. In test mode a message reaches Notify.lk only if it was
 //    created in test mode, its number is an approved test number, the owner
-//    approved that message, and the daily limit allows it.
+//    approved that message, and the daily limit allows it. Production mode
+//    sends to customers ONLY in ANR's real project, and never more than its
+//    daily limit (all staff together; counted when claimed, so a timeout or
+//    two workers at once cannot exceed it).
 import {randomUUID} from "node:crypto";
-import {DocumentSnapshot, FieldValue, Firestore, getFirestore, Timestamp,
-  Transaction} from "firebase-admin/firestore";
+import {DocumentReference, DocumentSnapshot, FieldPath, FieldValue,
+  Firestore, getFirestore, Timestamp, Transaction}
+  from "firebase-admin/firestore";
 import {logger} from "firebase-functions/v2";
 import {defineSecret} from "firebase-functions/params";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
@@ -28,8 +32,8 @@ import {onSchedule} from "firebase-functions/v2/scheduler";
 import {shortRef} from "./booking_search";
 import {eventBase} from "./events";
 import {assertEnabledEnvironment, isEnabledEnvironment, isLocalDemo,
-  isStaging, requireActiveOwner, requirePermission, requireSignedIn}
-  from "./guards";
+  isProduction, isStaging, requireActiveOwner, requirePermission,
+  requireSignedIn} from "./guards";
 import {maskedSummary, readSmsConfig, SmsConfig} from "./sms_config";
 import {notifyLkAccount, notifyLkProvider, SendOutcome, simulatedProvider,
   SmsProvider} from "./sms_provider";
@@ -68,6 +72,8 @@ export type WorkerDeps = {
   local: boolean;
   /** Runs in the approved staging project (never production). */
   staging?: boolean;
+  /** Runs in ANR's real project (the only place production mode sends). */
+  production?: boolean;
   /** Shortens the customer link before sending (none when absent). */
   shortener?: (base: string) => Shortener | null;
 };
@@ -201,7 +207,8 @@ function queuedLink(): string | null {
  */
 export function providerFor(config: SmsConfig): SmsProvider | null {
   if (config.mode === "simulated") return simulatedProvider();
-  if (config.mode === "test" && config.credentials && config.senderIdValid) {
+  if ((config.mode === "test" || config.mode === "production") &&
+      config.credentials && config.senderIdValid) {
     return notifyLkProvider({...config.credentials,
       senderId: config.senderId});
   }
@@ -217,7 +224,7 @@ function runtimeDeps(): WorkerDeps {
     userId: NOTIFYLK_USER_ID.value(), apiKey: NOTIFYLK_API_KEY.value(),
     recipients: SMS_TEST_RECIPIENTS.value()});
   return {config, provider: providerFor(config), now: Date.now,
-    local: isLocalDemo(), staging: isStaging(),
+    local: isLocalDemo(), staging: isStaging(), production: isProduction(),
     shortener: (base) => shortenerFor(process.env, config.mode, base,
       TINYURL_API_TOKEN.value())};
 }
@@ -229,6 +236,43 @@ function runtimeDeps(): WorkerDeps {
  */
 function sriLankaDay(ms: number): string {
   return new Date(ms + 330 * 60000).toISOString().slice(0, 10);
+}
+
+/**
+ * The daily send counter for a mode with a limit: `test_2026-12-08` or
+ * `live_2026-12-08` (production), or null for simulated messages.
+ * @param {Firestore} db Firestore.
+ * @param {string} mode SMS mode.
+ * @param {number} ms Instant.
+ * @return {DocumentReference|null} Counter document.
+ */
+function dayCounter(db: Firestore, mode: string, ms: number):
+  DocumentReference | null {
+  const prefix = mode === "test" ? "test_" :
+    mode === "production" ? "live_" : null;
+  return prefix ? db.collection("sms_counters")
+    .doc(prefix + sriLankaDay(ms)) : null;
+}
+
+/**
+ * Messages and SMS parts counted this Sri Lankan month under a mode with
+ * a limit (zero for simulated).
+ * @param {Firestore} db Firestore.
+ * @param {string} mode SMS mode.
+ * @param {number} ms Instant.
+ * @return {Promise<Object>} Totals.
+ */
+async function monthUsage(db: Firestore, mode: string, ms: number):
+  Promise<{messages: number; parts: number}> {
+  const today = dayCounter(db, mode, ms);
+  if (!today) return {messages: 0, parts: 0};
+  const prefix = today.id.slice(0, -2); // "live_2026-12-"
+  const days = await db.collection("sms_counters")
+    .where(FieldPath.documentId(), ">=", prefix + "01")
+    .where(FieldPath.documentId(), "<=", prefix + "31").get();
+  return days.docs.reduce((t, d) => ({
+    messages: t.messages + Number(d.get("count") ?? 0),
+    parts: t.parts + Number(d.get("parts") ?? 0)}), {messages: 0, parts: 0});
 }
 
 /**
@@ -262,7 +306,7 @@ type Decision =
  * @param {Object} m Message.
  * @param {Object|undefined} booking Booking now.
  * @param {WorkerDeps} deps Settings.
- * @param {number} sentToday Test sends today.
+ * @param {number} sentToday Sends today under this mode's daily limit.
  * @param {number} now Now.
  * @return {Decision} Decision.
  */
@@ -287,10 +331,11 @@ function decide(m: Record<string, unknown>,
     return {stop: "skipped", reason: "not_mobile"};
   }
   const c = deps.config;
-  // Only on the local demo or in the approved staging project, and never
-  // in production mode (test mode keeps owner approval, the allowlist and
-  // the daily limit).
-  if (!(deps.local || deps.staging) || c.mode === "production") {
+  // Production mode sends ONLY in ANR's real project. The other modes run
+  // on the local demo, the approved staging project and the real project
+  // (test mode keeps owner approval, the allowlist and its small limit).
+  if (c.mode === "production" ? !deps.production :
+    !(deps.local || deps.staging || deps.production)) {
     return {stop: "skipped", reason: "production_disabled"};
   }
   if (c.mode === "invalid") {
@@ -311,6 +356,11 @@ function decide(m: Record<string, unknown>,
     if (sentToday >= c.dailyLimit) {
       return {stop: "skipped", reason: "test_limit_reached"};
     }
+  }
+  // Production: no per-message approval, but a hard daily limit; past it
+  // the message is not sent and staff see why.
+  if (c.mode === "production" && sentToday >= c.dailyLimit) {
+    return {stop: "skipped", reason: "daily_limit_reached"};
   }
   if (!deps.provider) return {stop: "failed", reason: "not_configured"};
   return {send: to};
@@ -356,9 +406,8 @@ export async function claimMessage(db: Firestore, id: string,
     }
     const booking = (await tx.get(db.collection("trips").doc(m.tripId)
       .collection("bookings").doc(m.bookingId))).data();
-    const counterRef = db.collection("sms_counters")
-      .doc("test_" + sriLankaDay(now));
-    const sentToday = deps.config.mode === "test" ?
+    const counterRef = dayCounter(db, deps.config.mode, now);
+    const sentToday = counterRef ?
       Number((await tx.get(counterRef)).get("count") ?? 0) : 0;
     const hasLink = String(m.text ?? "").includes(LINK_MARK);
     const trip = hasLink ? (await tx.get(db.collection("trips")
@@ -442,9 +491,12 @@ export async function claimMessage(db: Firestore, id: string,
       leaseExpiresAt: Timestamp.fromMillis(now + LEASE_MS),
       provider: deps.provider?.name ?? null,
       updatedAt: FieldValue.serverTimestamp()});
-    if (deps.config.mode === "test") {
+    if (counterRef) {
       // Counted when claimed, so the limit holds even if a send times out.
+      // SMS parts are counted too: Notify.lk charges per part.
       tx.set(counterRef, {count: sentToday + 1, day: sriLankaDay(now),
+        month: sriLankaDay(now).slice(0, 7), mode: deps.config.mode,
+        parts: FieldValue.increment(Number(m.segments ?? 1)),
         updatedAt: FieldValue.serverTimestamp()}, {merge: true});
     }
     return {claimed: true, attemptId, bookingKey, request: {
@@ -678,7 +730,7 @@ export const sendQueuedMessage = onDocumentCreated({
   document: `${OUTBOX}/{messageId}`, region: "us-central1",
   secrets: SECRETS, timeoutSeconds: 60, maxInstances: 1,
 }, async (event) => {
-  if (!isEnabledEnvironment()) return; // production is not enabled
+  if (!isEnabledEnvironment()) return; // not an approved place to run
   await processMessage(getFirestore(), event.params.messageId,
     runtimeDeps());
 });
@@ -1110,7 +1162,9 @@ export const processMessageQueue = onCall({
 
 /**
  * Owner: the text message settings, masked (no credentials, no full
- * numbers), and today's test sends.
+ * numbers), today's test sends, and the usage under the current mode
+ * (messages today against the daily limit; messages and SMS parts this
+ * month).
  */
 export const smsSettingsStatus = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 30,
@@ -1121,10 +1175,18 @@ export const smsSettingsStatus = onCall({
   const db = getFirestore();
   await db.runTransaction((tx) => requireActiveOwner(tx, db, uid));
   const deps = runtimeDeps();
-  const counter = await db.collection("sms_counters")
-    .doc("test_" + sriLankaDay(Date.now())).get();
+  const now = Date.now();
+  const sentOn = async (mode: string) => {
+    const ref = dayCounter(db, mode, now);
+    return ref ? Number((await ref.get()).get("count") ?? 0) : 0;
+  };
+  const month = await monthUsage(db, deps.config.mode, now);
   return {...maskedSummary(deps.config),
-    testSentToday: Number(counter.get("count") ?? 0),
+    testSentToday: await sentOn("test"),
+    sentToday: await sentOn(deps.config.mode),
+    monthMessages: month.messages, monthParts: month.parts,
+    // Production sends only in ANR's real project (never elsewhere).
+    productionHere: deps.production === true,
     provider: deps.config.mode === "simulated" ? "simulated" : "notifylk",
     deliveryReports: false,
     // Short links: the setting and whether a token is present, never the
@@ -1147,8 +1209,8 @@ function tokenSet(v: string | undefined): boolean {
 }
 
 /**
- * Owner, test mode only: ask Notify.lk whether the account is active and
- * its balance. Sends no message.
+ * Owner, test or production mode: ask Notify.lk whether the account is
+ * active and its balance. Sends no message.
  */
 export const checkSmsAccount = onCall({
   region: "us-central1", maxInstances: 1, timeoutSeconds: 30,
@@ -1159,9 +1221,10 @@ export const checkSmsAccount = onCall({
   const db = getFirestore();
   await db.runTransaction((tx) => requireActiveOwner(tx, db, uid));
   const {config} = runtimeDeps();
-  if (config.mode !== "test" || !config.credentials) {
-    throw new HttpsError("failed-precondition", "Available in test mode " +
-      "with Notify.lk credentials set on the server.");
+  if ((config.mode !== "test" && config.mode !== "production") ||
+      !config.credentials) {
+    throw new HttpsError("failed-precondition", "Available in test or " +
+      "production mode with Notify.lk credentials set on the server.");
   }
   return notifyLkAccount(config.credentials);
 });

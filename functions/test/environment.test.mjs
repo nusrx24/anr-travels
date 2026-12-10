@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {appEnvironment, demoData, belongsHere, stagingAllowed,
-  PRODUCTION_PROJECT_ID} from '../src/environment.ts';
+import {appEnvironment, demoData, belongsHere, productionAllowed,
+  stagingAllowed, PRODUCTION_PROJECT_ID} from '../src/environment.ts';
 import {cancellationSeats} from '../src/cancellation_validation.ts';
 import {paymentTotals} from '../src/payment_validation.ts';
 
@@ -13,6 +13,29 @@ test('APP_ENV defaults to demo; anything unexpected is invalid', () => {
   assert.equal(appEnvironment({APP_ENV: 'prod'}), 'invalid');
   assert.equal(demoData({}), true);
   assert.equal(demoData({APP_ENV: 'production'}), false);
+});
+
+test('Production is enabled only in ANR\'s real project, deployed', () => {
+  const env = {APP_ENV: 'production'};
+  assert.equal(PRODUCTION_PROJECT_ID, 'anrbus-bd70a');
+  assert.equal(productionAllowed(env, 'anrbus-bd70a'), true);
+  for (const project of ['anr-travels-staging', 'demo-anr-travels',
+    'anrbus-bd70a-copy', undefined]) {
+    assert.equal(productionAllowed(env, project), false, String(project));
+  }
+  for (const appEnv of [undefined, 'demo', 'staging', 'prod']) {
+    assert.equal(productionAllowed({APP_ENV: appEnv}, 'anrbus-bd70a'), false,
+      String(appEnv));
+  }
+  for (const emu of [{FUNCTIONS_EMULATOR: 'true'},
+    {FIRESTORE_EMULATOR_HOST: '127.0.0.1:8085'},
+    {FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099'}]) {
+    assert.equal(productionAllowed({...env, ...emu}, 'anrbus-bd70a'), false);
+  }
+  // Production data is never demo data, and staging never qualifies.
+  assert.equal(demoData(env), false);
+  assert.equal(stagingAllowed({APP_ENV: 'staging',
+    STAGING_PROJECT_ID: 'anrbus-bd70a'}, 'anrbus-bd70a'), false);
 });
 
 test('Staging is enabled only in the ONE named staging project, never ' +

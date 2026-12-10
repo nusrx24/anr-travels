@@ -32,11 +32,31 @@ class HomeSnapshot {
 /// view reports (null when not allowed or not loaded).
 class TodaySummary {
   const TodaySummary({required this.bookings, required this.seats,
-      this.money});
+      this.money, this.messages});
 
   final int bookings;
   final int seats;
   final TodayMoney? money;
+
+  /// Owner only (null for others or when not loaded).
+  final TextMessageUsage? messages;
+}
+
+/// The owner's text message use: the server mode, messages today against
+/// the daily limit, and this month's messages and SMS parts.
+class TextMessageUsage {
+  const TextMessageUsage({required this.mode, required this.sentToday,
+      required this.dailyLimit, required this.monthMessages,
+      required this.monthParts});
+
+  final String mode;
+  final int sentToday;
+  final int dailyLimit;
+  final int monthMessages;
+  final int monthParts;
+
+  /// Real sending with a daily limit (live or test).
+  bool get counted => mode == 'production' || mode == 'test';
 }
 
 /// Today's totals from the daily cash report (money received/returned
@@ -465,14 +485,27 @@ class _TodaySection extends StatelessWidget {
             value: formatMoney(m.receivedMinor - m.returnedMinor),
             detail: 'Received − returned', strong: true),
       ],
+      if (s.messages case final u?)
+        u.counted
+            ? _StatTile(icon: Icons.sms_outlined, label: 'Text messages',
+                value: '${u.sentToday} of ${u.dailyLimit}',
+                detail: '${u.mode == 'test' ? 'Test sends today. ' : ''}'
+                    'This month: ${u.monthMessages} messages, '
+                    '${u.monthParts} SMS parts')
+            : const _StatTile(icon: Icons.sms_outlined,
+                label: 'Text messages', value: 'Simulated',
+                detail: 'Nothing is sent to passengers'),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const _SectionTitle('Today', note: 'Sri Lankan date'),
       LayoutBuilder(builder: (context, box) {
-        // Two per row; a single tile (no money totals) uses the full row.
-        final w = tiles.length == 1 ? box.maxWidth : (box.maxWidth - 12) / 2;
+        // Two per row; a tile left alone on the last row uses the full row.
+        final half = (box.maxWidth - 12) / 2;
         return Wrap(spacing: 12, runSpacing: 12, children: [
-          for (final t in tiles) SizedBox(width: w, child: t),
+          for (final (i, t) in tiles.indexed) SizedBox(
+              width: i == tiles.length - 1 && tiles.length.isOdd
+                  ? box.maxWidth : half,
+              child: t),
         ]);
       }),
       if (!money)

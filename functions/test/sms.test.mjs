@@ -235,6 +235,22 @@ test('Settings default to simulated; anything odd is safe', () => {
     .senderIdValid, false);
 });
 
+test('Production has its own daily limit: 10 by default, at most 200', () => {
+  const live = (env) => readSmsConfig({SMS_MODE: 'production', ...env}, {});
+  assert.equal(live({}).mode, 'production');
+  assert.equal(live({}).dailyLimit, 10);
+  assert.equal(live({SMS_DAILY_LIMIT: '25'}).dailyLimit, 25);
+  // The test limit never applies to customers, and the other way round.
+  assert.equal(live({SMS_TEST_DAILY_LIMIT: '3'}).dailyLimit, 10);
+  assert.equal(readSmsConfig({SMS_MODE: 'test', SMS_DAILY_LIMIT: '50'}, {})
+    .dailyLimit, 5);
+  for (const bad of ['0', '-1', '201', '2.5', 'ten']) {
+    assert.equal(live({SMS_DAILY_LIMIT: bad}).dailyLimit, 10, bad);
+  }
+  assert.equal(maskedSummary(live({})).productionEnabled, true);
+  assert.equal(maskedSummary(readSmsConfig({}, {})).productionEnabled, false);
+});
+
 test('Simulated provider never uses the network', async () => {
   const p = simulatedProvider();
   const ok = await p.send({to: '94771234567', text: 'x', unicode: false});

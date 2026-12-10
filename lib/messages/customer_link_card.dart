@@ -5,10 +5,10 @@ import 'package:flutter/services.dart';
 import '../common/app_environment.dart';
 import '../history/booking_history.dart';
 import '../staff/staff_access.dart';
+import '../common/server.dart';
 
 HttpsCallable _fn(String name) =>
-    FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable(name,
-        options: HttpsCallableOptions(timeout: const Duration(seconds: 40)));
+    serverAction(name, timeout: const Duration(seconds: 40));
 
 String _newId() => FirebaseFirestore.instance.collection('_').doc().id;
 

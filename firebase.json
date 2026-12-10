@@ -28,26 +28,6 @@
       }
     ]
   },
-  "flutter": {
-    "platforms": {
-      "android": {
-        "default": {
-          "projectId": "anrbus-bd70a",
-          "appId": "1:147245563753:android:36d3e708ce6195aa83c7f8",
-          "fileOutput": "android/app/google-services.json"
-        }
-      },
-      "dart": {
-        "lib/firebase_options.dart": {
-          "projectId": "anrbus-bd70a",
-          "configurations": {
-            "android": "1:147245563753:android:36d3e708ce6195aa83c7f8",
-            "web": "1:147245563753:web:8c31ea42a48c521b83c7f8"
-          }
-        }
-      }
-    }
-  },
   "functions": [
     {
       "source": "functions",

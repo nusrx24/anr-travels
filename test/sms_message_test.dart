@@ -49,7 +49,7 @@ void main() {
     for (final code in ['not_mobile', 'expired', 'not_test_recipient',
       'test_limit_reached', 'not_configured', 'invalid_number',
       'insufficient_credit', 'retries_exhausted', 'production_disabled',
-      'declined_by_owner']) {
+      'declined_by_owner', 'daily_limit_reached']) {
       final text = explainReason(code);
       expect(text, isNot(contains(code)), reason: code);
       expect(text.length, greaterThan(20), reason: code);
