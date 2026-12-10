@@ -4,7 +4,7 @@
 
 | Part | Choice | Purpose |
 |---|---|---|
-| Staff web app | Cloudflare Pages Free | Serve the built Flutter web app over HTTPS |
+| Staff web app | Cloudflare Workers Static Assets | Serve the built Flutter web app over HTTPS |
 | App server | Render Free Node.js web service | Run the existing 26 callable actions and Firebase Admin SDK |
 | Sign-in and database | Firebase Authentication + Firestore on the existing project | Keep staff accounts, rules, indexes and booking data |
 | SMS gateway | Notify.lk | Send booking, payment, cancellation and refund messages |
@@ -28,12 +28,12 @@ to be free.
 - Keep the local demo and production environments separate.
 - Production Flutter builds must select the production Firebase options and
   `APP_ENV=production`; set `SERVER_URL` to the Render HTTPS origin.
-- Set Render `APP_ENV=production`, the exact Cloudflare Pages origin in
+- Set Render `APP_ENV=production`, the exact Cloudflare Worker origin in
   `ALLOWED_ORIGINS`, and a randomly generated `SWEEP_TOKEN`.
 - Store Firebase service-account credentials and Notify.lk credentials only
   in Render's secret/environment settings. Never put them in the Flutter
   build, source files, or this plan.
-- Configure Firebase Authentication's authorized domains for the Pages
+- Configure Firebase Authentication's authorized domains for the Worker
   hostname and verify the password-setup flow on that hostname.
 - Keep `CUSTOMER_LINK_BASE_URL` unset for this trial, matching the decision
   not to send receipt links.
@@ -45,7 +45,7 @@ to be free.
 - Confirm `GET /health` returns `200 ok`.
 - Check the Firebase Admin identity can verify Firebase ID tokens and read
   and write the production Firestore project.
-- Check CORS permits only the production Pages origin; confirm an absent or
+- Check CORS permits only the production Worker origin; confirm an absent or
   invalid ID token cannot perform a protected action.
 - Keep the existing callable authorization, permission checks, transactions,
   idempotency and daily SMS limit enabled.
@@ -55,8 +55,16 @@ to be free.
 
 ### 3. Publish and exercise the web app
 
-- Build Flutter web in release mode with production `APP_ENV` and
-  `SERVER_URL`, then publish `build/web` to Cloudflare Pages.
+- Use `.github/workflows/deploy-cloudflare.yml` to build Flutter with a
+  cached, pinned SDK and deploy with Wrangler. Set GitHub repository
+  variables `APP_WEB_URL` (the Worker HTTPS URL) and `SERVER_URL` (the
+  Render HTTPS origin), and repository secrets `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID`.
+- Disconnect the failing Cloudflare Workers Builds Git integration so it
+  does not run a second build without Flutter installed. The GitHub Actions
+  workflow runs from the repository root and builds the app into
+  `build/web_production`; Wrangler deploys that directory from
+  `wrangler.jsonc`.
 - Test sign-in, password setup, trip viewing, booking, payment, partial-seat
   cancellation, refund, reports and staff permissions from a phone-sized
   browser.
@@ -106,18 +114,19 @@ Do not announce the app as live until all of these pass:
 
 ## Owner actions needed to execute
 
-1. Provide access to the Cloudflare and Render accounts, or deploy while the
-   owner operates those dashboards.
+1. Add the Cloudflare token and account ID as GitHub repository secrets,
+   set the two public GitHub repository variables, and provide access to the
+   Render account or deploy while the owner operates those dashboards.
 2. Provide the production Firebase service-account credential securely and
    set the new Notify.lk key as a Render secret; do not paste either into
    chat or commit them.
-3. Confirm the production Pages URL, approved Notify.lk sender ID, test
+3. Confirm the production Worker URL, approved Notify.lk sender ID, test
    phone, and that the Firebase project is allowed to remain on its current
    billing plan.
 4. Approve the production smoke test and the first real SMS.
 
 ## Provider references
 
-- [Cloudflare Pages limits](https://developers.cloudflare.com/pages/platform/limits/)
+- [Cloudflare Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/)
 - [Cloudflare Workers pricing and free limits](https://developers.cloudflare.com/workers/platform/pricing/)
 - [Render free services](https://render.com/docs/free)

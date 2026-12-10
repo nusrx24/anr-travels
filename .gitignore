@@ -46,6 +46,7 @@ app.*.map.json
 
 # ANR Travels local-only data (never commit)
 node_modules/
+.wrangler/
 emulator-backup/
 firebase-debug.log*
 firestore-debug.log*

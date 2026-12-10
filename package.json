@@ -1,0 +1,11 @@
+{
+  "name": "anr-travels-web",
+  "private": true,
+  "scripts": {
+    "build:web": "bash scripts/build-cloudflare.sh",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.172.1"
+  }
+}
