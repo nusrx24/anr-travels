@@ -1,0 +1,16 @@
+{
+  "name": "anr-travels-worker",
+  "private": true,
+  "scripts": {
+    "build:web": "bash scripts/build-cloudflare.sh",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "dependencies": {
+    "@ljoukov/firebase-admin-cloudflare": "0.0.2",
+    "firebase-admin": "13.10.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.172.1"
+  }
+}

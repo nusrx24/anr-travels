@@ -1,14 +1,11 @@
 <#
 .SYNOPSIS
-  Builds the LIVE apps for ANR's real project (anrbus-bd70a), free route
-  (docs/FREE_HOSTING.md): the web app (owner's iPhone, computers) for
-  Cloudflare Pages and the signed staff Android app, both using the free
-  server at -ServerUrl. Builds only: nothing is deployed, uploaded or sent.
+  Builds the live Flutter web app and signed staff Android app for
+  ANR's real Firebase project. Builds only: nothing is deployed or sent.
 
 .DESCRIPTION
-  web      build\web_production: upload this folder to Cloudflare Pages
-           (security headers in its _headers file). build\web stays the
-           local demo's.
+  web      build\web_production: deployed to the existing Cloudflare Worker
+           by GitHub Actions. build\web stays the local demo's.
   android  dist\ANR-Travels-Staff.apk (app ID lk.anrtravels.staff), signed
            with ANR's key from .\scripts\android-keystore.ps1; the key's
            password is typed hidden and never stored. Before each new
@@ -16,31 +13,24 @@
            1.0.1+2), or phones refuse the update.
   The demo builds and scripts are not affected.
 
-.PARAMETER WebUrl
-  The web app's address (Cloudflare Pages), e.g. https://anr-travels.pages.dev
-  Staff password-setup links point here.
-
-.PARAMETER ServerUrl
-  The free server's address (Render), e.g. https://anr-server.onrender.com
-
 .EXAMPLE
-  .\scripts\build-production.ps1 -WebUrl https://anr-travels.pages.dev -ServerUrl https://anr-server.onrender.com
+  .\scripts\build-production.ps1 -Only web
 #>
-param([ValidateSet('both', 'web', 'android')] [string]$Only = 'both',
-  [Parameter(Mandatory)] [ValidatePattern('^https://[a-z0-9.-]+$')] [string]$WebUrl,
-  [Parameter(Mandatory)] [ValidatePattern('^https://[a-z0-9.-]+$')] [string]$ServerUrl)
+param([ValidateSet('both', 'web', 'android')] [string]$Only = 'both')
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 Set-Location $root
+$workerUrl = 'https://anr-travels.anrtravelsevr26.workers.dev'
 # Staff password-setup links always point at the live web app (also when
 # the owner creates them in the Android app).
 $defines = @('--dart-define=APP_ENV=production',
-  "--dart-define=APP_WEB_URL=$WebUrl/", "--dart-define=SERVER_URL=$ServerUrl")
+  "--dart-define=APP_WEB_URL=$workerUrl/",
+  "--dart-define=SERVER_URL=$workerUrl")
 
 if ($Only -ne 'android') {
   flutter build web --release --no-web-resources-cdn -o build/web_production @defines
   if ($LASTEXITCODE -ne 0) { throw 'The web build failed.' }
-  foreach ($must in 'anrbus-bd70a', $ServerUrl) {
+  foreach ($must in 'anrbus-bd70a', $workerUrl) {
     if (-not (Select-String -Quiet -SimpleMatch -Path build\web_production\main.dart.js -Pattern $must)) {
       throw "The web build does not contain $must."
     }
@@ -48,7 +38,7 @@ if ($Only -ne 'android') {
   if (-not (Test-Path build\web_production\_headers)) {
     throw 'The web build has no _headers file.'
   }
-  Write-Host 'Web app ready: build\web_production (upload to Cloudflare Pages)' -ForegroundColor Green
+  Write-Host 'Web app ready: build\web_production (deployed by GitHub Actions)' -ForegroundColor Green
 }
 
 if ($Only -ne 'web') {

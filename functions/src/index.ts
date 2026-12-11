@@ -1,4 +1,4 @@
-import {initializeApp} from "firebase-admin/app";
+import {cert, initializeApp} from "firebase-admin/app";
 import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validateLayout, validateTrip, conflicts,
@@ -8,7 +8,30 @@ import {assertEnabledEnvironment, requirePermission, requireSignedIn}
 import {maintenanceConflict} from "./maintenance";
 import {demoData} from "./environment";
 
-initializeApp();
+function initializeAdminApp(): void {
+  const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  if (!raw) {
+    initializeApp();
+    return;
+  }
+  const parsed: unknown = JSON.parse(raw);
+  if (typeof parsed !== "object" || parsed === null ||
+      !("project_id" in parsed) || typeof parsed.project_id !== "string" ||
+      !("client_email" in parsed) || typeof parsed.client_email !== "string" ||
+      !("private_key" in parsed) || typeof parsed.private_key !== "string") {
+    throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON is not a service account.");
+  }
+  initializeApp({
+    credential: cert({
+      projectId: parsed.project_id,
+      clientEmail: parsed.client_email,
+      privateKey: parsed.private_key,
+    }),
+    projectId: parsed.project_id,
+  });
+}
+
+initializeAdminApp();
 const db = getFirestore();
 
 /**
