@@ -227,7 +227,10 @@ class _TripsScreenState extends State<TripsScreen> {
                     color: AnrColors.navy),
               )),
               const SizedBox(width: 8),
-              StatusPill(open ? 'Open · local test' : 'Draft · bookings closed',
+              StatusPill(
+                open
+                    ? (isProductionBuild ? 'Open' : 'Open · local test')
+                    : 'Draft · bookings closed',
                   good: open),
             ]),
             const SizedBox(height: 14),

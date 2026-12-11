@@ -214,27 +214,21 @@ class _BusesScreenState extends State<BusesScreen> {
                 subtitle: const Text('Saved seat count'),
               ),
               const SizedBox(height: 20),
-              if (!bus.isAc) ...[
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Edit seat layout'),
-                    onPressed: () {
-                      Navigator.of(sheetContext).pop(true);
-                    },
-                  ),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Edit seat layout'),
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop(true);
+                  },
                 ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Save the layout as a draft. '
-                  'Verification is required before bookings.',
-                ),
-              ] else
-                const Text(
-                  'An AC layout editor will be added separately. '
-                  'Your bus profile is saved.',
-                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Save the layout as a draft. '
+                'Verification is required before opening bookings.',
+              ),
             ],
           ),
         ),

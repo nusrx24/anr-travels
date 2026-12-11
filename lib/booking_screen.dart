@@ -217,7 +217,7 @@ class _BookingScreenState extends State<BookingScreen> {
     } catch (e) {
       if (mounted && seq == loadSeq) {
         setState(() => loadError = 'Could not load the latest bookings. '
-            'Check the emulators and rules, then press Refresh. ($e)');
+            'Check your connection and permissions, then press Refresh. ($e)');
       }
     } finally {
       if (mounted && seq == loadSeq) setState(() => loading = false);

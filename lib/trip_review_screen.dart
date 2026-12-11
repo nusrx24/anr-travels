@@ -94,7 +94,7 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
       if (!mounted) return;
       setState(() {
         error = e is StateError ? e.message.toString() :
-            'Could not load the review. Check the emulators and rules.';
+            'Could not load the review. Check your connection and permissions.';
       });
     } finally {
       if (mounted) setState(() => loading = false);
@@ -116,8 +116,10 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
         'confirmedAvailability': true,
       });
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Test trip opened. Its seat layout is now fixed.'),
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(isProductionBuild
+            ? 'Trip opened. Its seat layout is now fixed.'
+            : 'Test trip opened. Its seat layout is now fixed.'),
       ));
       await load();
     } on FirebaseFunctionsException catch (e) {
@@ -139,7 +141,9 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
       canPop: !saving,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(opened ? 'Opened test trip' : 'Review trip'),
+          title: Text(opened
+              ? (isProductionBuild ? 'Opened trip' : 'Opened test trip')
+              : 'Review trip'),
           actions: [IconButton(
             onPressed: loading || saving ? null : load,
             tooltip: 'Reload', icon: const Icon(Icons.refresh),
@@ -211,18 +215,52 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
                         ),
                       ]
                       else ...[
-                        const Text('Local test only. The server checks for '
-                            'overlapping opened trips and requires at least '
-                            '30 minutes between them. Maintenance, positioning, '
-                            'and travel time to the departure point require '
-                            'your manual check.'),
+                        if ((trip!['departureAt'] as Timestamp)
+                            .toDate()
+                            .isBefore(DateTime.now())) ...[
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .errorContainer,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'This trip draft\'s departure time has already '
+                              'passed. Create a new trip draft with a future '
+                              'departure date and time before opening bookings.',
+                              style: TextStyle(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onErrorContainer,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        Text(isProductionBuild
+                            ? 'The server checks for overlapping opened trips '
+                                'and requires at least 30 minutes between '
+                                'them. Maintenance, positioning, and travel '
+                                'time to the departure point require your '
+                                'manual check.'
+                            : 'Local test only. The server checks for '
+                                'overlapping opened trips and requires at '
+                                'least 30 minutes between them. Maintenance, '
+                                'positioning, and travel time to the departure '
+                                'point require your manual check.'),
                         CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
                           value: layoutConfirmed,
                           onChanged: saving ? null : (v) => setState(() =>
                               layoutConfirmed = v ?? false),
-                          title: const Text('I reviewed this layout, seat '
-                              'numbers, aisles and doors for this test trip.'),
+                          title: Text(isProductionBuild
+                              ? 'I reviewed this layout, seat numbers, aisles '
+                                  'and doors for this trip.'
+                              : 'I reviewed this layout, seat numbers, aisles '
+                                  'and doors for this test trip.'),
                         ),
                         CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
@@ -242,12 +280,18 @@ class _TripReviewScreenState extends State<TripReviewScreen> {
                         FilledButton.icon(
                           onPressed: saving || !operationsEnabled || !layoutConfirmed ||
                               !availabilityConfirmed ||
+                              (trip!['departureAt'] as Timestamp)
+                                  .toDate()
+                                  .isBefore(DateTime.now()) ||
                               !StaffAccess.of(context)
                                   .can(StaffAccess.manageFleet)
                               ? null : openTrip,
                           icon: const Icon(Icons.lock_open),
-                          label: Text(saving ? 'Checking and opening…' :
-                              'Open bookings — local test'),
+                          label: Text(saving
+                              ? 'Checking and opening…'
+                              : isProductionBuild
+                                  ? 'Open bookings'
+                                  : 'Open bookings — local test'),
                         ),
                       ],
                     ],
