@@ -166,9 +166,10 @@ export const customerPage = onRequest({
     res.status(405).set("Allow", "GET, POST").end();
     return;
   }
+  const cfIp = String(req.headers["cf-connecting-ip"] ?? "").trim();
   const forwarded = String(req.headers["x-forwarded-for"] ?? "")
     .split(",")[0].trim();
-  if (!allowRequest(forwarded || req.socket.remoteAddress || "unknown",
+  if (!allowRequest(cfIp || forwarded || req.socket?.remoteAddress || "unknown",
     Date.now())) {
     res.status(429).json({error: "too_many_requests"});
     return;

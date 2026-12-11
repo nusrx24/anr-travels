@@ -143,8 +143,11 @@ export function sweepSoon(): Promise<void> {
  *   and the timer's secret.
  * @return {Server} Not yet listening.
  */
-export function appServer(options: {origins: string[]; sweepToken: string}):
-  Server {
+export function appServer(options: {
+  origins: string[];
+  sweepToken: string;
+  onBackground?: (task: Promise<unknown>) => void;
+}): Server {
   return createServer(async (req, res) => {
     const origin = String(req.headers.origin ?? "");
     const allowed = origin !== "" && options.origins.includes(origin);
@@ -220,7 +223,8 @@ export function appServer(options: {origins: string[]; sweepToken: string}):
         rawRequest: req, acceptsStreaming: false});
       send(res, 200, {result: encode(result)});
       // What the Firestore trigger did: send the new message (if any).
-      void sweepSoon();
+      const sweep = sweepSoon();
+      options.onBackground?.(sweep);
     } catch (e) {
       if (e instanceof HttpsError) {
         send(res, e.httpErrorCode.status, {error: e.toJSON()});

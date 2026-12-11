@@ -35,7 +35,7 @@ The Worker uses these non-secret settings from `wrangler.jsonc`:
 - `GCLOUD_PROJECT=anrbus-bd70a`
 - `APP_WEB_URL` and `SERVER_URL` set to the Worker URL
 - `ALLOWED_ORIGINS` set to the exact Worker origin
-- `CUSTOMER_LINK_BASE_URL` set to the Worker origin
+- `CUSTOMER_LINK_BASE_URL` set to `<Worker origin>/t`
 
 Store credentials as Cloudflare Worker Secrets, never in source control,
 Flutter assets, or GitHub Actions logs. The service-account JSON is provided

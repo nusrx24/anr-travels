@@ -15,6 +15,13 @@ interface Env {
   NOTIFYLK_API_KEY?: string;
   SMS_TEST_RECIPIENTS?: string;
   TINYURL_API_TOKEN?: string;
+  SMS_MODE?: string;
+  SMS_DAILY_LIMIT?: string;
+  SMS_TEST_DAILY_LIMIT?: string;
+  SMS_SENDER_ID?: string;
+  SHORT_LINKS?: string;
+  SMS_SHOW_EARLIER_PAYMENTS?: string;
+  [key: string]: unknown;
 }
 
 interface FunctionModule {
@@ -31,24 +38,13 @@ interface Runtime {
 }
 
 let runtimePromise: Promise<Runtime> | undefined;
+const activeContexts = new Set<ExecutionContext>();
 
 function setRuntimeEnv(env: Env): void {
-  for (const name of [
-    "APP_ENV",
-    "APP_WEB_URL",
-    "SERVER_URL",
-    "GCLOUD_PROJECT",
-    "ALLOWED_ORIGINS",
-    "CUSTOMER_LINK_BASE_URL",
-    "GOOGLE_SERVICE_ACCOUNT_JSON",
-    "SWEEP_TOKEN",
-    "NOTIFYLK_USER_ID",
-    "NOTIFYLK_API_KEY",
-    "SMS_TEST_RECIPIENTS",
-    "TINYURL_API_TOKEN",
-  ] as const) {
-    const value = env[name];
-    if (value !== undefined) processEnv[name] = value;
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value === "string") {
+      processEnv[key] = value;
+    }
   }
 }
 
@@ -71,6 +67,12 @@ async function createRuntime(env: Env): Promise<Runtime> {
     origins: env.ALLOWED_ORIGINS.split(",").map((origin) => origin.trim())
       .filter(Boolean),
     sweepToken: env.SWEEP_TOKEN ?? "",
+    onBackground: (task) => {
+      for (const ctx of activeContexts) {
+        ctx.waitUntil(task);
+        return;
+      }
+    },
   });
   const httpHandler = httpServerHandler(nodeServer as never);
   if (!httpHandler.fetch) {
@@ -84,6 +86,7 @@ async function createRuntime(env: Env): Promise<Runtime> {
 }
 
 async function getRuntime(env: Env): Promise<Runtime> {
+  setRuntimeEnv(env);
   if (!runtimePromise) {
     runtimePromise = createRuntime(env);
     runtimePromise.catch(() => {
@@ -112,6 +115,7 @@ export default {
       request.method === "OPTIONS" || isCustomerLinkPath(pathname);
     if (!isApiRequest) return env.ASSETS.fetch(request);
 
+    activeContexts.add(context);
     try {
       return await (await getRuntime(env)).fetch(request, env, context);
     } catch (error) {
@@ -119,6 +123,8 @@ export default {
       return Response.json({
         error: {status: "UNAVAILABLE", message: "Backend unavailable."},
       }, {status: 503, headers: {"Cache-Control": "no-store"}});
+    } finally {
+      activeContexts.delete(context);
     }
   },
 
