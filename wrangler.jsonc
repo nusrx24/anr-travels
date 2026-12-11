@@ -26,7 +26,12 @@
     "APP_WEB_URL": "https://anr-travels.anrtravelsevr26.workers.dev",
     "SERVER_URL": "https://anr-travels.anrtravelsevr26.workers.dev",
     "ALLOWED_ORIGINS": "https://anr-travels.anrtravelsevr26.workers.dev",
-    "CUSTOMER_LINK_BASE_URL": "https://anr-travels.anrtravelsevr26.workers.dev/t"
+    "CUSTOMER_LINK_BASE_URL": "https://anr-travels.anrtravelsevr26.workers.dev/t",
+    "SMS_MODE": "production",
+    "SMS_SENDER_ID": "NotifyDEMO",
+    "SMS_TEST_DAILY_LIMIT": "2",
+    "SMS_DAILY_LIMIT": "10",
+    "SHORT_LINKS": "tinyurl"
   },
   "triggers": {
     "crons": ["*/5 * * * *"]

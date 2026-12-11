@@ -143,6 +143,6 @@ export function shortenerFor(env: Record<string, string | undefined>,
   }
   const real = typeof token === "string" && token.trim() !== "" &&
     !/^(not[-_ ]?set|placeholder|changeme)$/i.test(token.trim());
-  return smsMode === "test" && real ?
+  return (smsMode === "test" || smsMode === "production") && real ?
     tinyUrlShortener({token: token.trim()}) : null;
 }

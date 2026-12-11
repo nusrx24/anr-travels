@@ -46,7 +46,8 @@ test('When shortening happens: public HTTPS links only; TinyURL only in ' +
   }
   assert.equal(s.shortenerFor({SHORT_LINKS: 'simulated'}, 'test', pub,
     'tok').name, 'simulated');
-  assert.equal(s.shortenerFor(env, 'production', pub, 'tok'), null);
+  assert.equal(s.shortenerFor(env, 'production', pub, 'tok').name, 'tinyurl');
+  assert.equal(s.shortenerFor(env, 'production', pub, 'not-set'), null);
   assert.equal(s.shortenerFor(env, 'invalid', pub, 'tok'), null);
   assert.equal(realRequests, 0);
 });
