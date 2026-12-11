@@ -26,7 +26,7 @@
     "APP_WEB_URL": "https://anr-travels.anrtravelsevr26.workers.dev",
     "SERVER_URL": "https://anr-travels.anrtravelsevr26.workers.dev",
     "ALLOWED_ORIGINS": "https://anr-travels.anrtravelsevr26.workers.dev",
-    "CUSTOMER_LINK_BASE_URL": "https://anr-travels.anrtravelsevr26.workers.dev"
+    "CUSTOMER_LINK_BASE_URL": "https://anr-travels.anrtravelsevr26.workers.dev/t"
   },
   "triggers": {
     "crons": ["*/5 * * * *"]

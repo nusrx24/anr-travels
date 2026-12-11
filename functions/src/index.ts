@@ -8,6 +8,9 @@ import {assertEnabledEnvironment, requirePermission, requireSignedIn}
 import {maintenanceConflict} from "./maintenance";
 import {demoData} from "./environment";
 
+/**
+ * Initialize Firebase Admin using GOOGLE_SERVICE_ACCOUNT_JSON when present.
+ */
 function initializeAdminApp(): void {
   const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
   if (!raw) {
