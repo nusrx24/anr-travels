@@ -98,6 +98,12 @@ service cloud.firestore {
       allow create: if can('manageFleet') && validRoute();
       allow update, delete: if false;
     }
+    // Recurring schedule templates: readable by fleet managers and trip
+    // viewers; written only by authenticated server actions.
+    match /service_templates/{templateId} {
+      allow read: if canSeeTrips();
+      allow write: if false;
+    }
     match /trip_drafts/{tripId} {
       function validTripDraft() {
         let d = request.resource.data;

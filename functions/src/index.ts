@@ -197,7 +197,9 @@ export {cancelSeats} from "./cancel_seats";
 export {recordPayment} from "./record_payment";
 export {recordRefund} from "./record_refund";
 export {backfillBookingSearch} from "./backfill_booking_search";
-export {cashReport, tripReport} from "./reports";
+export {cashReport, tripReport, collectionsReport} from "./reports";
+export {saveScheduleTemplate, toggleScheduleTemplate,
+  generateTripsFromSchedule} from "./schedules";
 export {setBusMaintenance, changeBusMaintenanceEnd, resolveBusMaintenance}
   from "./maintenance";
 export {createStaffAccount, updateStaffAccess, issueStaffSetupLink}

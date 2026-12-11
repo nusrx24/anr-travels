@@ -20,6 +20,8 @@ import 'staff/staff_screen.dart';
 import 'history/history_screens.dart';
 import 'ticket/company_screen.dart';
 import 'reports/reports_screen.dart';
+import 'collections/collections_screen.dart';
+import 'schedules/schedules_screen.dart';
 import 'messages/message_queue_screen.dart';
 import 'common/browser_url.dart';
 import 'staff/set_password_screen.dart';
@@ -282,10 +284,10 @@ class _MainScreenState extends State<MainScreen> {
   /// later phases are shown to owners only.
   static bool featureVisible(String name, StaffAccess access) =>
       switch (name) {
-        'Buses & Seats' || 'Routes & Stops' =>
+        'Buses & Seats' || 'Routes & Stops' || 'Schedules' =>
           access.can(StaffAccess.manageFleet),
         'Staff & Permissions' => access.isOwner,
-        'Reports' => access.can(StaffAccess.viewReports),
+        'Reports' || 'Collections' => access.can(StaffAccess.viewReports),
         _ => access.isOwner,
       };
 
@@ -417,6 +419,14 @@ class _MainScreenState extends State<MainScreen> {
 
           if (feature.name == 'Routes & Stops') {
             return const RoutesScreen();
+          }
+
+          if (feature.name == 'Schedules') {
+            return const SchedulesScreen();
+          }
+
+          if (feature.name == 'Collections') {
+            return const CollectionsScreen();
           }
 
           if (feature.name == 'Staff & Permissions') {

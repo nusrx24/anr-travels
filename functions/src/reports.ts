@@ -1,6 +1,8 @@
 import {AggregateField, getFirestore, Query, Timestamp}
   from "firebase-admin/firestore";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {shortRef} from "./booking_search";
+import {belongsHere} from "./environment";
 import {assertEnabledEnvironment, assertPermission, requireSignedIn}
   from "./guards";
 
@@ -325,4 +327,164 @@ export const tripReport = onCall({
     [k, rows.reduce((s, r) => s + r[k], 0)]));
   return {basis: "departure_date", fromDay: d.fromDay, toDay: d.toDay,
     tripId: d.tripId ?? null, tripCount: rows.length, rows, totals};
+});
+
+export const MAX_COLLECTIONS_DAYS = 31;
+const MAX_COLLECTION_ENTRIES = 100;
+
+export type CollectorRow = CashLine & {
+  collectorUid: string;
+  collectorName: string | null;
+  netCashMinor: number;
+};
+
+/**
+ * Cash and bank collections grouped by staff collector, plus recent receipt
+ * entries, by payment/refund date (Sri Lankan calendar days).
+ * Clearly separates cash received/returned from booking value or profit.
+ */
+export const collectionsReport = onCall({
+  region: "us-central1", maxInstances: 1, timeoutSeconds: 120,
+}, async (request) => {
+  assertEnabledEnvironment();
+  const uid = requireSignedIn(request);
+  const d = request.data || {};
+  let range;
+  let collectorFilter: string | null = null;
+  try {
+    range = dayRange(d.fromDay, d.toDay, MAX_COLLECTIONS_DAYS);
+    if (d.collectorUid !== undefined && d.collectorUid !== null &&
+        d.collectorUid !== "") {
+      if (typeof d.collectorUid !== "string" || !ID.test(d.collectorUid)) {
+        throw new Error("Invalid staff member.");
+      }
+      collectorFilter = d.collectorUid;
+    }
+  } catch (e) {
+    throw new HttpsError("invalid-argument",
+      e instanceof Error ? e.message : "Invalid collections range.");
+  }
+  const db = getFirestore();
+  await assertPermission(db, uid, "viewReports");
+
+  const startTs = Timestamp.fromMillis(range.start);
+  const endTs = Timestamp.fromMillis(range.end);
+  const [paymentsSnap, refundsSnap, staffSnap] = await Promise.all([
+    db.collectionGroup("payments")
+      .where("recordedAt", ">=", startTs)
+      .where("recordedAt", "<", endTs)
+      .orderBy("recordedAt", "asc").get(),
+    db.collectionGroup("refunds")
+      .where("recordedAt", ">=", startTs)
+      .where("recordedAt", "<", endTs)
+      .orderBy("recordedAt", "asc").get(),
+    db.collection("staff").get(),
+  ]);
+
+  const staffNames = new Map<string, string>();
+  for (const s of staffSnap.docs) {
+    const name = s.get("name");
+    if (typeof name === "string" && name.trim()) {
+      staffNames.set(s.id, name.trim());
+    }
+  }
+
+  const byCollector = new Map<string, CollectorRow>();
+  const totals = emptyCashLine();
+  const allEntries: Array<{
+    kind: "payment" | "refund";
+    receiptId: string;
+    tripId: string;
+    bookingId: string;
+    shortRef: string;
+    amountMinor: number;
+    method: string;
+    reference: string | null;
+    recordedAtMs: number;
+    day: string;
+    collectorUid: string;
+    collectorName: string | null;
+  }> = [];
+
+  const ensureCollector = (
+    cUid: string,
+    fallbackName: unknown,
+  ): CollectorRow => {
+    let row = byCollector.get(cUid);
+    if (!row) {
+      const name = staffNames.get(cUid) ??
+        (typeof fallbackName === "string" && fallbackName.trim() ?
+          fallbackName.trim() : null);
+      row = {...emptyCashLine(), collectorUid: cUid, collectorName: name,
+        netCashMinor: 0};
+      byCollector.set(cUid, row);
+    }
+    return row;
+  };
+
+  const ingest = (
+    kind: "payment" | "refund",
+    docs: typeof paymentsSnap.docs,
+  ) => {
+    for (const doc of docs) {
+      const data = doc.data();
+      if (!belongsHere(data)) continue;
+      const at = data.recordedAt;
+      const amount = data.amountMinor;
+      if (!(at instanceof Timestamp) || !Number.isSafeInteger(amount)) {
+        continue;
+      }
+      const cUid = typeof data.recordedBy === "string" && data.recordedBy ?
+        data.recordedBy : "unknown";
+      if (collectorFilter && cUid !== collectorFilter) continue;
+      const row = ensureCollector(cUid, data.recordedByName);
+      addToLine(row, kind, data.method, amount);
+      row.netCashMinor = row.receivedCashMinor - row.returnedCashMinor;
+      addToLine(totals, kind, data.method, amount);
+      const parts = doc.ref.path.split("/");
+      const tripId = parts.length >= 4 ? parts[1] : "";
+      const bookingId = parts.length >= 4 ? parts[3] : "";
+      const ms = at.toMillis();
+      allEntries.push({
+        kind,
+        receiptId: doc.id,
+        tripId,
+        bookingId,
+        shortRef: bookingId ? shortRef(bookingId) : "",
+        amountMinor: amount,
+        method: typeof data.method === "string" ? data.method : "other",
+        reference: typeof data.reference === "string" && data.reference.trim() ?
+          data.reference.trim() : null,
+        recordedAtMs: ms,
+        day: sriLankaDayOf(ms),
+        collectorUid: cUid,
+        collectorName: row.collectorName,
+      });
+    }
+  };
+
+  ingest("payment", paymentsSnap.docs);
+  ingest("refund", refundsSnap.docs);
+
+  allEntries.sort((a, b) => b.recordedAtMs - a.recordedAtMs);
+  const collectors = [...byCollector.values()].sort((a, b) =>
+    (b.receivedMinor + b.returnedMinor) - (a.receivedMinor + a.returnedMinor));
+  const staffList = staffSnap.docs
+    .map((s) => ({uid: s.id, name: staffNames.get(s.id) ?? s.id,
+      active: s.get("active") === true}))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return {
+    basis: "transaction_date",
+    fromDay: d.fromDay,
+    toDay: d.toDay,
+    collectorUid: collectorFilter,
+    totals: {...totals,
+      netCashMinor: totals.receivedCashMinor - totals.returnedCashMinor},
+    collectors,
+    staff: staffList,
+    totalEntries: allEntries.length,
+    truncated: allEntries.length > MAX_COLLECTION_ENTRIES,
+    entries: allEntries.slice(0, MAX_COLLECTION_ENTRIES),
+  };
 });
