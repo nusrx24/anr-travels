@@ -323,6 +323,15 @@ class _PaymentScreenState extends State<PaymentScreen> {
                             good: data.isConfirmed),
                       ]),
                       Text('Seats ${data.seats.join(', ')} · ${data.phone}'),
+                      if (data.boardingSummary != null)
+                        Text(data.boardingSummary!,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w600)),
+                      if (data.dropOffPoint != null)
+                        Text('Drop-off: ${data.dropOffPoint}'),
+                      if (data.notes != null)
+                        Text('Staff notes: ${data.notes}',
+                            style: const TextStyle(color: AnrColors.muted)),
                       if (data.hasCancelledSeats)
                         Text('Cancelled seats '
                             '${data.cancelledSeats.join(', ')} (released; '

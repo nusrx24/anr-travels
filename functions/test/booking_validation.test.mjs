@@ -54,3 +54,31 @@ test('Seat genders: only allowed values, only for seats in the booking',
         undefined, JSON.stringify(seatGenders));
     }
   });
+
+test('Boarding stand, estimated time, drop-off stand and notes', () => {
+  const b = validateBooking({
+    ...valid(),
+    boardingPoint: '  Chenkalady Stand  ',
+    boardingTimeMs: 1796912100000,
+    dropOffPoint: '  Colombo Fort  ',
+    notes: '  Near clock tower  ',
+  });
+  assert.equal(b.boardingPoint, 'Chenkalady Stand');
+  assert.equal(b.boardingTimeMs, 1796912100000);
+  assert.equal(b.dropOffPoint, 'Colombo Fort');
+  assert.equal(b.notes, 'Near clock tower');
+  // Blank strings are omitted cleanly.
+  const blank = validateBooking({
+    ...valid(), boardingPoint: '   ', dropOffPoint: '', notes: ' ',
+  });
+  assert.equal(blank.boardingPoint, undefined);
+  assert.equal(blank.dropOffPoint, undefined);
+  assert.equal(blank.notes, undefined);
+  // Invalid values throw.
+  assert.throws(() => validateBooking({...valid(), boardingTimeMs: -5}));
+  assert.throws(() => validateBooking({...valid(), boardingTimeMs: 'bad'}));
+  assert.throws(() => validateBooking({
+    ...valid(), boardingPoint: 'x'.repeat(101),
+  }));
+  assert.throws(() => validateBooking({...valid(), notes: 'x'.repeat(301)}));
+});

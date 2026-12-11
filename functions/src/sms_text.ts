@@ -234,6 +234,12 @@ export type TripFacts = {
   routeName: string;
   departureMs: number | null;
   seats: number[];
+  /** Optional boarding stand / staging place. */
+  boardingPoint?: string | null;
+  /** Optional estimated time the bus passes the boarding stand. */
+  boardingTimeMs?: number | null;
+  /** Optional drop-off stand. */
+  dropOffPoint?: string | null;
   /** Customer page link (or one containing LINK_MARK), or none. */
   link?: string | null;
   /** Booking numbers from Settings → Company (left out when blank). */
@@ -263,6 +269,13 @@ function footerLines(company: string, phone?: string): string[] {
 function tripLines(f: TripFacts, seatsLabel: string):
   {company: string; footer: string[]; lines: string[]} {
   const company = clip(plainText(f.company) || "ANR Travels", 40);
+  const boarding = clip(plainText(f.boardingPoint ?? ""), 45);
+  const dropOff = clip(plainText(f.dropOffPoint ?? ""), 45);
+  const boardingTime = typeof f.boardingTimeMs === "number" &&
+    Number.isFinite(f.boardingTimeMs) ? sriLankaTime(f.boardingTimeMs) : null;
+  const boardingLine = boarding ?
+    `Boarding: ${boarding}${boardingTime ? ` (Est. ${boardingTime})` : ""}` :
+    boardingTime ? `Est. Boarding: ${boardingTime}` : null;
   return {
     company,
     footer: footerLines(company, f.bookingsPhone),
@@ -270,6 +283,8 @@ function tripLines(f: TripFacts, seatsLabel: string):
       `Route: ${plainText(f.routeName) || "Not recorded"}`,
       `Departure: ${f.departureMs === null ? "Not recorded" :
         sriLankaTime(f.departureMs)}`,
+      ...(boardingLine ? [boardingLine] : []),
+      ...(dropOff ? [`Drop-off: ${dropOff}`] : []),
       `${seatsLabel}: ${seatList(f.seats)}`],
   };
 }

@@ -16,6 +16,7 @@ export type ViewInput = {
   trip: Record<string, unknown> | undefined;
   departureMs: number | null;
   arrivalMs: number | null;
+  boardingTimeMs?: number | null;
   payments: (Money & {balanceAfterMinor: number | null; id?: string})[];
   refunds: Money[];
   /** The payment a payment-SMS link was sent for (opened first). */
@@ -141,6 +142,9 @@ export function customerView(v: ViewInput): Record<string, unknown> {
       .filter((s) => s).join(" · "),
     departure: time(v.departureMs) ?? "Not recorded",
     arrival: time(v.arrivalMs),
+    boardingPoint: str(b.boardingPoint, 100) || null,
+    boardingTime: time(v.boardingTimeMs ?? null),
+    dropOffPoint: str(b.dropOffPoint, 100) || null,
     seats: seatList(b.seats),
     seatCount: seats,
     seatsNote: cancelled ?

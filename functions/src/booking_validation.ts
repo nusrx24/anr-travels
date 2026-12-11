@@ -10,7 +10,49 @@ export type BookingInput = {
   seats: number[];
   /** Every booked seat (as a string key) → its gender. */
   seatGenders: Record<string, SeatGender>;
+  /** Optional boarding stand / staging place (1..100 chars). */
+  boardingPoint?: string;
+  /** Optional estimated time the bus passes the boarding stand (epoch ms). */
+  boardingTimeMs?: number;
+  /** Optional drop-off / alighting stand (1..100 chars). */
+  dropOffPoint?: string;
+  /** Optional staff-only notes (1..300 chars; never shown to customers). */
+  notes?: string;
 };
+
+/**
+ * Optional trimmed string field with max length.
+ * @param {unknown} raw Untrusted value.
+ * @param {number} max Maximum length.
+ * @param {string} label Human label for errors.
+ * @return {string|undefined} Trimmed text or undefined when omitted/blank.
+ */
+function optionalText(raw: unknown, max: number,
+  label: string): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") {
+    throw new Error(`${label} must be text.`);
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > max) {
+    throw new Error(`${label} must be at most ${max} characters.`);
+  }
+  return trimmed;
+}
+
+/**
+ * Optional estimated boarding time in milliseconds since epoch.
+ * @param {unknown} raw Untrusted value.
+ * @return {number|undefined} Milliseconds or undefined when omitted.
+ */
+function optionalBoardingTime(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "number" || !Number.isSafeInteger(raw) || raw <= 0) {
+    throw new Error("Estimated boarding time is invalid.");
+  }
+  return raw;
+}
 
 /**
  * Gender for each seat. Optional; a seat left out is "unspecified".
@@ -76,6 +118,10 @@ export function validateBooking(input: unknown): BookingInput {
     throw new Error("Choose unique, valid seat numbers.");
   }
   const seats = [...d.seats].sort((a, b) => a - b);
+  const boardingPoint = optionalText(d.boardingPoint, 100, "Boarding stand");
+  const boardingTimeMs = optionalBoardingTime(d.boardingTimeMs);
+  const dropOffPoint = optionalText(d.dropOffPoint, 100, "Drop-off stand");
+  const notes = optionalText(d.notes, 300, "Notes");
   return {
     tripId: d.tripId,
     requestId: d.requestId,
@@ -83,5 +129,9 @@ export function validateBooking(input: unknown): BookingInput {
     phone: phone.startsWith("0") ? "+94" + phone.slice(1) : phone,
     seats,
     seatGenders: validateSeatGenders(d.seatGenders, seats),
+    ...(boardingPoint ? {boardingPoint} : {}),
+    ...(boardingTimeMs !== undefined ? {boardingTimeMs} : {}),
+    ...(dropOffPoint ? {dropOffPoint} : {}),
+    ...(notes ? {notes} : {}),
   };
 }

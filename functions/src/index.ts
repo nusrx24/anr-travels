@@ -157,6 +157,10 @@ export const openTrip = onCall({
       revision: Number(lock.get("revision") || 0) + 1,
       updatedAt: now,
     });
+    const validOffsets = Array.isArray(route.stopOffsets) &&
+      route.stopOffsets.length === route.stops.length &&
+      route.stopOffsets.every((m: unknown) =>
+        Number.isInteger(m) && (m as number) >= 0 && (m as number) <= 2880);
     tx.create(tripRef, {
       sourceDraftId: tripId,
       busId: draft.busId,
@@ -167,7 +171,11 @@ export const openTrip = onCall({
       status: "open",
       testOnly: demoData(),
       bus: {registration: bus.registration, name: bus.name, isAc: bus.isAc},
-      route: {name: route.name, stops: route.stops},
+      route: {
+        name: route.name,
+        stops: route.stops,
+        ...(validOffsets ? {stopOffsets: route.stopOffsets} : {}),
+      },
       layout,
       seatNumbers: layout.cells.filter((n) => n > 0),
       seatCount: layout.seatCount,

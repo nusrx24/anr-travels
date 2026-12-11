@@ -30,6 +30,10 @@ class Booking {
     this.fareMinor,
     this.cancelledSeats = const [],
     this.originalTotalMinor,
+    this.boardingPoint,
+    this.boardingTimeAt,
+    this.dropOffPoint,
+    this.notes,
   });
 
   final String id;
@@ -67,6 +71,31 @@ class Booking {
 
   /// The total before any seat was cancelled (null when none was).
   final int? originalTotalMinor;
+
+  /// Optional boarding stand / staging place.
+  final String? boardingPoint;
+
+  /// Optional estimated time the bus passes the boarding stand.
+  final Timestamp? boardingTimeAt;
+
+  /// Optional drop-off / alighting stand.
+  final String? dropOffPoint;
+
+  /// Optional staff-only notes (never shown to customers).
+  final String? notes;
+
+  /// One-line summary of boarding stand and estimated pass-through time.
+  String? get boardingSummary {
+    final stand = boardingPoint?.trim();
+    final hasStand = stand != null && stand.isNotEmpty;
+    final time = boardingTimeAt != null
+        ? formatTimestamp(boardingTimeAt)
+        : null;
+    if (hasStand && time != null) return 'Boarding: $stand (Est. $time)';
+    if (hasStand) return 'Boarding: $stand';
+    if (time != null) return 'Est. boarding: $time';
+    return null;
+  }
 
   bool get hasCancelledSeats => cancelledSeats.isNotEmpty;
 
@@ -177,6 +206,20 @@ class Booking {
           : const [],
       originalTotalMinor: d['originalTotalMinor'] is int
           ? d['originalTotalMinor'] as int : null,
+      boardingPoint: d['boardingPoint'] is String &&
+              (d['boardingPoint'] as String).trim().isNotEmpty
+          ? (d['boardingPoint'] as String).trim()
+          : null,
+      boardingTimeAt: d['boardingTimeAt'] is Timestamp
+          ? d['boardingTimeAt'] as Timestamp
+          : null,
+      dropOffPoint: d['dropOffPoint'] is String &&
+              (d['dropOffPoint'] as String).trim().isNotEmpty
+          ? (d['dropOffPoint'] as String).trim()
+          : null,
+      notes: d['notes'] is String && (d['notes'] as String).trim().isNotEmpty
+          ? (d['notes'] as String).trim()
+          : null,
     );
   }
 }

@@ -203,6 +203,10 @@ const SCRIPT = `
     return rows([["Passenger", v.passengerName], ["Phone", v.phoneMasked],
       ["Route", v.route], ["Stops", v.stops],
       ["Departure", v.departure + " (Sri Lankan time)"],
+      ["Boarding stand", v.boardingPoint],
+      ["Est. boarding time", v.boardingTime ?
+        v.boardingTime + " (Sri Lankan time)" : null],
+      ["Drop-off stand", v.dropOffPoint],
       ["Arrival", v.arrival ? v.arrival + " (Sri Lankan time)" : null],
       ["Bus", v.bus],
       [v.cancelled ? "Seats (released)" : "Seats", v.seats],

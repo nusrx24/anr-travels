@@ -59,22 +59,189 @@ class _RoutesScreenState extends State<RoutesScreen> {
     if (mounted) await loadRoutes();
   }
 
-  void showRoute(Map<String, dynamic> route) {
+  String formatOffset(int index, List<int>? offsets) {
+    if (offsets != null && index < offsets.length) {
+      final mins = offsets[index];
+      if (mins == 0) return 'Departure point (+0 min)';
+      final h = mins ~/ 60;
+      final m = mins % 60;
+      final label = h == 0
+          ? '+$m min after departure'
+          : m == 0
+              ? '+${h}h after departure'
+              : '+${h}h ${m}m after departure';
+      return label;
+    }
+    return index == 0
+        ? 'Departure place'
+        : 'Intermediate / arrival stop (est. time not set)';
+  }
+
+  List<int>? parseSavedOffsets(Map<String, dynamic> route, int stopCount) {
+    final raw = route['stopOffsets'];
+    if (raw is! List || raw.length != stopCount) return null;
+    if (raw.any((v) => v is! int || v < 0 || v > 2880)) return null;
+    return List<int>.from(raw);
+  }
+
+  Future<void> editStopOffsets(
+      QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
+    final route = doc.data();
     final stops = List<String>.from(route['stops'] as List);
+    final existing = parseSavedOffsets(route, stops.length);
+    final controllers = List.generate(
+      stops.length,
+      (i) => TextEditingController(
+        text: existing != null ? '${existing[i]}' : (i == 0 ? '0' : ''),
+      ),
+    );
+    String? dialogError;
+    bool saving = false;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Estimated stand times'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Enter how many minutes after departure the bus usually '
+                    'passes each stand on "${route['name']}".',
+                  ),
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < stops.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${i + 1}. ${stops[i]}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 115,
+                            child: TextField(
+                              controller: controllers[i],
+                              enabled: !saving,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: '+ mins',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (dialogError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      dialogError!,
+                      style:
+                          TextStyle(color: Theme.of(ctx).colorScheme.error),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final parsed = <int>[];
+                      for (var i = 0; i < stops.length; i++) {
+                        final raw = controllers[i].text.trim();
+                        final v = int.tryParse(raw);
+                        if (v == null || v < 0 || v > 2880) {
+                          setDialogState(() => dialogError =
+                              'Enter whole minutes (0 to 2880) for "${stops[i]}".');
+                          return;
+                        }
+                        parsed.add(v);
+                      }
+                      final user = FirebaseAuth.instance.currentUser;
+                      if (user == null) {
+                        setDialogState(
+                            () => dialogError = 'Please sign in again.');
+                        return;
+                      }
+                      setDialogState(() {
+                        saving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await doc.reference.update({
+                          'stopOffsets': parsed,
+                          'updatedBy': user.uid,
+                          'updatedAt': FieldValue.serverTimestamp(),
+                        });
+                        if (ctx.mounted) Navigator.of(ctx).pop(true);
+                      } on FirebaseException catch (e) {
+                        setDialogState(() {
+                          saving = false;
+                          dialogError =
+                              'Could not save stand times (${e.code}).';
+                        });
+                      } catch (_) {
+                        setDialogState(() {
+                          saving = false;
+                          dialogError = 'Could not save stand times.';
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving…' : 'Save stand times'),
+            ),
+          ],
+        ),
+      ),
+    );
+    for (final c in controllers) {
+      c.dispose();
+    }
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Estimated stand times saved.')),
+      );
+      await loadRoutes();
+    }
+  }
+
+  void showRoute(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final route = doc.data();
+    final stops = List<String>.from(route['stops'] as List);
+    final offsets = parseSavedOffsets(route, stops.length);
 
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => SafeArea(
+      builder: (sheetContext) => SafeArea(
         child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.7,
+          height: MediaQuery.sizeOf(sheetContext).height * 0.72,
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             children: [
               Text(
                 route['name'] as String,
-                style: Theme.of(context).textTheme.headlineSmall,
+                style: Theme.of(sheetContext).textTheme.headlineSmall,
               ),
               const SizedBox(height: 8),
               const Text('Stops in travel order'),
@@ -86,17 +253,32 @@ class _RoutesScreenState extends State<RoutesScreen> {
                   ),
                   title: Text(stops[index]),
                   subtitle: Text(
-                    index == 0
-                        ? 'Departure place'
-                        : index == stops.length - 1
-                            ? 'Destination'
-                            : 'Intermediate stop',
+                    offsets != null
+                        ? formatOffset(index, offsets)
+                        : (index == 0
+                            ? 'Departure place'
+                            : index == stops.length - 1
+                                ? 'Destination'
+                                : 'Intermediate stop'),
                   ),
                 ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: () {
+                  Navigator.of(sheetContext).pop();
+                  editStopOffsets(doc);
+                },
+                icon: const Icon(Icons.schedule_outlined),
+                label: Text(
+                  offsets == null
+                      ? 'Set estimated stand times'
+                      : 'Edit estimated stand times',
+                ),
+              ),
+              const SizedBox(height: 12),
               const Text(
-                'Departure times, bus assignments, and fares '
-                'will be set when creating trips.',
+                'Estimated stand times automatically calculate when the bus '
+                'will pass each stand when booking seats on new trips.',
               ),
             ],
           ),
@@ -176,7 +358,7 @@ class _RoutesScreenState extends State<RoutesScreen> {
             ),
             isThreeLine: true,
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => showRoute(route),
+            onTap: () => showRoute(routes[index]),
           ),
         );
       },

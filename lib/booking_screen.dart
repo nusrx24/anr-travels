@@ -28,8 +28,19 @@ class BookingScreen extends StatefulWidget {
 class _BookingScreenState extends State<BookingScreen> {
   final name = TextEditingController();
   final phone = TextEditingController();
+  final customBoarding = TextEditingController();
+  final customDropOff = TextEditingController();
+  final notes = TextEditingController();
   final prefs = SharedPreferencesAsync();
   final selected = <int>{};
+
+  static const _customStand = '__custom__';
+  List<String> routeStops = [];
+  List<int> routeStopOffsets = [];
+  String? boardingStand;
+  String? dropOffStand;
+  DateTime? estimatedBoardingAt;
+  bool boardingTimeEdited = false;
 
   /// Passenger gender for each selected seat (staff information only).
   final genders = SeatGenders();
@@ -95,6 +106,9 @@ class _BookingScreenState extends State<BookingScreen> {
     watch?.cancel();
     name.dispose();
     phone.dispose();
+    customBoarding.dispose();
+    customDropOff.dispose();
+    notes.dispose();
     super.dispose();
   }
 
@@ -117,6 +131,22 @@ class _BookingScreenState extends State<BookingScreen> {
         pending = data;
         name.text = data['passengerName'] as String;
         phone.text = data['phone'] as String;
+        if (data['boardingPoint'] is String) {
+          boardingStand = _customStand;
+          customBoarding.text = data['boardingPoint'] as String;
+        }
+        if (data['boardingTimeMs'] is int) {
+          estimatedBoardingAt =
+              DateTime.fromMillisecondsSinceEpoch(data['boardingTimeMs'] as int);
+          boardingTimeEdited = true;
+        }
+        if (data['dropOffPoint'] is String) {
+          dropOffStand = _customStand;
+          customDropOff.text = data['dropOffPoint'] as String;
+        }
+        if (data['notes'] is String) {
+          notes.text = data['notes'] as String;
+        }
         selected
           ..clear()
           ..addAll(List<int>.from(seats));
@@ -183,11 +213,31 @@ class _BookingScreenState extends State<BookingScreen> {
                       'cancellations are closed.'
                   : '';
       final pause = await maintenanceHoldReason(t);
+      final routeMap = t['route'] is Map ? t['route'] as Map : const {};
+      final stops = routeMap['stops'] is List
+          ? (routeMap['stops'] as List).whereType<String>().toList()
+          : <String>[];
+      final rawOffsets = routeMap['stopOffsets'];
+      final offsets = rawOffsets is List &&
+              rawOffsets.length == stops.length &&
+              rawOffsets.every((m) => m is int && m >= 0 && m <= 2880)
+          ? List<int>.from(rawOffsets)
+          : <int>[];
       if (!mounted || seq != loadSeq) return;
       setState(() {
         loadError = null;
         bookingPause = pause;
         trip = t;
+        routeStops = stops;
+        routeStopOffsets = offsets;
+        if (pending == null && stops.isNotEmpty) {
+          if (boardingStand == null) {
+            boardingStand = stops.first;
+            estimatedBoardingAt = computeStandTime(t, 0, offsets);
+            boardingTimeEdited = false;
+          }
+          dropOffStand ??= stops.last;
+        }
         cells = grid;
         fareMinor = t['fareMinor'] as int;
         reserved = occupied.docs.map((d) => d['seatNumber'] as int).toSet();
@@ -224,6 +274,64 @@ class _BookingScreenState extends State<BookingScreen> {
     }
   }
 
+  DateTime? computeStandTime(
+      Map<String, dynamic>? t, int stopIndex, List<int> offsets) {
+    final dep = t?['departureAt'];
+    if (dep is! Timestamp) return null;
+    final mins =
+        stopIndex >= 0 && stopIndex < offsets.length ? offsets[stopIndex] : 0;
+    return dep.toDate().add(Duration(minutes: mins));
+  }
+
+  String? get resolvedBoardingPoint {
+    if (boardingStand == _customStand) {
+      final v = customBoarding.text.trim();
+      return v.isEmpty ? null : v;
+    }
+    return boardingStand;
+  }
+
+  String? get resolvedDropOffPoint {
+    if (dropOffStand == _customStand) {
+      final v = customDropOff.text.trim();
+      return v.isEmpty ? null : v;
+    }
+    return dropOffStand;
+  }
+
+  Future<void> pickBoardingTime() async {
+    final dep = trip?['departureAt'];
+    final base = estimatedBoardingAt ??
+        (dep is Timestamp ? dep.toDate() : DateTime.now());
+    final sl = toSriLanka(base);
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: DateTime(sl.year, sl.month, sl.day),
+      firstDate: DateTime(sl.year, sl.month, sl.day)
+          .subtract(const Duration(days: 1)),
+      lastDate:
+          DateTime(sl.year, sl.month, sl.day).add(const Duration(days: 3)),
+      helpText: 'Estimated boarding date (Sri Lanka)',
+    );
+    if (pickedDate == null || !mounted) return;
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: sl.hour, minute: sl.minute),
+      helpText: 'Estimated time bus passes stand (Sri Lanka)',
+    );
+    if (pickedTime == null || !mounted) return;
+    setState(() {
+      estimatedBoardingAt = fromSriLanka(
+        pickedDate.year,
+        pickedDate.month,
+        pickedDate.day,
+        pickedTime.hour,
+        pickedTime.minute,
+      );
+      boardingTimeEdited = true;
+    });
+  }
+
   Future<void> clearPending() async {
     pending = null;
     await prefs.remove(storageKey);
@@ -245,6 +353,9 @@ class _BookingScreenState extends State<BookingScreen> {
             'number such as 0771234567.');
         return;
       }
+      final bPoint = resolvedBoardingPoint;
+      final dPoint = resolvedDropOffPoint;
+      final noteText = notes.text.trim();
       pending = {
         'tripId': widget.tripId,
         'requestId': tripRef.collection('bookings').doc().id,
@@ -253,6 +364,11 @@ class _BookingScreenState extends State<BookingScreen> {
         'seats': selected.toList()..sort(),
         // Each value stays with its own seat number.
         'seatGenders': genders.forSeats(selected.toList()..sort()),
+        'boardingPoint': ?bPoint,
+        if (estimatedBoardingAt != null)
+          'boardingTimeMs': estimatedBoardingAt!.millisecondsSinceEpoch,
+        'dropOffPoint': ?dPoint,
+        if (noteText.isNotEmpty) 'notes': noteText,
       };
     }
     setState(() { busy = true; error = null; receipt = null; });
@@ -275,6 +391,19 @@ class _BookingScreenState extends State<BookingScreen> {
         genders.clear();
         name.clear();
         phone.clear();
+        customBoarding.clear();
+        customDropOff.clear();
+        notes.clear();
+        if (routeStops.isNotEmpty) {
+          boardingStand = routeStops.first;
+          dropOffStand = routeStops.last;
+          estimatedBoardingAt = computeStandTime(trip, 0, routeStopOffsets);
+        } else {
+          boardingStand = null;
+          dropOffStand = null;
+          estimatedBoardingAt = null;
+        }
+        boardingTimeEdited = false;
       });
       await load();
     } on FirebaseFunctionsException catch (e) {
@@ -739,6 +868,151 @@ class _BookingScreenState extends State<BookingScreen> {
                 hintText: '0771234567'),
             ),
             const SizedBox(height: 8),
+            if (routeStops.isNotEmpty) ...[
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: boardingStand,
+                key: ValueKey('boarding-$boardingStand-${routeStops.length}'),
+                decoration: const InputDecoration(
+                  labelText: 'Boarding stand (staging place)',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  for (var i = 0; i < routeStops.length; i++)
+                    DropdownMenuItem(
+                      value: routeStops[i],
+                      child: Text(
+                        routeStopOffsets.length == routeStops.length
+                            ? '${routeStops[i]} (+${routeStopOffsets[i]} min)'
+                            : routeStops[i],
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  const DropdownMenuItem(
+                    value: _customStand,
+                    child: Text('Other / custom stand…'),
+                  ),
+                ],
+                onChanged: locked
+                    ? null
+                    : (value) {
+                        setState(() {
+                          boardingStand = value;
+                          if (value != null && value != _customStand) {
+                            final idx = routeStops.indexOf(value);
+                            estimatedBoardingAt =
+                                computeStandTime(trip, idx, routeStopOffsets);
+                            boardingTimeEdited = false;
+                          }
+                        });
+                      },
+              ),
+              if (boardingStand == _customStand) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: customBoarding,
+                  enabled: !locked,
+                  maxLength: 100,
+                  decoration: const InputDecoration(
+                    labelText: 'Custom boarding stand name',
+                    hintText: 'e.g. Eravur Clock Tower',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF3F6FA),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFD0DCEB)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.schedule_outlined,
+                        size: 20, color: AnrColors.navy),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Est. time bus passes stand (Sri Lanka)',
+                            style: TextStyle(
+                                fontSize: 12, color: AnrColors.muted),
+                          ),
+                          Text(
+                            estimatedBoardingAt == null
+                                ? 'Not set'
+                                : formatSriLankaDateTime(estimatedBoardingAt!),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: AnrColors.navy),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: locked ? null : pickBoardingTime,
+                      child: const Text('Change'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: dropOffStand,
+                key: ValueKey('dropoff-$dropOffStand-${routeStops.length}'),
+                decoration: const InputDecoration(
+                  labelText: 'Drop-off stand',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  for (final stop in routeStops)
+                    DropdownMenuItem(
+                      value: stop,
+                      child: Text(stop, overflow: TextOverflow.ellipsis),
+                    ),
+                  const DropdownMenuItem(
+                    value: _customStand,
+                    child: Text('Other / custom stand…'),
+                  ),
+                ],
+                onChanged: locked
+                    ? null
+                    : (value) => setState(() => dropOffStand = value),
+              ),
+              if (dropOffStand == _customStand) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: customDropOff,
+                  enabled: !locked,
+                  maxLength: 100,
+                  decoration: const InputDecoration(
+                    labelText: 'Custom drop-off stand name',
+                    hintText: 'e.g. Pettah Central Stand',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+            ],
+            TextField(
+              controller: notes,
+              enabled: !locked,
+              maxLength: 300,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Staff notes (optional)',
+                hintText: 'Landmark, luggage, or pickup note',
+                helperText: 'Staff only — not sent to the passenger',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
             Text('Selected seats: ${seats.isEmpty ? 'none'
                 : seats.join(', ')}',
                 style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -851,6 +1125,13 @@ class _BookingScreenState extends State<BookingScreen> {
             ]),
             const SizedBox(height: 4),
             Text('Seats ${b.seats.join(', ')} · ${b.phone}'),
+            if (b.boardingSummary != null)
+              Text(b.boardingSummary!,
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            if (b.dropOffPoint != null) Text('Drop-off: ${b.dropOffPoint}'),
+            if (b.notes != null)
+              Text('Staff notes: ${b.notes}',
+                  style: const TextStyle(color: AnrColors.muted)),
             if (b.hasCancelledSeats)
               Text('Cancelled seats ${b.cancelledSeats.join(', ')} '
                   '(released)', style: const TextStyle(

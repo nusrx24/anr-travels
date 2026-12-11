@@ -228,3 +228,20 @@ test('Customer view: some seats cancelled, refund due on them', () => {
   assert.equal(plain.cancelledSeats, null);
   assert.equal(plain.refund, null);
 });
+
+test('Customer view shows boarding/drop-off stands but never staff notes', () => {
+  const boardingMs = Date.UTC(2026, 11, 10, 14, 15); // 7:45 PM Sri Lanka
+  const view = customerView({
+    ...base,
+    boardingTimeMs: boardingMs,
+    booking: booking({
+      boardingPoint: 'Chenkalady Stand',
+      dropOffPoint: 'Colombo Fort',
+      notes: 'VIP staff secret note',
+    }),
+  });
+  assert.equal(view.boardingPoint, 'Chenkalady Stand');
+  assert.equal(view.boardingTime, '10 Dec 2026, 7:45 PM');
+  assert.equal(view.dropOffPoint, 'Colombo Fort');
+  assert.doesNotMatch(JSON.stringify(view), /VIP staff secret note/);
+});

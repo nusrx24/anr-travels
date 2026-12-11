@@ -78,10 +78,24 @@ service cloud.firestore {
         return stops.size() <= index || (stops[index] is string
           && stops[index].size() > 0 && stops[index].size() <= 100);
       }
+      function validOffset(offsets, index) {
+        return offsets.size() <= index || (offsets[index] is int
+          && offsets[index] >= 0 && offsets[index] <= 2880);
+      }
+      function validOffsets(d) {
+        return !('stopOffsets' in d) || (d.stopOffsets is list
+          && d.stopOffsets.size() == d.stops.size()
+          && validOffset(d.stopOffsets, 0) && validOffset(d.stopOffsets, 1)
+          && validOffset(d.stopOffsets, 2) && validOffset(d.stopOffsets, 3)
+          && validOffset(d.stopOffsets, 4) && validOffset(d.stopOffsets, 5)
+          && validOffset(d.stopOffsets, 6) && validOffset(d.stopOffsets, 7)
+          && validOffset(d.stopOffsets, 8) && validOffset(d.stopOffsets, 9)
+          && validOffset(d.stopOffsets, 10) && validOffset(d.stopOffsets, 11));
+      }
       function validRoute() {
         let d = request.resource.data;
         return d.keys().hasAll(['name', 'stops', 'active', 'createdBy', 'createdAt'])
-          && d.keys().hasOnly(['name', 'stops', 'active', 'createdBy', 'createdAt'])
+          && d.keys().hasOnly(['name', 'stops', 'stopOffsets', 'active', 'createdBy', 'createdAt'])
           && d.name is string && d.name.size() > 0 && d.name.size() <= 100
           && d.stops is list && d.stops.size() >= 2 && d.stops.size() <= 12
           && d.stops.toSet().size() == d.stops.size()
@@ -91,12 +105,24 @@ service cloud.firestore {
           && validStop(d.stops, 6) && validStop(d.stops, 7)
           && validStop(d.stops, 8) && validStop(d.stops, 9)
           && validStop(d.stops, 10) && validStop(d.stops, 11)
+          && validOffsets(d)
           && d.active == true
           && d.createdBy == request.auth.uid && d.createdAt == request.time;
       }
+      function validRouteOffsetsUpdate() {
+        let d = request.resource.data;
+        let r = resource.data;
+        return d.keys().hasAll(['name', 'stops', 'stopOffsets', 'active', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+          && d.keys().hasOnly(['name', 'stops', 'stopOffsets', 'active', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+          && d.name == r.name && d.stops == r.stops && d.active == r.active
+          && d.createdBy == r.createdBy && d.createdAt == r.createdAt
+          && validOffsets(d)
+          && d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+      }
       allow read: if canSeeTrips();
       allow create: if can('manageFleet') && validRoute();
-      allow update, delete: if false;
+      allow update: if can('manageFleet') && validRouteOffsetsUpdate();
+      allow delete: if false;
     }
     // Recurring schedule templates: readable by fleet managers and trip
     // viewers; written only by authenticated server actions.

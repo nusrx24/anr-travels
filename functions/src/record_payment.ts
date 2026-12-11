@@ -108,6 +108,12 @@ export const recordPayment = onCall({
         departureMs: trip.departureAt instanceof Timestamp ?
           trip.departureAt.toMillis() : null,
         seats: Array.isArray(booking.seats) ? booking.seats : [],
+        boardingPoint: typeof booking.boardingPoint === "string" ?
+          booking.boardingPoint : null,
+        boardingTimeMs: booking.boardingTimeAt instanceof Timestamp ?
+          booking.boardingTimeAt.toMillis() : null,
+        dropOffPoint: typeof booking.dropOffPoint === "string" ?
+          booking.dropOffPoint : null,
         amountMinor: input.amountMinor, method: input.method,
         receivedAtMs: Date.now(), totalMinor: Number(booking.totalMinor),
         totalReceivedMinor: totals.paidMinor, earlier,

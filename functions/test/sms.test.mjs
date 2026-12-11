@@ -401,3 +401,18 @@ test('Account status asks Notify.lk only for status (no message)',
       fetchFn: redir.fetchFn})).ok, false);
     assert.equal(realRequests, 0);
   });
+
+test('Boarding stand, estimated time and drop-off appear in SMS', () => {
+  const boardingMs = Date.UTC(2026, 11, 10, 14, 15); // 7:45 PM Sri Lanka
+  const t = text.confirmedText({
+    ...ex,
+    boardingPoint: 'Chenkalady Stand',
+    boardingTimeMs: boardingMs,
+    dropOffPoint: 'Colombo Fort',
+    totalMinor: 300000,
+    paidMinor: 0,
+  });
+  assert.match(t, /Boarding: Chenkalady Stand \(Est\. 10 Dec 2026, 7:45 PM\)/);
+  assert.match(t, /Drop-off: Colombo Fort/);
+  assert.ok(text.withinProviderLimit(t));
+});

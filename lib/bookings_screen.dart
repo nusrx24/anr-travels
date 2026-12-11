@@ -632,6 +632,11 @@ class _BookingsScreenState extends State<BookingsScreen> {
             Text(tripLabel(b.tripId)),
             Text('Seats ${b.seats.join(', ')} · ${b.phone} · '
                 'Ref ${b.shortRef}'),
+            if (b.boardingSummary != null) Text(b.boardingSummary!),
+            if (b.dropOffPoint != null) Text('Drop-off: ${b.dropOffPoint}'),
+            if (b.notes != null)
+              Text('Notes: ${b.notes}',
+                  style: const TextStyle(color: AnrColors.muted)),
             if (b.hasCancelledSeats)
               Text('Cancelled seats ${b.cancelledSeats.join(', ')} '
                   '(released)'),

@@ -23,16 +23,20 @@ export const bookSeats = onCall({
     throw new HttpsError("invalid-argument",
       e instanceof Error ? e.message : "Invalid booking.");
   }
-  const {tripId, requestId, passengerName, phone, seats, seatGenders} = input;
+  const {tripId, requestId, passengerName, phone, seats, seatGenders,
+    boardingPoint, boardingTimeMs, dropOffPoint, notes} = input;
   const db = getFirestore();
   const tripRef = db.collection("trips").doc(tripId);
   const bookingRef = tripRef.collection("bookings").doc(requestId);
-  // Gender is part of the request (a retry must repeat it exactly). Left
-  // out when nothing was specified, so requests saved before gender existed
-  // still match their booking.
+  // Gender & stand details are part of the request (a retry must repeat them
+  // exactly). Left out when omitted, so earlier requests still match.
   const specified = Object.values(seatGenders).some((g) => g !== "unspecified");
   const fingerprint = JSON.stringify({uid, passengerName, phone, seats,
-    ...(specified ? {seatGenders} : {})});
+    ...(specified ? {seatGenders} : {}),
+    ...(boardingPoint ? {boardingPoint} : {}),
+    ...(boardingTimeMs !== undefined ? {boardingTimeMs} : {}),
+    ...(dropOffPoint ? {dropOffPoint} : {}),
+    ...(notes ? {notes} : {})});
   return db.runTransaction(async (tx) => {
     const staff = await requirePermission(tx, db, uid, "createBookings");
     const existing = await tx.get(bookingRef);
@@ -87,6 +91,11 @@ export const bookSeats = onCall({
       tripId, passengerName, phone, seats, seatGenders, totalMinor,
       fareMinor: trip.fareMinor, status: "confirmed",
       paymentStatus: "unpaid", paidMinor: 0,
+      ...(boardingPoint ? {boardingPoint} : {}),
+      ...(boardingTimeMs !== undefined ?
+        {boardingTimeAt: Timestamp.fromMillis(boardingTimeMs)} : {}),
+      ...(dropOffPoint ? {dropOffPoint} : {}),
+      ...(notes ? {notes} : {}),
       createdBy: uid, createdAt: now, testOnly: demoData(), fingerprint,
       ...bookingSearchFields(requestId, passengerName, phone,
         trip.departureAt, trip.departureAt.toMillis()),
@@ -102,12 +111,15 @@ export const bookSeats = onCall({
         passengerName}),
       action: "booking_created", seats, totalMinor,
       fareMinor: trip.fareMinor,
+      ...(boardingPoint ? {boardingPoint} : {}),
+      ...(dropOffPoint ? {dropOffPoint} : {}),
     });
     sms.queue({kind: "booking_confirmed", eventId: "created", phone,
       actorUid: uid, staff, departureMs: trip.departureAt.toMillis(),
       text: confirmedText({company: sms.company, ref: shortRef(requestId),
         routeName: String(trip.route?.name ?? ""),
         departureMs: trip.departureAt.toMillis(), seats,
+        boardingPoint, boardingTimeMs, dropOffPoint,
         totalMinor, paidMinor: 0, bookingsPhone: sms.phone,
         link: sms.link})});
     return {bookingId: requestId, totalMinor, alreadyBooked: false};
