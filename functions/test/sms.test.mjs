@@ -295,6 +295,7 @@ test('Notify.lk request: documented parameters, POST body, no secret in URL',
     assert.equal(url, NOTIFY_SEND_URL);
     assert.doesNotMatch(url, /secret-key|u1/);
     assert.equal(init.method, 'POST');
+    assert.equal(init.redirect, 'manual');
     const body = Object.fromEntries(init.body);
     assert.deepEqual(body, {user_id: 'u1', api_key: 'secret-key',
       sender_id: 'NotifyDEMO', to: '94771234567', message: 'Hello',
@@ -313,6 +314,7 @@ test('Notify.lk outcomes: accepted is never "delivered"; lost answers are ' +
       'failed', 'insufficient_credit'],
     [() => reply(200, {status: 'error', message: 'Sender ID not approved'}),
       'failed', 'sender_id_rejected'],
+    [() => reply(302, 'redirect'), 'unknown', 'http_302'],
     [() => reply(429, 'slow down'), 'retry', 'rate_limited'],
     // Not established as "not taken": never retried automatically.
     [() => reply(503, 'maintenance'), 'unknown', 'http_503'],
@@ -393,5 +395,9 @@ test('Account status asks Notify.lk only for status (no message)',
       fetchFn: f.fetchFn}), {ok: true, active: true, balance: 3500});
     assert.match(f.calls[0].url, /\/api\/v1\/status\?/);
     assert.equal(f.calls[0].init.method, 'GET');
+    assert.equal(f.calls[0].init.redirect, 'manual');
+    const redir = fakeFetch(() => reply(302, ''));
+    assert.equal((await notifyLkAccount({userId: 'u', apiKey: 'k',
+      fetchFn: redir.fetchFn})).ok, false);
     assert.equal(realRequests, 0);
   });

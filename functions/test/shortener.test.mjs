@@ -70,6 +70,7 @@ test('TinyURL request: POST /create, token only in the header, body has ' +
   assert.equal(url, 'https://api.tinyurl.com/create');
   assert.doesNotMatch(url, /SECRET|token/i);
   assert.equal(init.method, 'POST');
+  assert.equal(init.redirect, 'manual');
   assert.equal(init.headers.Authorization, 'Bearer SECRET-TOKEN');
   assert.deepEqual(JSON.parse(init.body), {url: LONG, domain: 'tinyurl.com'});
   assert.doesNotMatch(init.body, /SECRET/);
@@ -78,6 +79,7 @@ test('TinyURL request: POST /create, token only in the header, body has ' +
 test('TinyURL problems are reported, never a doubtful short link',
   async () => {
     const cases = [
+      [() => reply(302, ''), 'unexpected_response'],
       [() => reply(401, {code: 1}), 'not_authorized'],
       [() => reply(403, {code: 3}), 'not_authorized'],
       [() => reply(405, {code: 4}), 'not_permitted'],

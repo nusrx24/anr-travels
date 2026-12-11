@@ -66,7 +66,7 @@ export function simulatedShortener(): Shortener {
 
 type FetchLike = (url: string, init: {
   method: string; headers: Record<string, string>; body: string;
-  signal: AbortSignal; redirect: "error";
+  signal: AbortSignal; redirect: "manual";
 }) => Promise<{status: number; text(): Promise<string>}>;
 
 /**
@@ -89,13 +89,16 @@ export function tinyUrlShortener(o: {token: string; timeoutMs?: number;
             "Content-Type": "application/json", "Accept": "application/json"},
           body: JSON.stringify({url: longUrl, domain: "tinyurl.com"}),
           signal: AbortSignal.timeout(o.timeoutMs ?? 8000),
-          redirect: "error"});
+          redirect: "manual"});
         status = res.status;
         raw = await res.text();
       } catch (e) {
         const name = (e as {name?: string})?.name;
         return {ok: false, code: name === "TimeoutError" ||
           name === "AbortError" ? "timeout" : "unreachable"};
+      }
+      if (status >= 300 && status < 400) {
+        return {ok: false, code: "unexpected_response"};
       }
       // 401: token not accepted; 405 (documented "PermissionDenied"): the
       // token lacks the "Create TinyURL" permission.

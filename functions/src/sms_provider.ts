@@ -133,6 +133,11 @@ export function classifyAnswer(status: number, raw: string): SendOutcome {
   if (status === 401 || status === 403) {
     return {result: "failed", code: "provider_auth"};
   }
+  // Redirects are never followed (redirect: "manual") so credentials cannot
+  // be sent to another host.
+  if (status >= 300 && status < 400) {
+    return {result: "unknown", code: `http_${status}`};
+  }
   // Server errors (including 503 from a gateway) may come after the
   // message was already queued by the provider.
   if (status >= 500) return {result: "unknown", code: `http_${status}`};
@@ -165,7 +170,7 @@ export function classifyAnswer(status: number, raw: string): SendOutcome {
 
 type FetchLike = (url: string, init: {
   method: string; body?: URLSearchParams; signal: AbortSignal;
-  headers?: Record<string, string>; redirect: "error";
+  headers?: Record<string, string>; redirect: "manual";
 }) => Promise<{status: number; text(): Promise<string>}>;
 
 /**
@@ -192,7 +197,7 @@ export function notifyLkProvider(o: {
         const response = await fetchFn(NOTIFY_SEND_URL, {method: "POST", body,
           headers: {"Content-Type": "application/x-www-form-urlencoded"},
           signal: AbortSignal.timeout(o.timeoutMs ?? 15000),
-          redirect: "error"});
+          redirect: "manual"});
         status = response.status;
         try {
           raw = await response.text();
@@ -226,7 +231,10 @@ export async function notifyLkAccount(o: {
   try {
     const query = new URLSearchParams({user_id: o.userId, api_key: o.apiKey});
     const response = await fetchFn(`${NOTIFY_STATUS_URL}?${query}`, {
-      method: "GET", signal: AbortSignal.timeout(15000), redirect: "error"});
+      method: "GET", signal: AbortSignal.timeout(15000), redirect: "manual"});
+    if (response.status >= 300 && response.status < 400) {
+      return {ok: false, problem: "Notify.lk returned an unexpected redirect."};
+    }
     const parsed = JSON.parse(await response.text());
     if (parsed?.status === "success" && parsed.data &&
         typeof parsed.data === "object") {
