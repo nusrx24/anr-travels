@@ -1,12 +1,9 @@
-// The SAME server functions as one small web server, for a free Node.js
-// host instead of Cloud Functions (which needs the paid Blaze plan):
-// docs/FREE_HOSTING.md. The app calls POST <SERVER_URL>/<name> with the
+// The same callable functions run behind this HTTP adapter locally and in
+// the Cloudflare Worker. The app calls POST <SERVER_URL>/<name> with the
 // Firebase callable protocol (body {data}; the signed-in staff member's
 // Firebase ID token in Authorization), so every check inside the
 // functions (sign-in, permissions, transactions, daily limits) is the same.
-// Text messages go out right after each action and on POST /sweep (a
-// timer that knows SWEEP_TOKEN), instead of the Firestore trigger and the
-// 5-minute schedule, which need the paid plan.
+// Text messages go out after each action and on the Worker's scheduled sweep.
 import {createServer, IncomingMessage, Server, ServerResponse}
   from "node:http";
 import {timingSafeEqual} from "node:crypto";
@@ -21,6 +18,10 @@ const LONG_TYPES = ["type.googleapis.com/google.protobuf.Int64Value",
 
 type Runnable = {run: (request: unknown) => unknown;
   __endpoint?: {callableTrigger?: unknown}};
+type CustomerPageHandler = (
+  request: IncomingMessage & {body?: unknown},
+  response: ServerResponse,
+) => void | Promise<void>;
 const exported = functions as unknown as Record<string, Runnable>;
 
 /** The app's server actions by name (never the triggers or the page). */
@@ -165,6 +166,22 @@ export function appServer(options: {origins: string[]; sweepToken: string}):
       res.writeHead(200, {"Content-Type": "text/plain"}).end("ok");
       return;
     }
+    if (path === "/t" || path.startsWith("/t/")) {
+      if (req.method === "POST") {
+        try {
+          (req as IncomingMessage & {body?: unknown}).body =
+            await readJson(req);
+        } catch {
+          send(res, 400, {error: {status: "INVALID_ARGUMENT",
+            message: "Bad Request"}});
+          return;
+        }
+      }
+      const customerPage = exported.customerPage as unknown as
+        CustomerPageHandler;
+      await customerPage(req, res);
+      return;
+    }
     if (req.method !== "POST") {
       res.writeHead(405, {"Allow": "POST"}).end();
       return;
@@ -216,7 +233,7 @@ export function appServer(options: {origins: string[]; sweepToken: string}):
   });
 }
 
-if (require.main === module) {
+if (typeof module !== "undefined" && require.main === module) {
   const port = Number(process.env.PORT ?? 8080);
   appServer({
     origins: (process.env.ALLOWED_ORIGINS ?? "").split(",")

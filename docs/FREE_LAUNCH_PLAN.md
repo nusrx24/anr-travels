@@ -1,123 +1,97 @@
-# ANR Travels — quickest free-host launch plan
+# ANR Travels — Cloudflare Worker launch plan
 
 ## Target setup
 
 | Part | Choice | Purpose |
 |---|---|---|
-| Staff web app | Cloudflare Pages Free | Serve the built Flutter web app over HTTPS |
-| App server | Render Free Node.js web service | Run the existing 26 callable actions and Firebase Admin SDK |
-| Sign-in and database | Firebase Authentication + Firestore on the existing project | Keep staff accounts, rules, indexes and booking data |
-| SMS gateway | Notify.lk | Send booking, payment, cancellation and refund messages |
+| Staff web app and API | Existing Cloudflare Worker Free | Serve Flutter assets and callable API routes |
+| Sign-in and database | Existing Firebase Authentication and Firestore project | Keep staff accounts, rules, indexes, and booking data |
+| SMS gateway | Notify.lk | Send booking, payment, cancellation, and refund messages |
 
-Use the existing Node.js HTTP adapter in `functions/src/server.ts`. Do not
-rewrite the backend as a Cloudflare Worker: the current server and Firebase
-Admin integration are designed for Node.js, and a Worker migration would add
-work without helping us finish faster.
+The Worker serves static assets from `build/web_production` and routes API
+requests to the existing business handlers in `functions/src`. Firestore
+access uses its REST API with service-account credentials held as a Worker
+Secret. Firebase callable authorization, permission checks, transactions,
+and daily SMS limits must remain enabled.
 
-The existing production-trial decisions remain in force: use project
-`anrbus-bd70a`, cap SMS at 10 per Sri Lankan day, and do not put receipt links
-in SMS. No Firebase Cloud Functions or paid Google hosting are needed for
-this target. Firebase Auth and Firestore still have their own free-tier
-quotas; Notify.lk credits and any over-limit hosting usage are not guaranteed
-to be free.
+The production Firebase project is `anrbus-bd70a`. Firebase Auth and
+Firestore remain subject to their own quotas; Notify.lk credits and any
+over-limit usage are not guaranteed to be free. Do not configure a paid
+hosting service or add a payment method for this launch.
 
 ## Finish in this order
 
-### 1. Freeze the release settings
+### 1. Configure Cloudflare
 
-- Keep the local demo and production environments separate.
-- Production Flutter builds must select the production Firebase options and
-  `APP_ENV=production`; set `SERVER_URL` to the Render HTTPS origin.
-- Set Render `APP_ENV=production`, the exact Cloudflare Pages origin in
-  `ALLOWED_ORIGINS`, and a randomly generated `SWEEP_TOKEN`.
-- Store Firebase service-account credentials and Notify.lk credentials only
-  in Render's secret/environment settings. Never put them in the Flutter
-  build, source files, or this plan.
-- Configure Firebase Authentication's authorized domains for the Pages
-  hostname and verify the password-setup flow on that hostname.
-- Keep `CUSTOMER_LINK_BASE_URL` unset for this trial, matching the decision
-  not to send receipt links.
+- Keep the Worker name `anr-travels` and URL
+  `https://anr-travels.anrtravelsevr26.workers.dev`.
+- Add GitHub Actions repository secrets `CLOUDFLARE_ACCOUNT_ID` and
+  `CLOUDFLARE_API_TOKEN`.
+- Add the Firebase service-account JSON as a Worker Secret, not as a file or
+  a GitHub build variable.
+- Add the message-provider secrets only when preparing the controlled SMS
+  test.
+- Keep production data and the local demo environment separate.
 
-### 2. Deploy the server and verify it
+### 2. Build and deploy
 
-- Create a Render Free web service with root `functions`, build
-  `npm ci && npm run build`, and start `npm start`.
-- Confirm `GET /health` returns `200 ok`.
-- Check the Firebase Admin identity can verify Firebase ID tokens and read
-  and write the production Firestore project.
-- Check CORS permits only the production Pages origin; confirm an absent or
-  invalid ID token cannot perform a protected action.
-- Keep the existing callable authorization, permission checks, transactions,
-  idempotency and daily SMS limit enabled.
-- Configure a Cloudflare Worker Cron Trigger to call `POST /sweep` every
-  15 minutes with `X-Sweep-Token`. This recovers queued/retryable SMS
-  messages; it must never contain the token in source or logs.
+- GitHub Actions builds Flutter web in release mode with production
+  `APP_ENV`.
+- Both `APP_WEB_URL` and `SERVER_URL` are set to the Worker URL.
+- Wrangler deploys the Worker and `build/web_production` static assets.
+- Confirm the Worker health endpoint returns `200 ok`.
+- Confirm `/flutter_bootstrap.js` and `/main.dart.js` return `200`.
+- Confirm invalid or absent Firebase ID tokens cannot perform protected
+  actions.
+- Confirm CORS permits only the Worker origin.
 
-### 3. Publish and exercise the web app
+### 3. Exercise the application
 
-- Build Flutter web in release mode with production `APP_ENV` and
-  `SERVER_URL`, then publish `build/web` to Cloudflare Pages.
-- Test sign-in, password setup, trip viewing, booking, payment, partial-seat
-  cancellation, refund, reports and staff permissions from a phone-sized
-  browser.
+- Test sign-in and password setup from a phone-sized browser.
+- Test trip viewing, booking, payment, partial-seat cancellation, refund,
+  reports, and staff permissions against the intended Firebase project.
+- Refresh the page and verify bookings and receipts remain available.
 - Confirm no emulator URL or demo project is present in the release build.
-- Confirm bookings and receipts still work after refreshing the page.
+- Verify public customer-link routes preserve their privacy controls.
 
 ### 4. Enable Notify.lk cautiously
 
-- Create a fresh Notify.lk API key and store it as a Render secret.
+- Store Notify.lk credentials and approved test recipients only as Worker
+  Secrets.
 - Confirm the approved sender ID and account balance with the owner.
-- Start with `SMS_MODE=test` and an owner-approved test recipient; verify one
-  message end-to-end.
-- Switch to `SMS_MODE=production` only after that succeeds. Keep the hard
-  server-side limit at 10 messages per Sri Lankan day and verify the
-  eleventh message is not sent.
-- Verify staff can see sent/failed/unknown results and the owner can see
-  daily use. A provider "accepted" result is not proof of phone delivery.
+- Start in test mode and send one message only to the owner's approved test
+  number.
+- Enable production sending only after the test succeeds.
+- Keep the hard server-side production limit at 10 messages per Sri Lankan
+  day and verify the next message is not sent.
+- Verify staff can see sent/failed/unknown results. Provider acceptance does
+  not prove delivery to a phone.
 
-### 5. Go-live gate
+## Go-live gate
 
-Do not announce the app as live until all of these pass:
+Do not announce the app as live until:
 
-- The production web URL works from the owner's iPhone and staff phones.
+- The production Worker URL works on the owner's iPhone and staff phones.
 - An owner and a restricted coworker can sign in; disabled access is
   rejected on the next protected action.
-- A complete test booking, payment, cancellation and refund completes
-  against the intended Firebase project.
-- Notify.lk sends only the approved test message, then respects the
+- A complete test booking, payment, cancellation, and refund work against
+  the intended Firebase project.
+- Notify.lk sends only the approved test message and respects the
   production daily limit.
 - Firestore rules and required indexes are deployed and verified.
-- A data backup exists and a restore method is written down before real
-  customer operations begin.
+- A data backup exists and a restore method is documented.
 
-## Practical limits and trade-offs
+## Owner actions
 
-- Render Free services can sleep after inactivity, so the first request may
-  be slow. The scheduled SMS sweep can also wake the server.
-- Render's free instance hours are shared by the workspace and limited each
-  month. Do not add a keep-alive ping; accept cold starts rather than
-  consuming the free allowance continuously.
-- Free hosting and free Firebase quotas can change. Check the provider
-  dashboards before launch and stop if a payment method or paid upgrade is
-  required.
-- Customer receipt links are intentionally excluded from this first launch.
-  Re-enable them only after a public receipt-page route and its privacy
-  checks are confirmed on the chosen host.
-
-## Owner actions needed to execute
-
-1. Provide access to the Cloudflare and Render accounts, or deploy while the
-   owner operates those dashboards.
-2. Provide the production Firebase service-account credential securely and
-   set the new Notify.lk key as a Render secret; do not paste either into
-   chat or commit them.
-3. Confirm the production Pages URL, approved Notify.lk sender ID, test
-   phone, and that the Firebase project is allowed to remain on its current
-   billing plan.
-4. Approve the production smoke test and the first real SMS.
+1. Add Cloudflare deployment credentials to GitHub Actions settings.
+2. Add the Firebase service-account JSON to Worker Secrets without sharing
+   the value in chat or committing it.
+3. Confirm the approved Notify.lk sender ID, test phone, and that existing
+   Firebase quotas are sufficient.
+4. Approve the controlled production smoke test and first real SMS.
 
 ## Provider references
 
-- [Cloudflare Pages limits](https://developers.cloudflare.com/pages/platform/limits/)
 - [Cloudflare Workers pricing and free limits](https://developers.cloudflare.com/workers/platform/pricing/)
-- [Render free services](https://render.com/docs/free)
+- [Cloudflare Workers static assets](https://developers.cloudflare.com/workers/static-assets/)
+- [Firebase Firestore quotas](https://firebase.google.com/docs/firestore/quotas)
