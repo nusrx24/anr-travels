@@ -34,6 +34,9 @@ class Booking {
     this.boardingTimeAt,
     this.dropOffPoint,
     this.notes,
+    this.boarded = false,
+    this.boardedAt,
+    this.boardedByName,
   });
 
   final String id;
@@ -83,6 +86,11 @@ class Booking {
 
   /// Optional staff-only notes (never shown to customers).
   final String? notes;
+
+  /// Whether the passenger has been marked as boarded by staff/conductor.
+  final bool boarded;
+  final Timestamp? boardedAt;
+  final String? boardedByName;
 
   /// One-line summary of boarding stand and estimated pass-through time.
   String? get boardingSummary {
@@ -219,6 +227,11 @@ class Booking {
           : null,
       notes: d['notes'] is String && (d['notes'] as String).trim().isNotEmpty
           ? (d['notes'] as String).trim()
+          : null,
+      boarded: d['boarded'] == true,
+      boardedAt: d['boardedAt'] is Timestamp ? d['boardedAt'] as Timestamp : null,
+      boardedByName: d['boardedByName'] is String
+          ? d['boardedByName'] as String
           : null,
     );
   }

@@ -3,7 +3,8 @@
 // are not built.
 
 export type SmsKind = "booking_confirmed" | "payment_received" |
-  "booking_cancelled" | "seats_cancelled" | "refund_recorded";
+  "booking_cancelled" | "seats_cancelled" | "refund_recorded" |
+  "booking_updated" | "seats_changed";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug",
   "Sep", "Oct", "Nov", "Dec"];
@@ -403,6 +404,36 @@ export function refundText(f: {
       "Refund complete: nothing more owed"],
   linkLabel: "View your booking:", link: f.link,
   footer: footerLines(company, f.bookingsPhone)});
+}
+
+/**
+ * Booking details updated (e.g. boarding stand or estimated time changed).
+ * @param {Object} f Updated booking facts.
+ * @return {string} Message text.
+ */
+export function bookingUpdatedText(f: TripFacts & {
+  totalMinor: number; paidMinor: number;
+}): string {
+  const t = tripLines(f, "Seats");
+  return fit({title: "Booking updated", facts: [...t.lines,
+    `Booking Total: ${formatRupees(f.totalMinor)}`,
+    `Amount Paid: ${formatRupees(f.paidMinor)}`,
+    `Balance Due: ${formatRupees(Math.max(0, f.totalMinor - f.paidMinor))}`],
+  linkLabel: "View your updated booking:", link: f.link,
+  footer: t.footer});
+}
+
+/**
+ * Seats changed on the same trip.
+ * @param {Object} f Old and new seat numbers plus trip facts.
+ * @return {string} Message text.
+ */
+export function seatsChangedText(f: TripFacts & {oldSeats: number[]}): string {
+  const t = tripLines(f, "New Seats");
+  return fit({title: "Seats updated", facts: [...t.lines,
+    `Previous Seats: ${seatList(f.oldSeats)}`],
+  linkLabel: "View your updated booking:", link: f.link,
+  footer: t.footer});
 }
 
 /**

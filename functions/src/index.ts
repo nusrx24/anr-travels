@@ -200,6 +200,8 @@ export const openTrip = onCall({
 });
 
 export {bookSeats} from "./book_seats";
+export {markBoarded, updateBookingDetails, changeBookingSeats}
+  from "./edit_booking";
 export {cancelBooking} from "./cancel_booking";
 export {cancelSeats} from "./cancel_seats";
 export {recordPayment} from "./record_payment";

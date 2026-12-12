@@ -11,7 +11,9 @@ import 'common/app_environment.dart';
 import 'cancel_seats_dialog.dart';
 import 'common/format.dart';
 import 'common/seat_gender.dart';
+import 'edit_booking_dialog.dart';
 import 'models/booking.dart';
+import 'passenger_list_screen.dart';
 import 'payment_screen.dart';
 import 'staff/staff_access.dart';
 import 'fleet/maintenance_screen.dart';
@@ -611,6 +613,53 @@ class _BookingScreenState extends State<BookingScreen> {
     if (mounted) await load();
   }
 
+  Future<void> openPassengerList() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => PassengerListScreen(tripId: widget.tripId),
+    ));
+    if (mounted) await load();
+  }
+
+  Future<void> editBooking(Booking booking) async {
+    if (busy || pending != null) return;
+    final dep = trip?['departureAt'];
+    final changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => EditBookingDetailsDialog(
+        tripId: widget.tripId,
+        booking: booking,
+        routeStops: routeStops,
+        routeStopOffsets: routeStopOffsets,
+        departureAt: dep is Timestamp ? dep : null,
+      ),
+    );
+    if (changed == true && mounted) {
+      setState(() => receipt = 'Booking details updated for ${booking.passengerName}.');
+      await load();
+    }
+  }
+
+  Future<void> changeSeats(Booking booking) async {
+    if (busy || pending != null || !canBook) return;
+    final allSeats = cells.where((n) => n > 0).toList();
+    final changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ChangeBookingSeatsDialog(
+        tripId: widget.tripId,
+        booking: booking,
+        allSeatNumbers: allSeats,
+        reservedSeats: reserved,
+      ),
+    );
+    if (changed == true && mounted) {
+      setState(() => receipt = 'Seats updated for ${booking.passengerName}. '
+          'An updated text message was queued.');
+      await load();
+    }
+  }
+
   /// Booking is open for this trip AND this person may create bookings.
   bool canCreate(BuildContext context) => canBook && bookingPause == null &&
       StaffAccess.of(context).can(StaffAccess.createBookings);
@@ -628,6 +677,14 @@ class _BookingScreenState extends State<BookingScreen> {
         appBar: AppBar(
           title: const BarTitle('Passenger bookings'),
           actions: [
+            TextButton.icon(
+              onPressed: busy ? null : openPassengerList,
+              icon: const Icon(Icons.fact_check_outlined, color: Colors.white),
+              label: const Text(
+                'Passenger list',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
             IconButton(
               onPressed: busy || loading ? null : load,
               icon: const Icon(Icons.refresh), tooltip: 'Refresh bookings',
@@ -1172,6 +1229,18 @@ class _BookingScreenState extends State<BookingScreen> {
                     ? 'Payments & record refund'
                     : 'Payments & refund'),
               ),
+              if (b.isConfirmed && canCreate(context))
+                OutlinedButton.icon(
+                  onPressed: locked ? null : () => editBooking(b),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Edit details'),
+                ),
+              if (b.isConfirmed && canCreate(context))
+                OutlinedButton.icon(
+                  onPressed: locked ? null : () => changeSeats(b),
+                  icon: const Icon(Icons.swap_horiz),
+                  label: const Text('Change seats'),
+                ),
               if (b.isConfirmed && b.seats.length > 1)
                 OutlinedButton.icon(
                   onPressed: locked || cancelBlocked != null

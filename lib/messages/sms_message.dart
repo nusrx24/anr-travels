@@ -9,6 +9,8 @@ String messageKindLabel(Object? kind) => switch (kind) {
       'booking_cancelled' => 'Cancellation notice',
       'seats_cancelled' => 'Seats cancelled notice',
       'refund_recorded' => 'Refund recorded',
+      'booking_updated' => 'Booking updated',
+      'seats_changed' => 'Seats updated',
       _ => 'Text message',
     };
 
