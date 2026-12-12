@@ -1,10 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import '../common/anr_theme.dart';
+import '../common/server.dart';
+import '../reports/report_charts.dart';
 import '../staff/staff_access.dart';
 import 'message_widgets.dart';
 import 'sms_message.dart';
-import '../common/server.dart';
 
 HttpsCallable _fn(String name) =>
     serverAction(name, timeout: const Duration(seconds: 130));
@@ -17,7 +19,17 @@ String smsModeLabel(Object? mode) => switch (mode) {
       _ => 'Invalid settings: nothing is sent',
     };
 
-/// Owner view of every text message, the masked settings, and queue tools.
+String _shortModeTitle(Object? mode) => switch (mode) {
+      'simulated' => 'Simulated',
+      'test' => 'Test mode',
+      'production' => 'Live · Notify.lk',
+      _ => 'Invalid setup',
+    };
+
+int _asInt(Object? v) => v is num ? v.toInt() : 0;
+
+/// Owner Corbel Ocean Blue view of every text message, gateway health, and
+/// queue tools.
 class MessageQueueScreen extends StatefulWidget {
   /// [initialFilter]: a status to show first (e.g. "unknown" from Home).
   const MessageQueueScreen({super.key, this.initialFilter});
@@ -31,19 +43,30 @@ class _MessageQueueScreenState extends State<MessageQueueScreen> {
   static const pageSize = 25;
   late String? filter = widget.initialFilter;
   final docs = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+  final searchController = TextEditingController();
+  String quickQuery = '';
   bool loading = false;
   bool more = false;
   bool busy = false;
+  String? busyAction;
   String? error;
   Map<String, dynamic>? settings;
   String? settingsError;
   String? notice;
+  bool noticeIsError = false;
+  Map<String, dynamic>? accountCheck;
 
   @override
   void initState() {
     super.initState();
     loadSettings();
     load(reset: true);
+  }
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
   }
 
   Future<void> loadSettings() async {
@@ -92,7 +115,12 @@ class _MessageQueueScreenState extends State<MessageQueueScreen> {
   }
 
   Future<void> processNow() async {
-    setState(() { busy = true; notice = null; });
+    setState(() {
+      busy = true;
+      busyAction = 'process';
+      notice = null;
+      noticeIsError = false;
+    });
     try {
       final r = Map<String, dynamic>.from(
           (await _fn('processMessageQueue').call()).data as Map);
@@ -101,143 +129,1233 @@ class _MessageQueueScreenState extends State<MessageQueueScreen> {
           'unknown".';
     } on FirebaseFunctionsException catch (e) {
       notice = 'Not done: ${e.message ?? e.code}';
+      noticeIsError = true;
     } catch (_) {
       notice = 'Result unknown. Refresh the list.';
+      noticeIsError = true;
     }
     if (!mounted) return;
-    setState(() => busy = false);
+    setState(() {
+      busy = false;
+      busyAction = null;
+    });
     await loadSettings();
     await load(reset: true);
   }
 
   Future<void> checkAccount() async {
-    setState(() { busy = true; notice = null; });
+    setState(() {
+      busy = true;
+      busyAction = 'account';
+      notice = null;
+      noticeIsError = false;
+    });
     try {
       final r = Map<String, dynamic>.from(
           (await _fn('checkSmsAccount').call()).data as Map);
-      notice = r['ok'] == true
-          ? 'Notify.lk account ${r['active'] == true ? 'active' : 'NOT active'}'
-              '${r['balance'] == null ? '' : ', balance ${r['balance']}'}. '
-              'No message was sent.'
-          : '${r['problem']}';
+      accountCheck = r;
+      if (r['ok'] == true) {
+        notice = 'Notify.lk account ${r['active'] == true ? 'active' : 'NOT active'}'
+            '${r['balance'] == null ? '' : ', balance ${r['balance']}'}. '
+            'No message was sent.';
+        noticeIsError = r['active'] != true;
+      } else {
+        notice = '${r['problem']}';
+        noticeIsError = true;
+      }
     } on FirebaseFunctionsException catch (e) {
       notice = 'Not checked: ${e.message ?? e.code}';
+      noticeIsError = true;
     } catch (_) {
       notice = 'Could not check the account.';
+      noticeIsError = true;
     }
-    if (mounted) setState(() => busy = false);
+    if (mounted) {
+      setState(() {
+        busy = false;
+        busyAction = null;
+      });
+    }
+  }
+
+  List<SmsMessage> get _messages =>
+      [for (final d in docs) SmsMessage(d.id, d.data())];
+
+  List<SmsMessage> _filteredMessages(List<SmsMessage> all) {
+    final q = quickQuery.trim().toLowerCase();
+    if (q.isEmpty) return all;
+    return all.where((m) {
+      return m.shortRef.toLowerCase().contains(q) ||
+          m.recipient.toLowerCase().contains(q) ||
+          m.kindLabel.toLowerCase().contains(q) ||
+          m.statusLabel.toLowerCase().contains(q) ||
+          m.explanation.toLowerCase().contains(q);
+    }).toList();
   }
 
   @override
   Widget build(BuildContext context) {
     final access = StaffAccess.of(context);
-    final theme = Theme.of(context);
     if (!access.isOwner) {
-      return Scaffold(appBar: AppBar(title: const Text('Text messages')),
-          body: const Center(child: Text('Only the owner can see the text '
-              'message queue.')));
-    }
-    final s = settings;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Text messages'), actions: [
-        IconButton(onPressed: loading ? null : () {
-          loadSettings();
-          load(reset: true);
-        }, icon: const Icon(Icons.refresh), tooltip: 'Refresh'),
-      ]),
-      body: Center(child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820),
-        child: ListView(padding: const EdgeInsets.all(16), children: [
-          Card(
-            color: theme.colorScheme.secondaryContainer,
+      return CorbelBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            title: const BarTitle('Text messages'),
+          ),
+          body: const Center(
             child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: s == null
-                  ? Text(settingsError ?? 'Loading settings…')
-                  : Column(crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                      Semantics(liveRegion: true, child: Text(
-                          'Mode: ${smsModeLabel(s['mode'])}',
-                          style: const TextStyle(fontWeight: FontWeight.w700))),
-                      Text('Sender name: ${s['senderId']}'
-                          '${s['senderIdValid'] == true ? '' : ' (invalid)'}'
-                          ' · Notify.lk account details on the server: '
-                          '${s['credentialsSet'] == true ? 'set' : 'not set'}'),
-                      if (s['mode'] == 'production')
-                        Text('Customer messages today: ${s['sentToday']} of '
-                            '${s['dailyLimit']} · This month: '
-                            '${s['monthMessages']} messages, '
-                            '${s['monthParts']} SMS parts (Notify.lk '
-                            'charges per part)')
-                      else
-                        Text('Approved test numbers: '
-                            '${(s['testRecipients'] as List?)?.isEmpty ?? true
-                                ? 'none' : (s['testRecipients'] as List)
-                                    .join(', ')}'
-                            ' · Test sends today: ${s['testSentToday']} of '
-                            '${s['dailyLimit']}'),
-                      Text('Short links: ${switch (s['shortLinks']) {
-                        'tinyurl' => 'TinyURL',
-                        'simulated' => 'simulated',
-                        'none' => 'off',
-                        _ => 'invalid setting (off)',
-                      }} · TinyURL token on the server: '
-                          '${s['tinyUrlTokenSet'] == true ? 'set' : 'not set'}'
-                          ' · Customer link address: '
-                          '${switch (s['customerLinkAddress']) {
-                            'public' => 'public HTTPS',
-                            'local' => 'local only (not shortened)',
-                            _ => 'not configured',
-                          }}'),
-                      const Text('Notify.lk does not report delivery, so '
-                          '"Accepted by provider" is the last status it '
-                          'gives. Settings are changed on the server only.'),
-                    ]),
+              padding: EdgeInsets.all(24),
+              child: CorbelGlassPane(
+                child: Text(
+                  'Only the owner can see the text message queue.',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ),
             ),
           ),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            OutlinedButton.icon(
-              onPressed: busy ? null : processNow,
-              icon: const Icon(Icons.play_arrow_outlined),
-              label: const Text('Process due messages now'),
-            ),
-            if (s?['mode'] == 'test' || s?['mode'] == 'production')
-              OutlinedButton.icon(
-                onPressed: busy ? null : checkAccount,
-                icon: const Icon(Icons.account_balance_outlined),
-                label: const Text('Check Notify.lk account'),
+        ),
+      );
+    }
+
+    final s = settings;
+    final allMessages = _messages;
+    final visibleMessages = _filteredMessages(allMessages);
+    final wideHeader = MediaQuery.sizeOf(context).width >= 680;
+
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: const BarTitle('Text messages'),
+          actions: [
+            if (wideHeader && s != null)
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: Center(
+                  child: _ModeHeaderPill(mode: s['mode']),
+                ),
               ),
-          ]),
-          if (notice != null) Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Semantics(liveRegion: true, child: Text(notice!)),
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: IconButton(
+                style: IconButton.styleFrom(
+                  backgroundColor: AnrColors.glassStrong,
+                  side: const BorderSide(color: AnrColors.glassRim),
+                ),
+                onPressed: loading
+                    ? null
+                    : () {
+                        loadSettings();
+                        load(reset: true);
+                      },
+                icon: const Icon(Icons.refresh_rounded),
+                tooltip: 'Refresh',
+              ),
+            ),
+          ],
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1400),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final wide = box.maxWidth >= 1020;
+                final pad = wide ? 24.0 : 14.0;
+                return ListView(
+                  padding: EdgeInsets.fromLTRB(pad, 6, pad, 28),
+                  children: [
+                    if (settingsError != null && s == null) ...[
+                      CorbelGlassPane(
+                        color: AnrColors.downSoft,
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error_outline,
+                                color: AnrColors.down),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                settingsError!,
+                                style: const TextStyle(
+                                  color: AnrColors.down,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    _kpiStrip(s, box.maxWidth),
+                    const SizedBox(height: 18),
+                    if (wide)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 4,
+                            child: _sidebarColumn(s, allMessages),
+                          ),
+                          const SizedBox(width: 18),
+                          Expanded(
+                            flex: 8,
+                            child: _queuePane(allMessages, visibleMessages),
+                          ),
+                        ],
+                      )
+                    else ...[
+                      _sidebarColumn(s, allMessages),
+                      const SizedBox(height: 16),
+                      _queuePane(allMessages, visibleMessages),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _kpiStrip(Map<String, dynamic>? s, double width) {
+    final cols = width >= 960 ? 4 : (width >= 520 ? 2 : 1);
+    final isProd = s?['mode'] == 'production';
+    final sentToday =
+        _asInt(isProd ? (s?['sentToday']) : (s?['testSentToday']));
+    final dailyLimit = _asInt(s?['dailyLimit']);
+    final remaining = (dailyLimit - sentToday).clamp(0, dailyLimit);
+    final ratio = dailyLimit > 0 ? (sentToday / dailyLimit).clamp(0.0, 1.0) : 0.0;
+
+    final monthMsgs = _asInt(s?['monthMessages']);
+    final monthParts = _asInt(s?['monthParts']);
+    final avgParts = monthMsgs > 0 ? (monthParts / monthMsgs) : 0.0;
+    final testRecipients = (s?['testRecipients'] as List?) ?? const [];
+
+    final shortLinksLabel = switch (s?['shortLinks']) {
+      'tinyurl' => 'TinyURL',
+      'simulated' => 'Simulated',
+      'none' => 'Off',
+      null => 'Loading…',
+      _ => 'Invalid (off)',
+    };
+    final addrLabel = switch (s?['customerLinkAddress']) {
+      'public' => 'Public HTTPS',
+      'local' => 'Local only',
+      null => '—',
+      _ => 'Not configured',
+    };
+
+    final tiles = [
+      // 1. Gateway & Sender
+      CorbelTile(
+        color: AnrColors.tileSky,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _TileEyebrow(
+              icon: Icons.cell_tower_rounded,
+              label: 'SMS GATEWAY',
+            ),
+            const SizedBox(height: 10),
+            Text(
+              s == null ? 'Loading…' : _shortModeTitle(s['mode']),
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.5,
+                color: AnrColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              s == null
+                  ? 'Reading server settings'
+                  : 'Sender: ${s['senderId']}'
+                      '${s['senderIdValid'] == true ? '' : ' (invalid)'}',
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xCC14202A),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _TileFooterPill(
+              good: s?['credentialsSet'] == true,
+              text: s == null
+                  ? 'Checking credentials…'
+                  : s['credentialsSet'] == true
+                      ? 'Notify.lk credentials set'
+                      : 'Notify.lk credentials not set',
+            ),
+          ],
+        ),
+      ),
+
+      // 2. Daily Quota
+      CorbelTile(
+        color: AnrColors.tileMint,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _TileEyebrow(
+              icon: Icons.speed_rounded,
+              label: isProd ? 'CUSTOMER SENDS TODAY' : 'TEST SENDS TODAY',
+            ),
+            const SizedBox(height: 10),
+            Text(
+              s == null ? '—' : '$sentToday of $dailyLimit',
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.6,
+                color: AnrColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              s == null
+                  ? 'Daily safety cap'
+                  : remaining > 0
+                      ? '$remaining remaining before daily cap'
+                      : 'Daily limit reached for today',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: (s != null && remaining == 0)
+                    ? AnrColors.down
+                    : const Color(0xCC14202A),
+              ),
+            ),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: ratio,
+                minHeight: 7,
+                backgroundColor: const Color(0x2814202A),
+                color: remaining == 0 && dailyLimit > 0
+                    ? AnrColors.down
+                    : AnrColors.ocean,
+              ),
+            ),
+          ],
+        ),
+      ),
+
+      // 3. Monthly Usage / Approved Test Numbers
+      CorbelTile(
+        color: AnrColors.tileMist,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _TileEyebrow(
+              icon: isProd
+                  ? Icons.calendar_month_rounded
+                  : Icons.verified_user_outlined,
+              label: isProd ? 'THIS MONTH USAGE' : 'APPROVED TEST NUMBERS',
+            ),
+            const SizedBox(height: 10),
+            Text(
+              s == null
+                  ? '—'
+                  : isProd
+                      ? '$monthMsgs messages'
+                      : '${testRecipients.length} number${testRecipients.length == 1 ? '' : 's'}',
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.6,
+                color: AnrColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              s == null
+                  ? 'Monthly SMS part estimate'
+                  : isProd
+                      ? '$monthParts SMS parts (Notify.lk charges per part)'
+                      : testRecipients.isEmpty
+                          ? 'No test numbers configured'
+                          : testRecipients.join(', '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xCC14202A),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              isProd && monthMsgs > 0
+                  ? 'Avg ${avgParts.toStringAsFixed(1)} parts per message'
+                  : 'Server-enforced protection',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: AnrColors.muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+
+      // 4. Short Links & Ticket Address
+      CorbelTile(
+        color: AnrColors.tileIce,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _TileEyebrow(
+              icon: Icons.link_rounded,
+              label: 'TICKET SHORT LINKS',
+            ),
+            const SizedBox(height: 10),
+            Text(
+              shortLinksLabel,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.5,
+                color: AnrColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              s == null
+                  ? 'Checking shortener status'
+                  : 'Customer links: $addrLabel',
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xCC14202A),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _TileFooterPill(
+              good: s?['tinyUrlTokenSet'] == true,
+              neutral: s?['shortLinks'] != 'tinyurl',
+              text: s == null
+                  ? 'Checking token…'
+                  : 'TinyURL token: ${s['tinyUrlTokenSet'] == true ? 'set' : 'not set'}',
+            ),
+          ],
+        ),
+      ),
+    ];
+
+    if (cols == 4) {
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < tiles.length; i++) ...[
+              Expanded(child: tiles[i]),
+              if (i < tiles.length - 1) const SizedBox(width: 14),
+            ],
+          ],
+        ),
+      );
+    }
+    if (cols == 2) {
+      return Column(
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: tiles[0]),
+                const SizedBox(width: 12),
+                Expanded(child: tiles[1]),
+              ],
+            ),
           ),
           const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 4, children: [
-            for (final f in messageStatusFilters)
-              ChoiceChip(
-                label: Text(f.label),
-                selected: filter == f.value,
-                onSelected: loading ? null : (_) {
-                  setState(() => filter = f.value);
-                  load(reset: true);
-                },
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: tiles[2]),
+                const SizedBox(width: 12),
+                Expanded(child: tiles[3]),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        for (var i = 0; i < tiles.length; i++) ...[
+          tiles[i],
+          if (i < tiles.length - 1) const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
+  Widget _sidebarColumn(Map<String, dynamic>? s, List<SmsMessage> loaded) {
+    final isProd = s?['mode'] == 'production';
+    final sentToday =
+        _asInt(isProd ? (s?['sentToday']) : (s?['testSentToday']));
+    final dailyLimit = _asInt(s?['dailyLimit']);
+    final quotaRatio =
+        dailyLimit > 0 ? (sentToday / dailyLimit).clamp(0.0, 1.0) : 0.0;
+    final canCheckProvider =
+        s?['mode'] == 'test' || s?['mode'] == 'production';
+    final hasLowCredit =
+        loaded.any((m) => m.reason == 'insufficient_credit');
+    final missingTinyToken =
+        s?['shortLinks'] == 'tinyurl' && s?['tinyUrlTokenSet'] != true;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Deep Ocean Hero Gateway Card
+        CorbelTile(
+          color: AnrColors.ocean,
+          dark: true,
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'GATEWAY CONTROL',
+                          style: TextStyle(
+                            color: AnrColors.tileSky,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.1,
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          'Daily Send Quota',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (accountCheck?['ok'] == true &&
+                      accountCheck?['balance'] != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0x269FDCE0),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0x559FDCE0)),
+                      ),
+                      child: Text(
+                        'Bal: ${accountCheck!['balance']}',
+                        style: const TextStyle(
+                          color: AnrColors.tileMint,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-          ]),
-          const SizedBox(height: 8),
+              const SizedBox(height: 8),
+              CorbelArcGauge(
+                ratio: quotaRatio,
+                valueText: s == null ? '—' : '${(quotaRatio * 100).round()}%',
+                subtitle: s == null
+                    ? 'Loading daily quota…'
+                    : '$sentToday of $dailyLimit sends used today',
+                dark: true,
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0x18FFFFFF),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0x22FFFFFF)),
+                ),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    s == null
+                        ? (settingsError ?? 'Loading server SMS configuration…')
+                        : 'Mode: ${smsModeLabel(s['mode'])}',
+                    style: const TextStyle(
+                      color: Color(0xEBFFFFFF),
+                      fontSize: 12.5,
+                      height: 1.4,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AnrColors.tileSky,
+                  foregroundColor: AnrColors.ink,
+                  disabledBackgroundColor: const Color(0x449FCBEF),
+                  disabledForegroundColor: const Color(0x99FFFFFF),
+                  minimumSize: const Size.fromHeight(46),
+                ),
+                onPressed: busy ? null : processNow,
+                icon: busyAction == 'process'
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AnrColors.ink,
+                        ),
+                      )
+                    : const Icon(Icons.play_arrow_rounded),
+                label: const Text('Process due messages now'),
+              ),
+              if (canCheckProvider) ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: const Color(0x16FFFFFF),
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0x44FFFFFF)),
+                    minimumSize: const Size.fromHeight(44),
+                  ),
+                  onPressed: busy ? null : checkAccount,
+                  icon: busyAction == 'account'
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.account_balance_outlined, size: 18),
+                  label: const Text('Check Notify.lk account'),
+                ),
+              ],
+              if (notice != null) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: noticeIsError
+                        ? const Color(0x38FF8A75)
+                        : const Color(0x289FDCE0),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: noticeIsError
+                          ? const Color(0x88FF9E8A)
+                          : const Color(0x669FDCE0),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        noticeIsError
+                            ? Icons.warning_amber_rounded
+                            : Icons.check_circle_outline_rounded,
+                        size: 18,
+                        color: noticeIsError
+                            ? const Color(0xFFFFC1B4)
+                            : AnrColors.tileMint,
+                      ),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            notice!,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              height: 1.38,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Contextual alert when Notify.lk credit is low
+        if (hasLowCredit) ...[
+          CorbelGlassPane(
+            color: const Color(0xE8FBE8E3),
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0x22B1412A),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.account_balance_wallet_outlined,
+                    color: AnrColors.down,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Notify.lk SMS credit needed',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: AnrColors.down,
+                        ),
+                      ),
+                      SizedBox(height: 3),
+                      Text(
+                        'Recent messages reached Notify.lk but failed due to '
+                        'insufficient credit. Top up your Notify.lk account, '
+                        'then tap any failed message to resend.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.38,
+                          color: AnrColors.ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+
+        // Loaded Queue Breakdown & Operational Transparency Card
+        CorbelGlassPane(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Loaded queue breakdown',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AnrColors.ink,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${loaded.length} msg${loaded.length == 1 ? '' : 's'}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AnrColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _QueueBreakdownBar(messages: loaded),
+              if (missingTinyToken) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: AnrColors.warnSoft,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline_rounded,
+                          size: 16, color: AnrColors.warn),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'TinyURL token is not set on the server yet, so full '
+                          'ticket links are sent until TINYURL_API_TOKEN is '
+                          'added to Cloudflare Secrets.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.35,
+                            color: AnrColors.ink,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const Divider(height: 24),
+              const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.shield_outlined, size: 16, color: AnrColors.blue),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Notify.lk does not report delivery, so "Accepted by '
+                      'provider" is the last status it gives. Settings are '
+                      'changed on the server only.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: AnrColors.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _queuePane(
+      List<SmsMessage> allMessages, List<SmsMessage> visibleMessages) {
+    return CorbelGlassPane(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Header + Quick Search
+          LayoutBuilder(
+            builder: (context, box) {
+              final stack = box.maxWidth < 560;
+              final titleBlock = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Outbox activity',
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                      color: AnrColors.ink,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AnrColors.tileIce,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      quickQuery.trim().isEmpty
+                          ? '${allMessages.length}${more ? '+' : ''} loaded'
+                          : '${visibleMessages.length} of ${allMessages.length}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AnrColors.ocean,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+
+              final searchField = SizedBox(
+                width: stack ? double.infinity : 270,
+                height: 40,
+                child: TextField(
+                  controller: searchController,
+                  onChanged: (v) => setState(() => quickQuery = v),
+                  style: const TextStyle(fontSize: 13.5),
+                  decoration: InputDecoration(
+                    hintText: 'Filter ref, phone, or type…',
+                    hintStyle:
+                        const TextStyle(fontSize: 13, color: AnrColors.faint),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    suffixIcon: quickQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                            onPressed: () {
+                              searchController.clear();
+                              setState(() => quickQuery = '');
+                            },
+                          )
+                        : null,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 0,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: const BorderSide(color: AnrColors.line),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: const BorderSide(color: AnrColors.line),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide:
+                          const BorderSide(color: AnrColors.blue, width: 1.4),
+                    ),
+                  ),
+                ),
+              );
+
+              if (stack) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    titleBlock,
+                    const SizedBox(height: 12),
+                    searchField,
+                  ],
+                );
+              }
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [titleBlock, searchField],
+              );
+            },
+          ),
+          const SizedBox(height: 14),
+
+          // Status Filter Chips
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final f in messageStatusFilters)
+                ChoiceChip(
+                  label: Text(f.label),
+                  selected: filter == f.value,
+                  onSelected: loading
+                      ? null
+                      : (_) {
+                          setState(() => filter = f.value);
+                          load(reset: true);
+                        },
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          if (loading)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: const LinearProgressIndicator(minHeight: 4),
+              ),
+            ),
+
           if (error != null)
-            Text(error!, style: TextStyle(color: theme.colorScheme.error)),
-          if (!loading && docs.isEmpty && error == null)
-            const Text('No messages.'),
-          for (final d in docs)
-            MessageTile(message: SmsMessage(d.id, d.data()), showBooking: true,
-                onChanged: () => load(reset: true)),
-          if (loading) const LinearProgressIndicator(),
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AnrColors.downSoft,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline, color: AnrColors.down),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      error!,
+                      style: const TextStyle(
+                        color: AnrColors.down,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          if (!loading && visibleMessages.isEmpty && error == null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 42),
+              child: Column(
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: const BoxDecoration(
+                      color: AnrColors.tileIce,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.sms_outlined,
+                      size: 26,
+                      color: AnrColors.ocean,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    quickQuery.trim().isNotEmpty
+                        ? 'No loaded messages match "$quickQuery".'
+                        : 'No messages.',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AnrColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    quickQuery.trim().isNotEmpty
+                        ? 'Clear the filter or load more messages below.'
+                        : 'Messages queued for bookings, payments, and updates '
+                            'will appear here.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AnrColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          for (final m in visibleMessages)
+            MessageTile(
+              message: m,
+              showBooking: true,
+              onChanged: () => load(reset: true),
+            ),
+
           if (more && !loading)
-            TextButton(onPressed: () => load(reset: false),
-                child: const Text('Load more')),
-        ]),
-      )),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Center(
+                child: OutlinedButton.icon(
+                  onPressed: () => load(reset: false),
+                  icon: const Icon(Icons.expand_more_rounded),
+                  label: const Text('Load more messages'),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeHeaderPill extends StatelessWidget {
+  const _ModeHeaderPill({required this.mode});
+  final Object? mode;
+
+  @override
+  Widget build(BuildContext context) {
+    final (dot, bg, fg) = switch (mode) {
+      'production' => (AnrColors.up, AnrColors.upSoft, AnrColors.up),
+      'test' => (AnrColors.warn, AnrColors.warnSoft, AnrColors.warn),
+      'simulated' => (AnrColors.blue, AnrColors.tileIce, AnrColors.ocean),
+      _ => (AnrColors.down, AnrColors.downSoft, AnrColors.down),
+    };
+    return CorbelStatusDot(
+      label: _shortModeTitle(mode),
+      dotColor: dot,
+      backgroundColor: bg,
+      textColor: fg,
+    );
+  }
+}
+
+class _TileEyebrow extends StatelessWidget {
+  const _TileEyebrow({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          Icon(icon, size: 15, color: const Color(0xB814202A)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.7,
+                color: Color(0xB814202A),
+              ),
+            ),
+          ),
+        ],
+      );
+}
+
+class _TileFooterPill extends StatelessWidget {
+  const _TileFooterPill({
+    required this.good,
+    required this.text,
+    this.neutral = false,
+  });
+
+  final bool good;
+  final bool neutral;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final dot = good
+        ? AnrColors.up
+        : (neutral ? AnrColors.muted : AnrColors.warn);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0x88FFFFFF),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: AnrColors.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QueueBreakdownBar extends StatelessWidget {
+  const _QueueBreakdownBar({required this.messages});
+  final List<SmsMessage> messages;
+
+  @override
+  Widget build(BuildContext context) {
+    var accepted = 0;
+    var queued = 0;
+    var failed = 0;
+    var unknown = 0;
+    var skipped = 0;
+    for (final m in messages) {
+      switch (m.status) {
+        case 'accepted' || 'delivered':
+          accepted++;
+        case 'queued' || 'processing':
+          queued++;
+        case 'failed':
+          failed++;
+        case 'unknown':
+          unknown++;
+        default:
+          skipped++;
+      }
+    }
+    final items = [
+      (label: 'Accepted', count: accepted, color: AnrColors.up),
+      (label: 'Queued', count: queued, color: AnrColors.blue),
+      (label: 'Failed', count: failed, color: AnrColors.down),
+      (label: 'Unknown', count: unknown, color: AnrColors.warn),
+      (label: 'Not sent', count: skipped, color: AnrColors.faint),
+    ];
+    final total = messages.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            height: 10,
+            color: AnrColors.well,
+            child: total == 0
+                ? null
+                : Row(
+                    children: [
+                      for (final it in items)
+                        if (it.count > 0)
+                          Expanded(
+                            flex: it.count,
+                            child: Container(color: it.color),
+                          ),
+                    ],
+                  ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            for (final it in items)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: it.color,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    '${it.label}: ${it.count}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AnrColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

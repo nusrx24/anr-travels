@@ -1,48 +1,48 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// ANR Ocean Blue palette (adapted to the ANR logo) & Corbel-inspired glass
-/// design tokens used across phones and desktops.
+/// ANR Royal Cobalt & Sky Blue palette (matched to the ANR Travels emblem)
+/// and Corbel-inspired glass design tokens used across phones and desktops.
 class AnrColors {
-  static const navy = Color(0xFF14202A);
-  static const navyLight = Color(0xFF1E4C70);
-  static const ocean = Color(0xFF173F5F);
-  static const blue = Color(0xFF2A6F9A);
-  static const cyan = Color(0xFF8EC3EA);
-  static const cyanSoft = Color(0xFFD6E8F5);
-  static const surface = Color(0xFFE4EBF0);
-  static const card = Color(0xFFFBFDFF);
-  static const outline = Color(0x2914202A);
-  static const ink = Color(0xFF14202A);
-  static const muted = Color(0xFF4C5A65);
-  static const faint = Color(0xFF5F6D78);
+  static const navy = Color(0xFF0A2240);
+  static const navyLight = Color(0xFF1A56A8);
+  static const ocean = Color(0xFF0F3466);
+  static const blue = Color(0xFF1565C0);
+  static const cyan = Color(0xFF38BDF8);
+  static const cyanSoft = Color(0xFFD6EAFF);
+  static const surface = Color(0xFFE7EFF9);
+  static const card = Color(0xFFFAFDFE);
+  static const outline = Color(0x290A2240);
+  static const ink = Color(0xFF0A2240);
+  static const muted = Color(0xFF425973);
+  static const faint = Color(0xFF5D748E);
 
-  // Corbel Ocean tiles & mesh accents matched to ANR logo blues
-  static const meshA = Color(0xFFB4D3EF);
-  static const meshB = Color(0xFFB6E2E6);
-  static const meshC = Color(0xFFCFE0F3);
-  static const tileSky = Color(0xFF9FCBEF);
-  static const tileMint = Color(0xFF9FDCE0);
-  static const tileMist = Color(0xFFCFE3F5);
-  static const tileIce = Color(0xFFDCECF8);
+  // ANR Logo Blue mesh glows & cohesive sapphire-to-ice KPI tiles
+  static const meshA = Color(0xFF9AC8FA);
+  static const meshB = Color(0xFFB3DCF8);
+  static const meshC = Color(0xFFBFDBFE);
+  static const tileSky = Color(0xFFAED7FF);
+  static const tileMint = Color(0xFFC4E4FF);
+  static const tileMist = Color(0xFFD8ECFF);
+  static const tileIce = Color(0xFFEAF4FF);
 
-  static const up = Color(0xFF1B5E4A);
-  static const upSoft = Color(0xFFD5EEE4);
+  static const up = Color(0xFF146C4B);
+  static const upSoft = Color(0xFFD6EFE5);
   static const down = Color(0xFFB1412A);
   static const downSoft = Color(0xFFF8E1DA);
   static const warn = Color(0xFF85580A);
   static const warnSoft = Color(0xFFF5EAD2);
 
-  static const glass = Color(0x99FFFFFF);
-  static const glassStrong = Color(0xE0FFFFFF);
-  static const glassRim = Color(0xD9FFFFFF);
-  static const well = Color(0x0F14202A);
-  static const line = Color(0x1714202A);
+  static const glass = Color(0xB3FFFFFF);
+  static const glassStrong = Color(0xEAFFFFFF);
+  static const glassRim = Color(0xE6FFFFFF);
+  static const well = Color(0x101565C0);
+  static const line = Color(0x180F3466);
 
   // Seat states: never colour alone; each also has an icon and a label.
   static const seatAvailable = Colors.white;
-  static const seatSelected = Color(0xFF9FCBEF);
-  static const seatBooked = Color(0xFFD5DCE6);
+  static const seatSelected = Color(0xFFAED7FF);
+  static const seatBooked = Color(0xFFD4E0EE);
 }
 
 /// The bundled ANR logo (supplied by ANR).
@@ -54,7 +54,7 @@ const _touch = Size(64, 48);
 ThemeData anrTheme() {
   final scheme = ColorScheme.fromSeed(
     seedColor: AnrColors.blue,
-    primary: AnrColors.navy,
+    primary: AnrColors.ocean,
     onPrimary: Colors.white,
     secondary: AnrColors.tileSky,
     onSecondary: AnrColors.ink,
@@ -62,7 +62,7 @@ ThemeData anrTheme() {
     surface: AnrColors.card,
     onSurface: AnrColors.ink,
     onSurfaceVariant: AnrColors.muted,
-    outline: const Color(0xFF8DA2BB),
+    outline: const Color(0xFF8DAAD0),
     primaryContainer: AnrColors.cyanSoft,
     onPrimaryContainer: AnrColors.ink,
     secondaryContainer: AnrColors.tileMist,
@@ -81,7 +81,7 @@ ThemeData anrTheme() {
     ),
     appBarTheme: const AppBarTheme(
       systemOverlayStyle: SystemUiOverlayStyle.dark,
-      backgroundColor: Color(0xFFE4EBF0),
+      backgroundColor: Color(0xFFE7EFF9),
       foregroundColor: AnrColors.ink,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
@@ -106,8 +106,8 @@ ThemeData anrTheme() {
       style: FilledButton.styleFrom(
         minimumSize: const Size(64, 44),
         shape: pillShape,
-        backgroundColor: AnrColors.navy,
-        foregroundColor: const Color(0xFFF3F7F8),
+        backgroundColor: AnrColors.ocean,
+        foregroundColor: const Color(0xFFF3F8FF),
         textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
       ),
     ),
@@ -607,8 +607,11 @@ class StatusPill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
         decoration: BoxDecoration(
-          color: good ? AnrColors.upSoft : const Color(0xFFE8EEF3),
+          color: good ? AnrColors.cyanSoft : const Color(0xFFE8EFF7),
           borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: good ? const Color(0x441565C0) : const Color(0x200F3466),
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -617,7 +620,7 @@ class StatusPill extends StatelessWidget {
               width: 7,
               height: 7,
               decoration: BoxDecoration(
-                color: good ? AnrColors.up : AnrColors.muted,
+                color: good ? AnrColors.blue : AnrColors.muted,
                 shape: BoxShape.circle,
               ),
             ),
@@ -627,7 +630,7 @@ class StatusPill extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
-                color: good ? AnrColors.up : AnrColors.ink,
+                color: good ? AnrColors.ocean : AnrColors.ink,
               ),
             ),
           ],

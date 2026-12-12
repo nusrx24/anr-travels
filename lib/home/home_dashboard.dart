@@ -199,11 +199,9 @@ class HomeDashboard extends StatelessWidget {
     return LayoutBuilder(builder: (context, box) {
       final wide = box.maxWidth >= 1000;
       final hero = _HeroCard(
-        next: snapshot.departures.isEmpty ? null : snapshot.departures.first,
-        now: snapshot.now,
+        departures: snapshot.departures,
         canBook: access.can(StaffAccess.createBookings),
         canFind: access.can(StaffAccess.viewBookings),
-        wide: wide,
         onBookSeats: onBookSeats,
         onFindBooking: onFindBooking,
       );
@@ -360,8 +358,9 @@ class _Greeting extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
                 decoration: BoxDecoration(
-                  color: AnrColors.tileMint,
+                  color: AnrColors.tileSky,
                   borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: const Color(0x331565C0)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -370,7 +369,7 @@ class _Greeting extends StatelessWidget {
                       width: 7,
                       height: 7,
                       decoration: const BoxDecoration(
-                        color: AnrColors.ink,
+                        color: AnrColors.blue,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -380,7 +379,7 @@ class _Greeting extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
-                        color: AnrColors.ink,
+                        color: AnrColors.navy,
                       ),
                     ),
                   ],
@@ -417,155 +416,192 @@ class _Greeting extends StatelessWidget {
   }
 }
 
-/// Navy-to-blue card with the two main actions and the next departure.
+/// Royal ANR Cobalt card with primary dispatch actions & overall open seat pulse
+/// (never duplicates the individual Next Departures rows beside it).
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.next, required this.now,
-      required this.canBook, required this.canFind,
-      required this.onBookSeats, required this.onFindBooking,
-      required this.wide});
-  final HomeDeparture? next;
-  final DateTime now;
+  const _HeroCard({
+    required this.departures,
+    required this.canBook,
+    required this.canFind,
+    required this.onBookSeats,
+    required this.onFindBooking,
+  });
+  final List<HomeDeparture> departures;
   final bool canBook;
   final bool canFind;
   final VoidCallback onBookSeats;
   final VoidCallback onFindBooking;
-  final bool wide;
 
-  Widget _heroButton(Widget button) => wide ? button
-      : Expanded(child: FittedBox(fit: BoxFit.scaleDown, child: button));
+  Widget _heroButton(Widget button) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: button,
+      );
 
   @override
   Widget build(BuildContext context) {
-    final n = next;
+    final openCount = departures.length;
+    final totalSeats = departures.fold<int>(0, (s, d) => s + d.total);
+    final totalFree = departures.fold<int>(0, (s, d) => s + d.available);
+    final totalBooked = (totalSeats - totalFree).clamp(0, totalSeats);
+    final occupancy =
+        totalSeats > 0 ? (totalBooked / totalSeats).clamp(0.0, 1.0) : 0.0;
+
     return Semantics(
       container: true,
       child: Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(24),
           gradient: const LinearGradient(
-            colors: [AnrColors.ocean, AnrColors.navyLight],
+            colors: [
+              AnrColors.navy,
+              AnrColors.ocean,
+              Color(0xFF1A5CB8),
+            ],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
+          border: Border.all(color: const Color(0x5538BDF8), width: 1.2),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x360F2940),
-              blurRadius: 28,
+              color: Color(0x450A2240),
+              blurRadius: 30,
               spreadRadius: -8,
-              offset: Offset(0, 14),
+              offset: Offset(0, 16),
             ),
           ],
         ),
         child: Stack(
           children: [
             const Positioned(
-              right: -26,
-              top: -34,
+              right: -24,
+              top: -32,
               child: ExcludeSemantics(
                 child: Icon(
                   Icons.directions_bus_filled,
-                  size: 136,
-                  color: Color(0x12FFFFFF),
+                  size: 144,
+                  color: Color(0x1638BDF8),
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(22),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'BOOKINGS DESK',
-                    style: TextStyle(
-                      color: AnrColors.tileSky,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.4,
-                    ),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'BOOKINGS DESK',
+                          style: TextStyle(
+                            color: Color(0xFF7DD3FC),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.5,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0x2838BDF8),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: const Color(0x5538BDF8)),
+                        ),
+                        child: Text(
+                          openCount == 0
+                              ? 'Standby'
+                              : '$openCount open ${openCount == 1 ? 'trip' : 'trips'}',
+                          style: const TextStyle(
+                            color: Color(0xFFE0F2FE),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   const Text(
                     'Book a seat or find a passenger in seconds.',
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: 20,
-                      height: 1.25,
+                      fontSize: 21,
+                      height: 1.24,
                       fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
                     ),
                   ),
-                  if (n != null) ...[
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0x1FFFFFFF),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0x2EFFFFFF)),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: AnrColors.tileMint,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(
-                              Icons.departure_board,
-                              color: AnrColors.ink,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Next departure · ${_dayWord(n.departure, now)} '
-                                  '${sriLankaClock(n.departure)}',
-                                  style: const TextStyle(
-                                    color: Color(0xFFD6E6F4),
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  n.route,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            '${n.available} of ${n.total}\nseats free',
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(
-                              color: AnrColors.tileSky,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                   const SizedBox(height: 16),
-                  Row(
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0x1EFFFFFF),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0x337DD3FC)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                openCount == 0
+                                    ? 'No open departures scheduled yet'
+                                    : '$totalFree of $totalSeats seats open across $openCount ${openCount == 1 ? 'trip' : 'trips'}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (totalSeats > 0) ...[
+                              const SizedBox(width: 10),
+                              Text(
+                                '${(occupancy * 100).round()}% booked',
+                                style: const TextStyle(
+                                  color: Color(0xFF7DD3FC),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 9),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            value: occupancy,
+                            minHeight: 7,
+                            backgroundColor: const Color(0x28FFFFFF),
+                            color: const Color(0xFF38BDF8),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
                     children: [
                       if (canBook)
                         _heroButton(
                           FilledButton.icon(
                             onPressed: onBookSeats,
                             style: FilledButton.styleFrom(
-                              backgroundColor: AnrColors.tileSky,
-                              foregroundColor: AnrColors.ink,
+                              backgroundColor: const Color(0xFFBAE6FD),
+                              foregroundColor: AnrColors.navy,
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 16),
                             ),
@@ -573,15 +609,14 @@ class _HeroCard extends StatelessWidget {
                             label: const Text('Book seats'),
                           ),
                         ),
-                      if (canBook && canFind) const SizedBox(width: 10),
                       if (canFind)
                         _heroButton(
                           OutlinedButton.icon(
                             onPressed: onFindBooking,
                             style: OutlinedButton.styleFrom(
-                              backgroundColor: const Color(0x1CFFFFFF),
+                              backgroundColor: const Color(0x1EFFFFFF),
                               foregroundColor: Colors.white,
-                              side: const BorderSide(color: Color(0x55FFFFFF)),
+                              side: const BorderSide(color: Color(0x557DD3FC)),
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 16),
                             ),
@@ -686,7 +721,7 @@ class _TodaySection extends StatelessWidget {
                 detail: '${u.mode == 'test' ? 'Test sends today. ' : ''}'
                     'This month: ${u.monthMessages} messages, '
                     '${u.monthParts} SMS parts',
-                tileColor: Colors.white,
+                tileColor: const Color(0xFFD5E9FF),
                 visual: _StatVisual.bars,
               )
             : const _StatTile(
@@ -694,29 +729,38 @@ class _TodaySection extends StatelessWidget {
                 label: 'Text messages',
                 value: 'Simulated',
                 detail: 'Nothing is sent to passengers',
-                tileColor: Colors.white,
+                tileColor: Color(0xFFD5E9FF),
                 visual: _StatVisual.bars,
               ),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       LayoutBuilder(builder: (context, box) {
-        final cols = box.maxWidth >= 1060
+        final cols = box.maxWidth >= 960
             ? tiles.length.clamp(1, 5)
-            : box.maxWidth >= 680
+            : box.maxWidth >= 660
                 ? tiles.length.clamp(1, 3)
                 : 2;
-        final w = ((box.maxWidth - 14 * (cols - 1)) / cols).floorToDouble();
-        return Wrap(
-          spacing: 14,
-          runSpacing: 14,
+        final rows = <List<Widget>>[];
+        for (var i = 0; i < tiles.length; i += cols) {
+          rows.add(tiles.sublist(i, (i + cols).clamp(0, tiles.length)));
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final (i, t) in tiles.indexed)
-              SizedBox(
-                width: cols == 2 && i == tiles.length - 1 && tiles.length.isOdd
-                    ? box.maxWidth
-                    : w,
-                child: t,
+            for (var r = 0; r < rows.length; r++) ...[
+              if (r > 0) const SizedBox(height: 14),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var c = 0; c < rows[r].length; c++) ...[
+                      if (c > 0) const SizedBox(width: 14),
+                      Expanded(child: rows[r][c]),
+                    ],
+                  ],
+                ),
               ),
+            ],
           ],
         );
       }),
@@ -764,21 +808,30 @@ class _StatTile extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(icon, size: 15, color: AnrColors.muted),
-                  const SizedBox(width: 6),
+                  Container(
+                    width: 26,
+                    height: 26,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0x66FFFFFF),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, size: 15, color: AnrColors.ocean),
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       label,
                       style: const TextStyle(
-                        color: AnrColors.muted,
+                        color: AnrColors.ocean,
                         fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 11),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -795,7 +848,7 @@ class _StatTile extends StatelessWidget {
                               fontSize: 23,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.5,
-                              color: AnrColors.ink,
+                              color: AnrColors.navy,
                             ),
                           ),
                         ),
@@ -805,7 +858,7 @@ class _StatTile extends StatelessWidget {
                           style: const TextStyle(
                             color: AnrColors.muted,
                             fontSize: 12,
-                            fontWeight: FontWeight.w500,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
@@ -832,7 +885,7 @@ class _MiniChartPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()
-      ..color = AnrColors.ink.withValues(alpha: 0.72)
+      ..color = AnrColors.blue.withValues(alpha: 0.78)
       ..strokeCap = StrokeCap.round;
     switch (kind) {
       case _StatVisual.bars:
@@ -845,14 +898,15 @@ class _MiniChartPainter extends CustomPainter {
             const Radius.circular(3),
           );
           p.color = i == 2
-              ? AnrColors.ink
-              : AnrColors.ink.withValues(alpha: 0.28);
+              ? AnrColors.ocean
+              : AnrColors.blue.withValues(alpha: 0.34);
           canvas.drawRRect(r, p);
         }
       case _StatVisual.spark:
         p
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2;
+          ..strokeWidth = 2.4
+          ..color = AnrColors.blue;
         final path = Path()
           ..moveTo(2, size.height * 0.8)
           ..quadraticBezierTo(size.width * 0.35, size.height * 0.25,
@@ -862,8 +916,8 @@ class _MiniChartPainter extends CustomPainter {
         canvas.drawPath(path, p);
         canvas.drawCircle(
           Offset(size.width - 4, size.height * 0.18),
-          2.6,
-          Paint()..color = AnrColors.ink,
+          2.8,
+          Paint()..color = AnrColors.ocean,
         );
       case _StatVisual.ring:
         final center = Offset(size.width / 2, size.height / 2);
@@ -871,7 +925,7 @@ class _MiniChartPainter extends CustomPainter {
         p
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3.2
-          ..color = AnrColors.ink.withValues(alpha: 0.15);
+          ..color = AnrColors.blue.withValues(alpha: 0.18);
         canvas.drawCircle(center, r, p);
         p.color = AnrColors.blue;
         canvas.drawArc(
@@ -887,8 +941,8 @@ class _MiniChartPainter extends CustomPainter {
           final x = 4.0 + i * 7;
           final h = size.height * hs[i];
           p.color = i == hs.length - 1
-              ? AnrColors.ink
-              : AnrColors.ink.withValues(alpha: 0.3);
+              ? AnrColors.ocean
+              : AnrColors.blue.withValues(alpha: 0.36);
           canvas.drawRRect(
             RRect.fromRectAndRadius(
               Rect.fromLTWH(x, size.height - h, 4, h),
@@ -1086,11 +1140,13 @@ class _DepartureCard extends StatelessWidget {
             ])),
             const SizedBox(width: 8),
             if (canBook && d.hold == null)
-              FilledButton.tonal(
+              FilledButton(
                 onPressed: onOpen,
                 style: FilledButton.styleFrom(
-                    minimumSize: const Size(64, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 14)),
+                    backgroundColor: AnrColors.blue,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(68, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 16)),
                 child: const Text('Book'),
               )
             else

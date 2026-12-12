@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import '../common/anr_theme.dart';
 import '../common/browser_url.dart';
 import '../history/booking_history.dart';
 import '../staff/staff_access.dart';
@@ -23,32 +24,222 @@ class MessageTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = message;
-    final colors = Theme.of(context).colorScheme;
-    final problem = m.status == 'failed' || m.status == 'unknown';
-    return Card(child: ListTile(
-      leading: Icon(switch (m.status) {
-        'accepted' || 'delivered' => Icons.mark_email_read_outlined,
-        'failed' => Icons.error_outline,
-        'unknown' => Icons.help_outline,
-        'skipped' => Icons.block,
-        _ => Icons.schedule_send_outlined,
-      }, color: problem ? colors.error : null),
-      title: Text('${m.kindLabel} · ${m.statusLabel}'),
-      subtitle: Text([
-        if (showBooking) 'Booking ${m.shortRef}',
-        'To ${m.recipient} · ${m.timeLabel}',
-        m.explanation,
-        if (m.requestedByName != null) 'Resend asked by ${m.requestedByName}',
-      ].where((s) => s.isNotEmpty).join('\n')),
-      isThreeLine: true,
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () async {
-        await showDialog<void>(context: context,
-            builder: (_) => MessageDetailsDialog(message: m));
-        onChanged?.call();
-      },
-    ));
+    final visual = _messageVisual(m);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: const Color(0xEBFFFFFF),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: visual.border, width: 1.15),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () async {
+            await showDialog<void>(
+              context: context,
+              builder: (_) => MessageDetailsDialog(message: m),
+            );
+            onChanged?.call();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: visual.bg,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(visual.icon, color: visual.fg, size: 20),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 5,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            m.kindLabel,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: AnrColors.ink,
+                              letterSpacing: -0.15,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: visual.bg,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 6.5,
+                                  height: 6.5,
+                                  decoration: BoxDecoration(
+                                    color: visual.fg,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    m.statusLabel,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: visual.fg,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (showBooking && m.shortRef.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AnrColors.tileIce,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                'Booking ${m.shortRef}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AnrColors.ocean,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        'To ${m.recipient} · ${m.timeLabel}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AnrColors.muted,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if (m.explanation.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          m.explanation,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.35,
+                            color: m.status == 'failed'
+                                ? AnrColors.down
+                                : m.status == 'unknown'
+                                    ? AnrColors.warn
+                                    : AnrColors.faint,
+                            fontWeight: m.status == 'failed' ||
+                                    m.status == 'unknown'
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                      if (m.requestedByName != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Resend asked by ${m.requestedByName}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AnrColors.blue,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Padding(
+                  padding: EdgeInsets.only(top: 9),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: AnrColors.faint,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
+}
+
+({IconData icon, Color fg, Color bg, Color border}) _messageVisual(
+    SmsMessage m) {
+  if (m.status == 'accepted' || m.status == 'delivered') {
+    if (m.simulated) {
+      return (
+        icon: Icons.mark_chat_read_outlined,
+        fg: AnrColors.ocean,
+        bg: AnrColors.tileIce,
+        border: AnrColors.glassRim,
+      );
+    }
+    return (
+      icon: Icons.mark_email_read_outlined,
+      fg: AnrColors.up,
+      bg: AnrColors.upSoft,
+      border: const Color(0x551B5E4A),
+    );
+  }
+  if (m.status == 'failed') {
+    return (
+      icon: Icons.error_outline_rounded,
+      fg: AnrColors.down,
+      bg: AnrColors.downSoft,
+      border: const Color(0x4CB1412A),
+    );
+  }
+  if (m.status == 'unknown' || m.awaitingApproval) {
+    return (
+      icon: m.awaitingApproval
+          ? Icons.verified_user_outlined
+          : Icons.help_outline_rounded,
+      fg: AnrColors.warn,
+      bg: AnrColors.warnSoft,
+      border: const Color(0x4C85580A),
+    );
+  }
+  if (m.status == 'skipped') {
+    return (
+      icon: Icons.block_rounded,
+      fg: AnrColors.muted,
+      bg: AnrColors.well,
+      border: AnrColors.line,
+    );
+  }
+  return (
+    icon: Icons.schedule_send_outlined,
+    fg: AnrColors.blue,
+    bg: AnrColors.cyanSoft,
+    border: AnrColors.glassRim,
+  );
 }
 
 /// The exact text with its length estimate, every attempt, any review, and

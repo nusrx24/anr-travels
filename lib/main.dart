@@ -449,107 +449,118 @@ class _MainScreenState extends State<MainScreen> {
     await _launchFeature(visible[selected].name);
   }
 
-  Widget _topPillNav(bool wide) {
-    final tabs = [
-      (0, 'Home', Icons.home_outlined, Icons.home),
-      (1, 'Trips', Icons.directions_bus_outlined, Icons.directions_bus),
-      (2, 'Bookings', Icons.confirmation_number_outlined, Icons.confirmation_number),
-      (3, 'More', Icons.grid_view_outlined, Icons.grid_view_rounded),
-    ];
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AnrColors.glass,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AnrColors.glassRim, width: 1.1),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x141C3C52),
-            blurRadius: 20,
-            offset: Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (idx, label, icon, activeIcon) in tabs)
-            _TopNavPillButton(
-              label: label,
-              icon: selectedIndex == idx ? activeIcon : icon,
-              selected: selectedIndex == idx,
-              onTap: () => selectDestination(idx),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _desktopLeftDock(StaffAccess access) {
-    final quickTools = [
+  Widget _desktopSidebar({
+    required StaffAccess access,
+    required bool expanded,
+  }) {
+    final visibleTools = [
       for (final f in features)
         if (featureVisible(f.name, access)) f,
-    ].take(6).toList();
+    ];
+    final coreTabs = [
+      (0, 'Home', Icons.home_outlined, Icons.home_rounded),
+      (1, 'Trips', Icons.directions_bus_outlined, Icons.directions_bus_rounded),
+      (
+        2,
+        'Bookings',
+        Icons.confirmation_number_outlined,
+        Icons.confirmation_number_rounded,
+      ),
+    ];
 
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 16, right: 6),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 16),
+      child: Align(
+        alignment: Alignment.topCenter,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          width: expanded ? 228 : 68,
+          height: double.infinity,
           decoration: BoxDecoration(
-            color: AnrColors.navy,
-            borderRadius: BorderRadius.circular(999),
+            gradient: const LinearGradient(
+              colors: [AnrColors.ocean, AnrColors.navy],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: const Color(0x4038BDF8), width: 1.1),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x400A141E),
-                blurRadius: 24,
-                offset: Offset(0, 12),
+                color: Color(0x3D0A2240),
+                blurRadius: 28,
+                spreadRadius: -6,
+                offset: Offset(0, 14),
               ),
             ],
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final f in quickTools)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Tooltip(
-                    message: f.name,
-                    waitDuration: const Duration(milliseconds: 180),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: () => _launchFeature(f.name),
-                      child: SizedBox(
-                        width: 42,
-                        height: 42,
-                        child: Icon(f.icon,
-                            color: const Color(0xD6FFFFFF), size: 20),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.symmetric(
+                horizontal: expanded ? 12 : 8,
+                vertical: 14,
+              ),
+              child: Column(
+                crossAxisAlignment: expanded
+                    ? CrossAxisAlignment.stretch
+                    : CrossAxisAlignment.center,
+                children: [
+                  if (expanded)
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(10, 2, 10, 8),
+                      child: Text(
+                        'WORKSPACE',
+                        style: TextStyle(
+                          color: AnrColors.tileSky,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.2,
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 6),
-                child: SizedBox(
-                  width: 22,
-                  child: Divider(color: Color(0x28FFFFFF), height: 1),
-                ),
+                  for (final (idx, label, icon, activeIcon) in coreTabs)
+                    _SidebarItem(
+                      label: label,
+                      icon: selectedIndex == idx ? activeIcon : icon,
+                      selected: selectedIndex == idx,
+                      expanded: expanded,
+                      onTap: () => selectDestination(idx),
+                    ),
+                  if (visibleTools.isNotEmpty) ...[
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: expanded ? 8 : 10,
+                        vertical: 12,
+                      ),
+                      child: const Divider(
+                        color: Color(0x289AC8FA),
+                        height: 1,
+                      ),
+                    ),
+                    if (expanded)
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(10, 0, 10, 8),
+                        child: Text(
+                          'OPERATIONS',
+                          style: TextStyle(
+                            color: AnrColors.tileSky,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ),
+                    for (final f in visibleTools)
+                      _SidebarItem(
+                        label: f.name,
+                        icon: f.icon,
+                        selected: false,
+                        expanded: expanded,
+                        onTap: () => _launchFeature(f.name),
+                      ),
+                  ],
+                ],
               ),
-              Tooltip(
-                message: 'All tools & settings',
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: openMore,
-                  child: const SizedBox(
-                    width: 42,
-                    height: 42,
-                    child: Icon(Icons.apps_rounded,
-                        color: AnrColors.tileMint, size: 20),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -558,9 +569,9 @@ class _MainScreenState extends State<MainScreen> {
 
   Widget _mobileFloatingDock() {
     final items = [
-      (0, 'Home', Icons.home_outlined, Icons.home),
-      (1, 'Trips', Icons.directions_bus_outlined, Icons.directions_bus),
-      (2, 'Bookings', Icons.confirmation_number_outlined, Icons.confirmation_number),
+      (0, 'Home', Icons.home_outlined, Icons.home_rounded),
+      (1, 'Trips', Icons.directions_bus_outlined, Icons.directions_bus_rounded),
+      (2, 'Bookings', Icons.confirmation_number_outlined, Icons.confirmation_number_rounded),
       (3, 'More', Icons.grid_view_outlined, Icons.grid_view_rounded),
     ];
     return SafeArea(
@@ -571,11 +582,16 @@ class _MainScreenState extends State<MainScreen> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             decoration: BoxDecoration(
-              color: AnrColors.navy,
+              gradient: const LinearGradient(
+                colors: [AnrColors.ocean, AnrColors.navy],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
               borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: const Color(0x4038BDF8)),
               boxShadow: const [
                 BoxShadow(
-                  color: Color(0x450A141E),
+                  color: Color(0x450A2240),
                   blurRadius: 24,
                   offset: Offset(0, 12),
                 ),
@@ -601,7 +617,9 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final wide = screenW >= 900;
+    final expandedSidebar = screenW >= 1160;
     final access = StaffAccess.of(context);
     final displayName = access.name.isEmpty ? 'Staff' : access.name;
 
@@ -610,7 +628,7 @@ class _MainScreenState extends State<MainScreen> {
         backgroundColor: Colors.transparent,
         extendBody: !wide,
         appBar: PreferredSize(
-          preferredSize: Size.fromHeight(wide ? 72 : 64),
+          preferredSize: Size.fromHeight(wide ? 70 : 64),
           child: SafeArea(
             bottom: false,
             child: Padding(
@@ -632,10 +650,13 @@ class _MainScreenState extends State<MainScreen> {
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(13),
+                            border: Border.all(
+                              color: const Color(0x441565C0),
+                            ),
                             boxShadow: const [
                               BoxShadow(
-                                color: Color(0x1A173F5F),
-                                blurRadius: 10,
+                                color: Color(0x221565C0),
+                                blurRadius: 12,
                                 offset: Offset(0, 4),
                               ),
                             ],
@@ -670,12 +691,7 @@ class _MainScreenState extends State<MainScreen> {
                       ],
                     ),
                   ),
-                  if (wide)
-                    Expanded(
-                      child: Center(child: _topPillNav(wide)),
-                    )
-                  else
-                    const Spacer(),
+                  const Spacer(),
                   if (!isProductionBuild)
                     Container(
                       margin: const EdgeInsets.only(right: 8),
@@ -703,14 +719,21 @@ class _MainScreenState extends State<MainScreen> {
                   Container(
                     padding: const EdgeInsets.fromLTRB(5, 4, 10, 4),
                     decoration: BoxDecoration(
-                      color: AnrColors.glass,
+                      color: AnrColors.glassStrong,
                       borderRadius: BorderRadius.circular(999),
                       border: Border.all(color: AnrColors.glassRim),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x140F3466),
+                          blurRadius: 14,
+                          offset: Offset(0, 4),
+                        ),
+                      ],
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        CorbelAvatar(name: displayName, size: 30, seed: 206),
+                        CorbelAvatar(name: displayName, size: 30, seed: 212),
                         if (wide) ...[
                           const SizedBox(width: 8),
                           Text(
@@ -735,12 +758,19 @@ class _MainScreenState extends State<MainScreen> {
                         width: 40,
                         height: 40,
                         decoration: BoxDecoration(
-                          color: AnrColors.glass,
+                          color: AnrColors.glassStrong,
                           shape: BoxShape.circle,
                           border: Border.all(color: AnrColors.glassRim),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x140F3466),
+                              blurRadius: 14,
+                              offset: Offset(0, 4),
+                            ),
+                          ],
                         ),
                         child: const Icon(Icons.logout_rounded,
-                            size: 18, color: AnrColors.ink),
+                            size: 18, color: AnrColors.ocean),
                       ),
                     ),
                   ),
@@ -751,7 +781,8 @@ class _MainScreenState extends State<MainScreen> {
         ),
         body: Row(
           children: [
-            if (wide) _desktopLeftDock(access),
+            if (wide)
+              _desktopSidebar(access: access, expanded: expandedSidebar),
             Expanded(
               child: Padding(
                 padding: EdgeInsets.only(bottom: wide ? 0 : 72),
@@ -794,51 +825,100 @@ class _MainScreenState extends State<MainScreen> {
   }
 }
 
-class _TopNavPillButton extends StatelessWidget {
-  const _TopNavPillButton({
+class _SidebarItem extends StatelessWidget {
+  const _SidebarItem({
     required this.label,
     required this.icon,
     required this.selected,
+    required this.expanded,
     required this.onTap,
   });
 
   final String label;
   final IconData icon;
   final bool selected;
+  final bool expanded;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) {
+    final pill = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(expanded ? 14 : 999),
         onTap: onTap,
+        hoverColor: const Color(0x1C38BDF8),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
+          duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          padding: expanded
+              ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+              : const EdgeInsets.all(10),
+          margin: const EdgeInsets.symmetric(vertical: 2),
           decoration: BoxDecoration(
-            color: selected ? AnrColors.navy : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
+            gradient: selected
+                ? const LinearGradient(
+                    colors: [AnrColors.tileSky, AnrColors.tileMint],
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                  )
+                : null,
+            borderRadius: BorderRadius.circular(expanded ? 14 : 999),
+            boxShadow: selected
+                ? const [
+                    BoxShadow(
+                      color: Color(0x4038BDF8),
+                      blurRadius: 12,
+                      offset: Offset(0, 4),
+                    ),
+                  ]
+                : null,
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: selected ? Colors.white : AnrColors.muted,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? const Color(0xFFF3F7F8) : AnrColors.ink,
+          child: expanded
+              ? Row(
+                  children: [
+                    Icon(
+                      icon,
+                      size: 19,
+                      color: selected
+                          ? AnrColors.navy
+                          : const Color(0xE0E6F2FF),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                          color: selected
+                              ? AnrColors.navy
+                              : const Color(0xEBEBF4FF),
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : Icon(
+                  icon,
+                  size: 20,
+                  color:
+                      selected ? AnrColors.navy : const Color(0xE0E6F2FF),
                 ),
-              ),
-            ],
-          ),
         ),
-      );
+      ),
+    );
+    return expanded
+        ? pill
+        : Tooltip(
+            message: label,
+            waitDuration: const Duration(milliseconds: 160),
+            child: pill,
+          );
+  }
 }
 
 class _MobileDockItem extends StatelessWidget {
@@ -873,7 +953,7 @@ class _MobileDockItem extends StatelessWidget {
                 Icon(
                   icon,
                   size: 20,
-                  color: selected ? AnrColors.tileMint : Colors.white70,
+                  color: selected ? AnrColors.tileSky : Colors.white70,
                 ),
                 const SizedBox(height: 2),
                 Text(
