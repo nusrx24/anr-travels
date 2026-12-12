@@ -166,143 +166,167 @@ class _PassengerListScreenState extends State<PassengerListScreen> {
       ),
       body: loading && trip == null
           ? const Center(child: CircularProgressIndicator())
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 820),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                  children: [
-                    if (trip != null)
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          gradient: const LinearGradient(
-                            colors: [AnrColors.navy, AnrColors.navyLight],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
+          : LayoutBuilder(builder: (context, box) {
+              final wide = box.maxWidth >= 980;
+              final twoCol = box.maxWidth >= 1040;
+              final maxW = wide ? 1240.0 : 760.0;
+              final hPad = wide ? 28.0 : 16.0;
+              final innerWidth = box.maxWidth.clamp(0, maxW) - (hPad * 2);
+              final cardWidth =
+                  twoCol ? ((innerWidth - 16) / 2).floorToDouble() : null;
+              return Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: maxW),
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(hPad, 20, hPad, 32),
+                    children: [
+                      if (trip != null)
+                        Container(
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(18),
+                            gradient: const LinearGradient(
+                              colors: [AnrColors.navy, AnrColors.navyLight],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
                           ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${route['name'] ?? 'Trip'}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Departs ${formatTimestamp(trip!['departureAt'])} · '
-                              '${bus['registration'] ?? ''}',
-                              style: const TextStyle(color: Color(0xFFD6E2F0)),
-                            ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 16,
-                              runSpacing: 6,
-                              children: [
-                                Text(
-                                  'Boarded: $boardedSeats / $totalSeats seats',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${route['name'] ?? 'Trip'}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
                                 ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Departs ${formatTimestamp(trip!['departureAt'])} · '
+                                '${bus['registration'] ?? ''}',
+                                style:
+                                    const TextStyle(color: Color(0xFFD6E2F0)),
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 18,
+                                runSpacing: 6,
+                                children: [
+                                  Text(
+                                    'Boarded: $boardedSeats / $totalSeats seats',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Balance to collect: '
+                                    '${formatMoney(balanceDueTotal)}',
+                                    style: const TextStyle(
+                                      color: AnrColors.cyan,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (lastSynced != null) ...[
+                                const SizedBox(height: 6),
                                 Text(
-                                  'Balance to collect: '
-                                  '${formatMoney(balanceDueTotal)}',
+                                  'Last synced: '
+                                  '${formatSriLankaDateTime(lastSynced!)} '
+                                  '(Sri Lankan time)',
                                   style: const TextStyle(
-                                    color: AnrColors.cyan,
-                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFFB7C7DB),
+                                    fontSize: 12,
                                   ),
                                 ),
                               ],
+                            ],
+                          ),
+                        ),
+                      const SizedBox(height: 14),
+                      if (error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            error!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
                             ),
-                            if (lastSynced != null) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                'Last synced: '
-                                '${formatSriLankaDateTime(lastSynced!)} '
-                                '(Sri Lankan time)',
-                                style: const TextStyle(
-                                  color: Color(0xFFB7C7DB),
-                                  fontSize: 12,
-                                ),
+                          ),
+                        ),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 10,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SegmentedButton<_PassengerSort>(
+                            segments: const [
+                              ButtonSegment(
+                                value: _PassengerSort.boardingStand,
+                                label: Text('By stand & time'),
+                                icon: Icon(Icons.schedule_outlined, size: 18),
+                              ),
+                              ButtonSegment(
+                                value: _PassengerSort.seatNumber,
+                                label: Text('By seat'),
+                                icon: Icon(Icons.event_seat_outlined, size: 18),
                               ),
                             ],
-                          ],
-                        ),
-                      ),
-                    const SizedBox(height: 12),
-                    if (error != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Text(
-                          error!,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
+                            selected: {sort},
+                            onSelectionChanged: (v) =>
+                                setState(() => sort = v.first),
                           ),
-                        ),
-                      ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        SegmentedButton<_PassengerSort>(
-                          segments: const [
-                            ButtonSegment(
-                              value: _PassengerSort.boardingStand,
-                              label: Text('By stand & time'),
-                              icon: Icon(Icons.schedule_outlined, size: 18),
-                            ),
-                            ButtonSegment(
-                              value: _PassengerSort.seatNumber,
-                              label: Text('By seat'),
-                              icon: Icon(Icons.event_seat_outlined, size: 18),
-                            ),
-                          ],
-                          selected: {sort},
-                          onSelectionChanged: (v) =>
-                              setState(() => sort = v.first),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        for (final (f, label) in const [
-                          (_PassengerFilter.all, 'All'),
-                          (_PassengerFilter.notBoarded, 'Not boarded'),
-                          (_PassengerFilter.boarded, 'Boarded'),
-                          (_PassengerFilter.balanceDue, 'Balance due'),
-                        ])
-                          ChoiceChip(
-                            label: Text(label),
-                            selected: filter == f,
-                            onSelected: (_) => setState(() => filter = f),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              for (final (f, label) in const [
+                                (_PassengerFilter.all, 'All'),
+                                (_PassengerFilter.notBoarded, 'Not boarded'),
+                                (_PassengerFilter.boarded, 'Boarded'),
+                                (_PassengerFilter.balanceDue, 'Balance due'),
+                              ])
+                                ChoiceChip(
+                                  label: Text(label),
+                                  selected: filter == f,
+                                  onSelected: (_) =>
+                                      setState(() => filter = f),
+                                ),
+                            ],
                           ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (items.isEmpty)
-                      const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(20),
-                          child: Text('No passengers match this filter.'),
-                        ),
+                        ],
                       ),
-                    for (final b in items) _passengerCard(b),
-                  ],
+                      const SizedBox(height: 14),
+                      if (items.isEmpty)
+                        const Card(
+                          child: Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Text('No passengers match this filter.'),
+                          ),
+                        )
+                      else if (cardWidth != null)
+                        Wrap(
+                          spacing: 16,
+                          runSpacing: 12,
+                          children: [
+                            for (final b in items)
+                              SizedBox(
+                                width: cardWidth,
+                                child: _passengerCard(b),
+                              ),
+                          ],
+                        )
+                      else
+                        for (final b in items) _passengerCard(b),
+                    ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            }),
     );
   }
 
