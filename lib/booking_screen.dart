@@ -671,211 +671,427 @@ class _BookingScreenState extends State<BookingScreen> {
         StaffAccess.of(context).deny(StaffAccess.createBookings);
     final t = trip;
     final active = bookings.where((b) => b.isConfirmed).length;
-    return PopScope(
-      canPop: !busy,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const BarTitle('Passenger bookings'),
-          actions: [
-            FilledButton.tonalIcon(
-              onPressed: busy ? null : openPassengerList,
-              style: FilledButton.styleFrom(
-                backgroundColor: AnrColors.tileSky,
-                foregroundColor: AnrColors.ink,
-                minimumSize: const Size(48, 40),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+    return CorbelBackdrop(
+      child: PopScope(
+        canPop: !busy,
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            title: const BarTitle('Passenger bookings'),
+            actions: [
+              FilledButton.tonalIcon(
+                onPressed: busy ? null : openPassengerList,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AnrColors.tileSky,
+                  foregroundColor: AnrColors.ink,
+                  minimumSize: const Size(48, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                icon: const Icon(Icons.fact_check_outlined, size: 18),
+                label: const Text('Passenger list'),
               ),
-              icon: const Icon(Icons.fact_check_outlined, size: 18),
-              label: const Text('Passenger list'),
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              onPressed: busy || loading ? null : load,
-              icon: const Icon(Icons.refresh), tooltip: 'Refresh bookings',
-            ),
-          ],
-        ),
-        body: loading && t == null
-            ? const Center(child: CircularProgressIndicator())
-            : LayoutBuilder(builder: (context, box) {
-                // Desktop: seat map and passenger details side by side.
-                final wide = box.maxWidth >= 980;
-                final map = seatMapCard(locked);
-                final panel = bookingPanel(locked, createDenied);
-                return Center(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: wide ? 1200 : 720),
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                      children: [
-                        if (t != null) tripHeader(t),
-                        const SizedBox(height: 14),
-                        if (wide)
-                          Row(crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                            Expanded(child: map),
-                            const SizedBox(width: 16),
-                            SizedBox(width: 420, child: panel),
-                          ])
-                        else ...[
-                          map,
-                          const SizedBox(height: 14),
-                          panel,
+              const SizedBox(width: 4),
+              IconButton(
+                onPressed: busy || loading ? null : load,
+                icon: const Icon(Icons.refresh), tooltip: 'Refresh bookings',
+              ),
+            ],
+          ),
+          body: loading && t == null
+              ? const Center(child: CircularProgressIndicator())
+              : LayoutBuilder(builder: (context, box) {
+                  // Desktop: seat map and passenger details side by side.
+                  final wide = box.maxWidth >= 980;
+                  final map = seatMapCard(locked);
+                  final panel = bookingPanel(locked, createDenied);
+                  final maxW = wide ? 1360.0 : 720.0;
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxW),
+                      child: ListView(
+                        padding: EdgeInsets.fromLTRB(
+                            wide ? 24 : 16, 12, wide ? 24 : 16, 40),
+                        children: [
+                          if (t != null) tripHeader(t),
+                          const SizedBox(height: 16),
+                          if (wide)
+                            Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: map),
+                                  const SizedBox(width: 18),
+                                  SizedBox(width: 430, child: panel),
+                                ])
+                          else ...[
+                            map,
+                            const SizedBox(height: 14),
+                            panel,
+                          ],
+                          const SizedBox(height: 26),
+                          Text(
+                              'Bookings on this trip: $active active, '
+                              '${bookings.length - active} cancelled',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleLarge
+                                  ?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: AnrColors.navy)),
+                          const SizedBox(height: 10),
+                          if (unreadable > 0)
+                            Text(
+                                '$unreadable booking record(s) could not be '
+                                'read and are not shown. Report this.',
+                                style: TextStyle(
+                                    color:
+                                        Theme.of(context).colorScheme.error)),
+                          if (bookings.isEmpty) const Text('No bookings yet.'),
+                          if (wide)
+                            Wrap(spacing: 14, runSpacing: 12, children: [
+                              for (final b in bookings)
+                                SizedBox(
+                                    width: ((box.maxWidth.clamp(0, 1360) -
+                                                48 -
+                                                14) /
+                                            2)
+                                        .floorToDouble(),
+                                    child: bookingCard(b, locked)),
+                            ])
+                          else
+                            for (final b in bookings) bookingCard(b, locked),
                         ],
-                        const SizedBox(height: 24),
-                        Text('Bookings on this trip: $active active, '
-                            '${bookings.length - active} cancelled',
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(fontWeight: FontWeight.w800,
-                                    color: AnrColors.navy)),
-                        const SizedBox(height: 6),
-                        if (unreadable > 0)
-                          Text('$unreadable booking record(s) could not be '
-                              'read and are not shown. Report this.',
-                              style: TextStyle(color: Theme.of(context)
-                                  .colorScheme.error)),
-                        if (bookings.isEmpty)
-                          const Text('No bookings yet.'),
-                        if (wide)
-                          Wrap(spacing: 14, runSpacing: 2, children: [
-                            for (final b in bookings)
-                              SizedBox(width: (box.maxWidth.clamp(0, 1200) -
-                                  32 - 14) / 2, child: bookingCard(b, locked)),
-                          ])
-                        else
-                          for (final b in bookings) bookingCard(b, locked),
-                      ],
+                      ),
                     ),
-                  ),
-                );
-              }),
+                  );
+                }),
+        ),
       ),
     );
   }
 
-  /// Route, departure, bus and fare on a navy card, with free seats.
+  /// Route, departure, bus and fare on a Deep Ocean Corbel card.
   Widget tripHeader(Map<String, dynamic> t) {
     final route = t['route'] is Map ? t['route'] as Map : const {};
     final bus = t['bus'] is Map ? t['bus'] as Map : const {};
     final total = cells.where((n) => n > 0).length;
     final available = total - reserved.length;
-    const light = TextStyle(color: Color(0xFFD6E2F0));
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        gradient: const LinearGradient(colors: [AnrColors.navy,
-          AnrColors.navyLight], begin: Alignment.topLeft,
-            end: Alignment.bottomRight),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('${route['name'] ?? 'Route'}', style: const TextStyle(
-            color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 4),
-        Text('Departs ${formatTimestamp(t['departureAt'])} '
-            '(Sri Lankan time)', style: light),
-        Text('${bus['registration'] ?? ''} · '
-            '${bus['isAc'] == true ? 'AC' : 'Non-AC'} · '
-            'Fare per seat ${formatMoney(fareMinor)}', style: light),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(child: Text('$available of $total seats available',
-              style: const TextStyle(color: Colors.white,
-                  fontWeight: FontWeight.w700))),
-        ]),
-        if (total > 0)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: ExcludeSemantics(child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: (total - available) / total, minHeight: 7,
-                color: AnrColors.cyan,
-                backgroundColor: const Color(0x33FFFFFF),
+    const light = TextStyle(color: Color(0xFFD6E6F4));
+    return CorbelTile(
+      color: AnrColors.ocean,
+      dark: true,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${route['name'] ?? 'Route'}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 23,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Departs ${formatTimestamp(t['departureAt'])} '
+                      '(Sri Lankan time)',
+                      style: light,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${bus['registration'] ?? ''} · '
+                      '${bus['isAc'] == true ? 'AC' : 'Non-AC'} · '
+                      'Fare ${formatMoney(fareMinor)} per seat',
+                      style: light,
+                    ),
+                  ],
+                ),
               ),
-            )),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0x22FFFFFF),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: const Color(0x33FFFFFF)),
+                ),
+                child: Text(
+                  '$available / $total seats free',
+                  style: const TextStyle(
+                    color: AnrColors.tileMint,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                  ),
+                ),
+              ),
+            ],
           ),
-      ]),
+          if (total > 0) ...[
+            const SizedBox(height: 14),
+            ExcludeSemantics(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: (total - available) / total,
+                  minHeight: 7,
+                  color: AnrColors.tileSky,
+                  backgroundColor: const Color(0x28FFFFFF),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
-  /// The bus seen from above: front (driver) at the top, the saved layout
-  /// and seat numbers unchanged, aisles shown as lanes.
+  /// Luxury top-down coach seat map inside a Corbel glass pane.
   Widget seatMapCard(bool locked) {
     final rows = cells.length ~/ 6;
-    // Leave out edge columns that hold no seat in any row (the saved
-    // positions of every seat and aisle stay the same).
     bool used(int c) => List.generate(rows, (r) => cells[r * 6 + c])
         .any((n) => n > 0);
     final usedCols = [for (var c = 0; c < 6; c++) if (used(c)) c];
     final first = usedCols.isEmpty ? 0 : usedCols.first;
     final last = usedCols.isEmpty ? 5 : usedCols.last;
-    // An aisle: a column with no seat except, perhaps, in the back row.
     bool aisle(int c) => rows > 1 && List.generate(rows - 1,
         (r) => cells[r * 6 + c]).every((n) => n == 0);
-    return Card(
-      margin: EdgeInsets.zero,
-      // Each text stays its own item for screen readers (a Card would
-      // merge them into one long label).
-      semanticContainer: false,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+    final availableCount =
+        cells.where((n) => n > 0).length - reserved.length;
+    return CorbelGlassPane(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-          Text('Choose seats', style: Theme.of(context).textTheme.titleLarge
-              ?.copyWith(fontWeight: FontWeight.w800, color: AnrColors.navy)),
-          const SizedBox(height: 10),
-          const SeatLegend(),
-          const SizedBox(height: 6),
-          const Text('Availability is checked again when you confirm.',
-              style: TextStyle(color: AnrColors.muted)),
-          const SizedBox(height: 14),
-          Center(child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF7F9FC),
-                borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(40), bottom: Radius.circular(16)),
-                border: Border.all(color: const Color(0xFFCAD5E2), width: 1.5),
-              ),
-              child: Column(children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(12, 6, 6, 10),
-                  child: Row(children: [
-                    Text('FRONT OF BUS ↑', style: TextStyle(
-                        fontWeight: FontWeight.w800, color: AnrColors.navy,
-                        letterSpacing: 1)),
-                    Spacer(),
-                    DriverMarker(),
-                  ]),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Choose seats',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: AnrColors.navy,
+                          ),
+                    ),
+                    const Text(
+                      'Tap an available seat to select, or tap a booked seat to see passenger info.',
+                      style: TextStyle(color: AnrColors.muted, fontSize: 12.5),
+                    ),
+                  ],
                 ),
-                for (var row = 0; row < rows; row++)
-                  Row(children: [
-                    for (var col = first; col <= last; col++)
-                      Expanded(child: Container(
-                        color: aisle(col) ? const Color(0xFFEAEFF6) : null,
-                        padding: const EdgeInsets.all(3),
-                        child: seat(cells[row * 6 + col], locked),
-                      )),
-                  ]),
-                const SizedBox(height: 8),
-                const Text('BACK OF BUS', style: TextStyle(
-                    color: AnrColors.muted, fontWeight: FontWeight.w700,
-                    letterSpacing: 1)),
-              ]),
+              ),
+              if (selected.isNotEmpty)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AnrColors.tileSky,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${selected.length} selected',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      color: AnrColors.ink,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const SeatLegend(),
+          const SizedBox(height: 18),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF3F7FB),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(42),
+                    bottom: Radius.circular(24),
+                  ),
+                  border: Border.all(
+                      color: const Color(0xFF9CB4CC), width: 2),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x20173F5F),
+                      blurRadius: 28,
+                      spreadRadius: -8,
+                      offset: Offset(0, 14),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    // Deep Ocean Windshield Canopy
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [AnrColors.ocean, AnrColors.navyLight],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.arrow_upward_rounded,
+                                  size: 14, color: AnrColors.tileSky),
+                              SizedBox(width: 5),
+                              Text(
+                                'FRONT · WINDSHIELD',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.2,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            '$availableCount Free',
+                            style: const TextStyle(
+                              color: AnrColors.tileMint,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    // Cockpit & Entry Door Deck
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFE7EFF7),
+                        border: Border(
+                          bottom:
+                              BorderSide(color: Color(0xFFD0DCE8), width: 1.2),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(8),
+                              border:
+                                  Border.all(color: const Color(0xFFC6D5E4)),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.sensor_door_outlined,
+                                    size: 15, color: AnrColors.ocean),
+                                SizedBox(width: 4),
+                                Text(
+                                  'DOOR',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: AnrColors.ocean,
+                                    letterSpacing: 0.7,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Spacer(),
+                          const DriverMarker(),
+                        ],
+                      ),
+                    ),
+                    // Coach Interior Grid
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      child: Column(
+                        children: [
+                          for (var row = 0; row < rows; row++)
+                            Row(
+                              children: [
+                                for (var col = first; col <= last; col++)
+                                  Expanded(
+                                    child: Container(
+                                      decoration: aisle(col)
+                                          ? const BoxDecoration(
+                                              color: Color(0xFFE3ECF5),
+                                            )
+                                          : null,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 3.5, vertical: 4),
+                                      child: seat(cells[row * 6 + col], locked,
+                                          isAisle: aisle(col)),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
+                    // Rear Coach Bumper
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFE7EFF7),
+                        border: Border(
+                          top: BorderSide(color: Color(0xFFD0DCE8)),
+                        ),
+                      ),
+                      child: const Center(
+                        child: Text(
+                          'BACK OF BUS',
+                          style: TextStyle(
+                            color: AnrColors.muted,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.4,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          )),
-          const SizedBox(height: 8),
+          ),
+          const SizedBox(height: 10),
           if (!canBook && closedReason.isNotEmpty)
             Text(closedReason,
                 style: const TextStyle(fontWeight: FontWeight.w600)),
           if (bookingPause != null)
-            Semantics(liveRegion: true, child: Text(bookingPause!,
-                style: TextStyle(fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.error))),
-        ]),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                bookingPause!,
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -885,15 +1101,9 @@ class _BookingScreenState extends State<BookingScreen> {
   Widget bookingPanel(bool locked, String? createDenied) {
     final colors = Theme.of(context).colorScheme;
     final seats = selected.toList()..sort();
-    return Card(
-      margin: EdgeInsets.zero,
-      // Each text stays its own item for screen readers (a Card would
-      // merge them into one long label).
-      semanticContainer: false,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+    return CorbelGlassPane(
+      padding: const EdgeInsets.all(20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('New booking', style: Theme.of(context).textTheme.titleLarge
               ?.copyWith(fontWeight: FontWeight.w800, color: AnrColors.navy)),
           const SizedBox(height: 8),
@@ -1122,7 +1332,6 @@ class _BookingScreenState extends State<BookingScreen> {
             ),
           ],
         ]),
-      ),
     );
   }
 
@@ -1272,52 +1481,85 @@ class _BookingScreenState extends State<BookingScreen> {
     );
   }
 
-  Widget seat(int number, bool locked) {
-    if (number == 0) return const SizedBox(height: 60);
+  Booking? _bookingForSeat(int number) {
+    for (final b in bookings) {
+      if (b.isConfirmed && b.seats.contains(number)) return b;
+    }
+    return null;
+  }
+
+  void _inspectBookedSeat(int number) {
+    final b = _bookingForSeat(number);
+    if (b == null) return;
+    final label = number.toString().padLeft(2, '0');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            'Seat $label · ${b.passengerName} (${b.phone}) · '
+            '${b.boardingSummary ?? 'Ref ${b.shortRef}'}',
+          ),
+        ),
+      );
+  }
+
+  Widget seat(int number, bool locked, {bool isAisle = false}) {
+    if (number == 0) {
+      return SizedBox(
+        height: 66,
+        child: isAisle
+            ? Center(
+                child: Container(
+                  width: 2,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFC9D7E6),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              )
+            : null,
+      );
+    }
     final booked = reserved.contains(number);
     final chosen = selected.contains(number);
     final label = number.toString().padLeft(2, '0');
     final state = booked ? 'booked' : chosen ? 'selected' : 'available';
-    // Booked seats: a small M/F marker for staff (not when unspecified).
     final gender = booked ? reservedGender[number] ?? 'unspecified'
         : 'unspecified';
     final marker = seatGenderMarker(gender);
+    final canTapFree = !(locked || booked || !canCreate(context));
+    final holder = booked ? _bookingForSeat(number) : null;
+    final tip = holder == null
+        ? 'Seat $label · $state'
+        : 'Seat $label · ${holder.passengerName} · ${holder.boardingSummary ?? holder.phone}';
+
     return Semantics(
       label: 'Seat $label, $state'
-          '${marker == null ? '' : ', ${seatGenderLabel(gender)
-              .toLowerCase()} passenger'}',
+          '${marker == null ? '' : ', ${seatGenderLabel(gender).toLowerCase()} passenger'}',
       button: true,
       selected: chosen,
       excludeSemantics: true,
-      onTap: locked || booked || !canCreate(context) ? null : () => toggle(number),
-      child: SizedBox(
-        height: 60,
-        child: OutlinedButton(
-          style: seatStyle(booked: booked, chosen: chosen),
-          onPressed: locked || booked || !canCreate(context)
-              ? null : () => toggle(number),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-            // The M/F marker sits beside the lock, never over it.
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(booked ? Icons.lock_outline : chosen ? Icons.check_circle
-                  : Icons.event_seat_outlined, size: 18),
-              if (marker != null) ...[
-                const SizedBox(width: 3),
-                GenderMarker(marker),
-              ],
-            ]),
-            Text(label, style: TextStyle(fontSize: 16,
-                fontWeight: chosen ? FontWeight.w800 : FontWeight.w700)),
-          ]),
+      onTap: canTapFree ? () => toggle(number) : null,
+      child: Tooltip(
+        message: tip,
+        waitDuration: const Duration(milliseconds: 220),
+        child: _CoachSeat(
+          label: label,
+          booked: booked,
+          chosen: chosen,
+          disabled: locked || (!booked && !canCreate(context)),
+          genderMarker: marker,
+          onTap: canTapFree
+              ? () => toggle(number)
+              : (booked ? () => _inspectBookedSeat(number) : null),
         ),
       ),
     );
   }
 
   void toggle(int number) => setState(() {
-        // A removed seat's gender is dropped: choosing it again starts at
-        // "Not specified", and no other seat's value moves.
         if (!selected.add(number)) {
           selected.remove(number);
           genders.forget(number);
@@ -1325,22 +1567,198 @@ class _BookingScreenState extends State<BookingScreen> {
       });
 }
 
-/// One look for each seat state, also used by the legend. Never colour
-/// alone: available = seat icon, selected = check, booked = lock.
-ButtonStyle seatStyle({required bool booked, required bool chosen}) =>
-    OutlinedButton.styleFrom(
-      padding: EdgeInsets.zero,
-      minimumSize: const Size(44, 52),
-      backgroundColor: booked ? AnrColors.seatBooked
-          : chosen ? AnrColors.seatSelected : AnrColors.seatAvailable,
-      foregroundColor: AnrColors.navy,
-      disabledForegroundColor: AnrColors.muted,
-      side: BorderSide(
-          color: booked ? const Color(0xFFB4C0CF)
-              : chosen ? AnrColors.navy : AnrColors.navyLight,
-          width: chosen ? 2.5 : 1.2),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+/// Top-down luxury coach seat with ergonomic headrest pillow, contoured
+/// cushion, armrests, hover lift, and clear available/selected/booked states.
+class _CoachSeat extends StatefulWidget {
+  const _CoachSeat({
+    required this.label,
+    required this.booked,
+    required this.chosen,
+    required this.disabled,
+    required this.genderMarker,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool booked;
+  final bool chosen;
+  final bool disabled;
+  final String? genderMarker;
+  final VoidCallback? onTap;
+
+  @override
+  State<_CoachSeat> createState() => _CoachSeatState();
+}
+
+class _CoachSeatState extends State<_CoachSeat> {
+  bool hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final booked = widget.booked;
+    final chosen = widget.chosen;
+
+    final List<Color> cushionColors = booked
+        ? const [Color(0xFFDEE5EE), Color(0xFFD0D9E4)]
+        : chosen
+            ? const [AnrColors.ocean, AnrColors.blue]
+            : hovered
+                ? const [Color(0xFFF3F9FF), Color(0xFFE1F0FC)]
+                : const [Colors.white, Color(0xFFF4F8FC)];
+
+    final Color borderColor = booked
+        ? const Color(0xFFB8C4D4)
+        : chosen
+            ? AnrColors.ink
+            : hovered
+                ? AnrColors.blue
+                : const Color(0xFFB5C7DA);
+
+    final Color headrestColor = booked
+        ? const Color(0xFFBFCAD8)
+        : chosen
+            ? AnrColors.tileSky
+            : hovered
+                ? const Color(0xFFCDE5F8)
+                : const Color(0xFFDFEAF4);
+
+    final Color armColor = booked
+        ? const Color(0xFFC5CFD9)
+        : chosen
+            ? AnrColors.navyLight
+            : const Color(0xFFCEDAE7);
+
+    final Color numColor = booked
+        ? AnrColors.muted
+        : chosen
+            ? Colors.white
+            : AnrColors.ink;
+
+    return MouseRegion(
+      cursor: widget.onTap != null
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => hovered = true),
+      onExit: (_) => setState(() => hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+          height: 66,
+          transform: Matrix4.translationValues(0, hovered && !booked ? -2 : 0, 0),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // Left & right armrests
+              Positioned(
+                left: 0,
+                top: 22,
+                bottom: 8,
+                width: 4.5,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: armColor,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 0,
+                top: 22,
+                bottom: 8,
+                width: 4.5,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: armColor,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
+              // Main contoured seat cushion
+              Positioned.fill(
+                left: 2.5,
+                right: 2.5,
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: cushionColors,
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                    ),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(13),
+                      bottom: Radius.circular(10),
+                    ),
+                    border: Border.all(
+                      color: borderColor,
+                      width: chosen ? 2 : 1.3,
+                    ),
+                    boxShadow: booked
+                        ? null
+                        : [
+                            BoxShadow(
+                              color: chosen
+                                  ? const Color(0x3D173F5F)
+                                  : const Color(0x16173F5F),
+                              blurRadius: chosen ? 10 : 6,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                  ),
+                  child: Column(
+                    children: [
+                      // Headrest cushion pillow
+                      Container(
+                        height: 11,
+                        margin: const EdgeInsets.fromLTRB(6, 4, 6, 0),
+                        decoration: BoxDecoration(
+                          color: headrestColor,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (booked)
+                                const Icon(Icons.lock_outline,
+                                    size: 13, color: AnrColors.muted)
+                              else if (chosen)
+                                const Icon(Icons.check_circle_rounded,
+                                    size: 14, color: AnrColors.tileMint),
+                              Text(
+                                widget.label,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  height: 1.15,
+                                  fontWeight: FontWeight.w800,
+                                  color: numColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // Gender badge for booked seats (M / F)
+              if (widget.genderMarker != null)
+                Positioned(
+                  top: -3,
+                  right: 0,
+                  child: GenderMarker(widget.genderMarker!),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
+  }
+}
 
 /// "M" or "F" on a booked seat (passenger gender, staff information only).
 class GenderMarker extends StatelessWidget {
@@ -1348,32 +1766,74 @@ class GenderMarker extends StatelessWidget {
   final String letter;
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: 18, height: 18,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: AnrColors.navy,
-            borderRadius: BorderRadius.circular(5)),
-        child: Text(letter, textScaler: TextScaler.noScaling,
-            style: const TextStyle(color: Colors.white, fontSize: 11.5,
-                fontWeight: FontWeight.w800, height: 1)),
-      );
+  Widget build(BuildContext context) {
+    final isFemale = letter == 'F';
+    return Container(
+      width: 19,
+      height: 19,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: isFemale ? const Color(0xFF9C2E63) : AnrColors.ocean,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Colors.white, width: 1.3),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x28000000),
+            blurRadius: 3,
+            offset: Offset(0, 1),
+          ),
+        ],
+      ),
+      child: Text(
+        letter,
+        textScaler: TextScaler.noScaling,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w800,
+          height: 1,
+        ),
+      ),
+    );
+  }
 }
 
-/// The driver's position at the front of the bus.
+/// The driver's cockpit at the front of the coach.
 class DriverMarker extends StatelessWidget {
   const DriverMarker({super.key});
 
   @override
   Widget build(BuildContext context) => Semantics(
         label: 'Driver',
-        child: const ExcludeSemantics(child: Row(mainAxisSize: MainAxisSize.min,
-            children: [
-          Text('Driver', style: TextStyle(color: AnrColors.muted,
-              fontWeight: FontWeight.w700)),
-          SizedBox(width: 6),
-          SizedBox.square(dimension: 28,
-              child: CustomPaint(painter: _SteeringWheelPainter())),
-        ])),
+        child: ExcludeSemantics(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: const Color(0xFFC6D5E4)),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'DRIVER',
+                  style: TextStyle(
+                    color: AnrColors.ocean,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+                SizedBox(width: 6),
+                SizedBox.square(
+                  dimension: 22,
+                  child: CustomPaint(painter: _SteeringWheelPainter()),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
 }
 
@@ -1385,13 +1845,13 @@ class _SteeringWheelPainter extends CustomPainter {
     final c = size.center(Offset.zero);
     final r = size.width / 2 - 2;
     final pen = Paint()
-      ..color = AnrColors.navy
+      ..color = AnrColors.ocean
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.6;
+      ..strokeWidth = 2.4;
     canvas.drawCircle(c, r, pen);
     for (final angle in [math.pi / 2, math.pi * 7 / 6, -math.pi / 6]) {
-      canvas.drawLine(c, c + Offset(math.cos(angle), math.sin(angle)) * r,
-          pen);
+      canvas.drawLine(
+          c, c + Offset(math.cos(angle), math.sin(angle)) * r, pen);
     }
     canvas.drawCircle(c, r * 0.3, pen..style = PaintingStyle.fill);
   }
@@ -1400,47 +1860,105 @@ class _SteeringWheelPainter extends CustomPainter {
   bool shouldRepaint(_SteeringWheelPainter old) => false;
 }
 
-/// Legend for the seat map (screen readers read it as text).
+/// Legend for the luxury coach seat map.
 class SeatLegend extends StatelessWidget {
   const SeatLegend({super.key});
 
   @override
   Widget build(BuildContext context) {
-    Widget item(String text, IconData icon, {bool booked = false,
-        bool chosen = false}) => Row(mainAxisSize: MainAxisSize.min,
-        children: [
-      ExcludeSemantics(child: Container(
-        width: 30, height: 30,
-        decoration: ShapeDecoration(
-          color: booked ? AnrColors.seatBooked
-              : chosen ? AnrColors.seatSelected : AnrColors.seatAvailable,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: BorderSide(color: booked ? const Color(0xFFB4C0CF)
-                : chosen ? AnrColors.navy : AnrColors.navyLight,
-                width: chosen ? 2.5 : 1.2),
-          ),
+    Widget swatch(String label,
+        {bool booked = false, bool chosen = false}) =>
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExcludeSemantics(
+              child: Container(
+                width: 26,
+                height: 28,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: booked
+                        ? const [Color(0xFFDEE5EE), Color(0xFFD0D9E4)]
+                        : chosen
+                            ? const [AnrColors.ocean, AnrColors.blue]
+                            : const [Colors.white, Color(0xFFF4F8FC)],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(
+                    color: booked
+                        ? const Color(0xFFB8C4D4)
+                        : chosen
+                            ? AnrColors.ink
+                            : const Color(0xFFB5C7DA),
+                    width: chosen ? 1.8 : 1.2,
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      height: 5,
+                      margin: const EdgeInsets.fromLTRB(4, 2.5, 4, 0),
+                      decoration: BoxDecoration(
+                        color: booked
+                            ? const Color(0xFFBFCAD8)
+                            : chosen
+                                ? AnrColors.tileSky
+                                : const Color(0xFFDFEAF4),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: Icon(
+                          booked
+                              ? Icons.lock_outline
+                              : chosen
+                                  ? Icons.check_circle_rounded
+                                  : Icons.event_seat_outlined,
+                          size: 12,
+                          color: booked
+                              ? AnrColors.muted
+                              : chosen
+                                  ? AnrColors.tileMint
+                                  : AnrColors.ink,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(label,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w600, fontSize: 13)),
+          ],
+        );
+
+    return Wrap(
+      spacing: 16,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        swatch('Available'),
+        swatch('Selected', chosen: true),
+        swatch('Booked', booked: true),
+        const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExcludeSemantics(child: GenderMarker('M')),
+            SizedBox(width: 3),
+            ExcludeSemantics(child: GenderMarker('F')),
+            SizedBox(width: 6),
+            Text(
+              'Male / female passenger',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+            ),
+          ],
         ),
-        child: Icon(icon, size: 16,
-            color: booked ? AnrColors.muted : AnrColors.navy),
-      )),
-      const SizedBox(width: 6),
-      Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
-    ]);
-    return Wrap(spacing: 18, runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center, children: [
-      item('Available', Icons.event_seat_outlined),
-      item('Selected', Icons.check_circle, chosen: true),
-      item('Booked', Icons.lock_outline, booked: true),
-      // The text wraps on small phones and large text sizes.
-      const Row(mainAxisSize: MainAxisSize.min, children: [
-        ExcludeSemantics(child: GenderMarker('M')),
-        SizedBox(width: 3),
-        ExcludeSemantics(child: GenderMarker('F')),
-        SizedBox(width: 6),
-        Flexible(child: Text('Male / female passenger (booked seats)',
-            style: TextStyle(fontWeight: FontWeight.w600))),
-      ]),
-    ]);
+      ],
+    );
   }
 }
