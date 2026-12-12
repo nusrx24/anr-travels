@@ -677,14 +677,18 @@ class _BookingScreenState extends State<BookingScreen> {
         appBar: AppBar(
           title: const BarTitle('Passenger bookings'),
           actions: [
-            TextButton.icon(
+            FilledButton.tonalIcon(
               onPressed: busy ? null : openPassengerList,
-              icon: const Icon(Icons.fact_check_outlined, color: Colors.white),
-              label: const Text(
-                'Passenger list',
-                style: TextStyle(color: Colors.white),
+              style: FilledButton.styleFrom(
+                backgroundColor: AnrColors.tileSky,
+                foregroundColor: AnrColors.ink,
+                minimumSize: const Size(48, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
               ),
+              icon: const Icon(Icons.fact_check_outlined, size: 18),
+              label: const Text('Passenger list'),
             ),
+            const SizedBox(width: 4),
             IconButton(
               onPressed: busy || loading ? null : load,
               icon: const Icon(Icons.refresh), tooltip: 'Refresh bookings',

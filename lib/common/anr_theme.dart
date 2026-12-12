@@ -156,13 +156,45 @@ ThemeData anrTheme() {
         borderSide: BorderSide(color: AnrColors.ink, width: 1.5),
       ),
     ),
-    chipTheme: const ChipThemeData(
-      backgroundColor: Color(0xB3FFFFFF),
-      selectedColor: AnrColors.navy,
-      secondarySelectedColor: AnrColors.navy,
-      side: BorderSide(color: Color(0x2414202A)),
-      shape: StadiumBorder(),
-      labelStyle: TextStyle(color: AnrColors.ink, fontWeight: FontWeight.w600),
+    chipTheme: ChipThemeData(
+      backgroundColor: const Color(0xCCFFFFFF),
+      selectedColor: AnrColors.tileSky,
+      secondarySelectedColor: AnrColors.tileSky,
+      checkmarkColor: AnrColors.ocean,
+      side: WidgetStateBorderSide.resolveWith(
+        (states) => BorderSide(
+          color: states.contains(WidgetState.selected)
+              ? AnrColors.blue
+              : const Color(0x2814202A),
+          width: states.contains(WidgetState.selected) ? 1.4 : 1,
+        ),
+      ),
+      shape: const StadiumBorder(),
+      labelStyle: WidgetStateTextStyle.resolveWith(
+        (states) => TextStyle(
+          color: AnrColors.ink,
+          fontWeight: states.contains(WidgetState.selected)
+              ? FontWeight.w700
+              : FontWeight.w600,
+        ),
+      ),
+      secondaryLabelStyle: const TextStyle(
+        color: AnrColors.ink,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? AnrColors.tileSky
+              : const Color(0xCCFFFFFF),
+        ),
+        foregroundColor: WidgetStateProperty.all(AnrColors.ink),
+        side: WidgetStateProperty.all(
+          const BorderSide(color: Color(0x2814202A)),
+        ),
+      ),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: AnrColors.navy,
