@@ -1021,13 +1021,17 @@ class _RouteStatTile extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 9),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.5,
-                color: AnrColors.navy,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.5,
+                  color: AnrColors.navy,
+                ),
               ),
             ),
             const SizedBox(height: 3),
@@ -2437,8 +2441,11 @@ class _DraftStopRow extends StatelessWidget {
           ),
           if (showEta) ...[
             const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
                   isFirst

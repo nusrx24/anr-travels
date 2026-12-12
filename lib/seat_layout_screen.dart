@@ -338,12 +338,12 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
     });
   }
 
-  Widget _buildCoachCell(int index) {
+  Widget _buildCoachCell(int index, {bool compact = false}) {
     final number = cells[index];
     final empty = number == 0;
 
     return Padding(
-      padding: const EdgeInsets.all(3.5),
+      padding: EdgeInsets.all(compact ? 2.0 : 3.5),
       child: Semantics(
         button: true,
         label: empty
@@ -352,7 +352,7 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
         child: Material(
           color: empty ? const Color(0x55FFFFFF) : Colors.white,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(compact ? 10 : 13),
             side: BorderSide(
               color: empty
                   ? const Color(0x451565C0)
@@ -364,29 +364,39 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
           child: InkWell(
             onTap: saving ? null : () => editCell(index),
             child: SizedBox(
-              height: 60,
+              height: compact ? 54 : 60,
               child: empty
-                  ? const Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.add_rounded,
-                            size: 16, color: AnrColors.faint),
-                        Text(
-                          'Gap',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: AnrColors.faint,
-                          ),
+                  ? const Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.add_rounded,
+                                size: 15, color: AnrColors.faint),
+                            Text(
+                              'Gap',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: AnrColors.faint,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     )
                   : Column(
                       children: [
                         // Subtle luxury headrest cap
                         Container(
-                          height: 8,
-                          margin: const EdgeInsets.fromLTRB(8, 5, 8, 0),
+                          height: compact ? 6 : 8,
+                          margin: EdgeInsets.fromLTRB(
+                            compact ? 5 : 8,
+                            4,
+                            compact ? 5 : 8,
+                            0,
+                          ),
                           decoration: BoxDecoration(
                             color: AnrColors.tileSky,
                             borderRadius: BorderRadius.circular(999),
@@ -394,12 +404,18 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
                         ),
                         Expanded(
                           child: Center(
-                            child: Text(
-                              number.toString().padLeft(2, '0'),
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: AnrColors.navy,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 2),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  number.toString().padLeft(2, '0'),
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: AnrColors.navy,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -413,15 +429,20 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
     );
   }
 
-  Widget _coachChassis() {
+  Widget _coachChassis({bool compact = false}) {
     final rowCount = cells.length ~/ 6;
     return CorbelGlassPane(
-      padding: const EdgeInsets.all(18),
+      padding: EdgeInsets.all(compact ? 10 : 18),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+            padding: EdgeInsets.fromLTRB(
+              compact ? 8 : 14,
+              14,
+              compact ? 8 : 14,
+              18,
+            ),
             decoration: BoxDecoration(
               color: const Color(0xFFF3F8FF),
               borderRadius: BorderRadius.circular(28),
@@ -531,8 +552,13 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
                   Row(
                     children: [
                       for (int col = 0; col < 6; col++) ...[
-                        if (col == 2) const SizedBox(width: 8),
-                        Expanded(child: _buildCoachCell(row * 6 + col)),
+                        if (col == 2) SizedBox(width: compact ? 5 : 8),
+                        Expanded(
+                          child: _buildCoachCell(
+                            row * 6 + col,
+                            compact: compact,
+                          ),
+                        ),
                       ],
                     ],
                   ),
@@ -863,7 +889,7 @@ class _SeatLayoutScreenState extends State<SeatLayoutScreen> {
                             else ...[
                               _controlPanel(showSaveInline: false),
                               const SizedBox(height: 16),
-                              _coachChassis(),
+                              _coachChassis(compact: true),
                             ],
                           ],
                         ),

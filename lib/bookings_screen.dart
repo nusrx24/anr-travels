@@ -1409,8 +1409,11 @@ class _BookingsScreenState extends State<BookingsScreen> {
                       style: const TextStyle(
                           fontSize: 12.5, color: AnrColors.muted)),
                 const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'Seats ${b.seats.join(', ')}',

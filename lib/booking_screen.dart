@@ -770,6 +770,8 @@ class _BookingScreenState extends State<BookingScreen> {
         StaffAccess.of(context).deny(StaffAccess.createBookings);
     final t = trip;
     final filtered = _filteredTripBookings();
+    final width = MediaQuery.sizeOf(context).width;
+    final compactAppBar = width < 640;
     return CorbelBackdrop(
       child: PopScope(
         canPop: !busy,
@@ -782,30 +784,40 @@ class _BookingScreenState extends State<BookingScreen> {
               if (t != null)
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
-                  child: OutlinedButton.icon(
-                    onPressed: () => _jumpToBookings(focusSearch: true),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    icon: const Icon(Icons.search_rounded, size: 17),
-                    label: Text(
-                      MediaQuery.sizeOf(context).width >= 640
-                          ? 'Find booking (${bookings.length})'
-                          : 'Find (${bookings.length})',
-                    ),
-                  ),
+                  child: compactAppBar
+                      ? IconButton(
+                          tooltip: 'Find booking (${bookings.length})',
+                          style: IconButton.styleFrom(
+                            backgroundColor: AnrColors.glassStrong,
+                            side: const BorderSide(color: AnrColors.line),
+                          ),
+                          onPressed: () =>
+                              _jumpToBookings(focusSearch: true),
+                          icon: const Icon(Icons.search_rounded, size: 20),
+                        )
+                      : OutlinedButton.icon(
+                          onPressed: () =>
+                              _jumpToBookings(focusSearch: true),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                          icon: const Icon(Icons.search_rounded, size: 17),
+                          label: Text('Find booking (${bookings.length})'),
+                        ),
                 ),
               FilledButton.tonalIcon(
                 onPressed: busy ? null : openPassengerList,
                 style: FilledButton.styleFrom(
                   backgroundColor: AnrColors.tileSky,
                   foregroundColor: AnrColors.ink,
-                  minimumSize: const Size(48, 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  minimumSize: const Size(44, 40),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compactAppBar ? 10 : 14,
+                  ),
                 ),
                 icon: const Icon(Icons.fact_check_outlined, size: 18),
-                label: const Text('Passenger list'),
+                label: Text(width < 430 ? 'List' : 'Passenger list'),
               ),
               const SizedBox(width: 4),
               IconButton(
@@ -874,7 +886,7 @@ class _BookingScreenState extends State<BookingScreen> {
     return Container(
       key: bookingsSectionKey,
       child: CorbelGlassPane(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.all(wide ? 20 : 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -888,19 +900,20 @@ class _BookingScreenState extends State<BookingScreen> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         const Text(
                           'Bookings on this trip',
                           style: TextStyle(
-                            fontSize: 21,
+                            fontSize: 20,
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.3,
                             color: AnrColors.navy,
                           ),
                         ),
-                        const SizedBox(width: 10),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
@@ -1262,8 +1275,9 @@ class _BookingScreenState extends State<BookingScreen> {
         (r) => cells[r * 6 + c]).every((n) => n == 0);
     final availableCount =
         cells.where((n) => n > 0).length - reserved.length;
+    final compactMap = MediaQuery.sizeOf(context).width < 520;
     return CorbelGlassPane(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(compactMap ? 12 : 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1420,7 +1434,12 @@ class _BookingScreenState extends State<BookingScreen> {
                     ),
                     // Coach Interior Grid
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      padding: EdgeInsets.fromLTRB(
+                        compactMap ? 6 : 12,
+                        10,
+                        compactMap ? 6 : 12,
+                        10,
+                      ),
                       child: Column(
                         children: [
                           for (var row = 0; row < rows; row++)
@@ -1434,8 +1453,9 @@ class _BookingScreenState extends State<BookingScreen> {
                                               color: Color(0xFFE3ECF5),
                                             )
                                           : null,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 3.5, vertical: 4),
+                                      padding: EdgeInsets.symmetric(
+                                          horizontal: compactMap ? 2 : 3.5,
+                                          vertical: 4),
                                       child: seat(cells[row * 6 + col], locked,
                                           isAisle: aisle(col)),
                                     ),
@@ -1497,8 +1517,9 @@ class _BookingScreenState extends State<BookingScreen> {
   Widget bookingPanel(bool locked, String? createDenied) {
     final colors = Theme.of(context).colorScheme;
     final seats = selected.toList()..sort();
+    final compactMap = MediaQuery.sizeOf(context).width < 520;
     return CorbelGlassPane(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(compactMap ? 12 : 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('New booking', style: Theme.of(context).textTheme.titleLarge
               ?.copyWith(fontWeight: FontWeight.w800, color: AnrColors.navy)),
@@ -2387,25 +2408,31 @@ class _CoachSeatState extends State<_CoachSeat> {
                       ),
                       Expanded(
                         child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (booked)
-                                const Icon(Icons.lock_outline,
-                                    size: 13, color: AnrColors.muted)
-                              else if (chosen)
-                                const Icon(Icons.check_circle_rounded,
-                                    size: 14, color: AnrColors.tileMint),
-                              Text(
-                                widget.label,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  height: 1.15,
-                                  fontWeight: FontWeight.w800,
-                                  color: numColor,
-                                ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (booked)
+                                    const Icon(Icons.lock_outline,
+                                        size: 13, color: AnrColors.muted)
+                                  else if (chosen)
+                                    const Icon(Icons.check_circle_rounded,
+                                        size: 14, color: AnrColors.tileMint),
+                                  Text(
+                                    widget.label,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      height: 1.15,
+                                      fontWeight: FontWeight.w800,
+                                      color: numColor,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -2749,12 +2776,16 @@ class _MoneyMiniCol extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 1),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              color: valueColor ?? AnrColors.navy,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: valueColor ?? AnrColors.navy,
+              ),
             ),
           ),
           if (sub != null)

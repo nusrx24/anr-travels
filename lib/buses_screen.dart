@@ -841,13 +841,17 @@ class _FleetStatTile extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 9),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.5,
-                color: AnrColors.navy,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.5,
+                  color: AnrColors.navy,
+                ),
               ),
             ),
             const SizedBox(height: 3),
@@ -989,7 +993,11 @@ class _FleetBusCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 11),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -1011,7 +1019,6 @@ class _FleetBusCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const Spacer(),
                   TextButton.icon(
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1666,28 +1673,40 @@ class _AddBusScreenState extends State<AddBusScreen> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _ClimateOptionCard(
-                                title: 'AC Coach',
-                                subtitle: 'Air-conditioned service',
-                                icon: Icons.ac_unit_rounded,
-                                selected: isAc,
-                                onTap: () => setState(() => isAc = true),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _ClimateOptionCard(
-                                title: 'Non-AC Coach',
-                                subtitle: 'Standard ventilation',
-                                icon: Icons.air_rounded,
-                                selected: !isAc,
-                                onTap: () => setState(() => isAc = false),
-                              ),
-                            ),
-                          ],
+                        LayoutBuilder(
+                          builder: (_, cBox) {
+                            final acCard = _ClimateOptionCard(
+                              title: 'AC Coach',
+                              subtitle: 'Air-conditioned service',
+                              icon: Icons.ac_unit_rounded,
+                              selected: isAc,
+                              onTap: () => setState(() => isAc = true),
+                            );
+                            final nonAcCard = _ClimateOptionCard(
+                              title: 'Non-AC Coach',
+                              subtitle: 'Standard ventilation',
+                              icon: Icons.air_rounded,
+                              selected: !isAc,
+                              onTap: () => setState(() => isAc = false),
+                            );
+                            if (cBox.maxWidth < 430) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  acCard,
+                                  const SizedBox(height: 10),
+                                  nonAcCard,
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Expanded(child: acCard),
+                                const SizedBox(width: 12),
+                                Expanded(child: nonAcCard),
+                              ],
+                            );
+                          },
                         ),
                         const SizedBox(height: 24),
                         FilledButton.icon(

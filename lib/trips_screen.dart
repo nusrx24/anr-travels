@@ -334,7 +334,11 @@ class _TripsScreenState extends State<TripsScreen> {
             child: OutlinedButton.icon(
               onPressed: loading || error != null ? null : addTrip,
               icon: const Icon(Icons.add),
-              label: const Text('Create trip draft'),
+              label: Text(
+                MediaQuery.sizeOf(context).width < 430
+                    ? 'New draft'
+                    : 'Create trip draft',
+              ),
             ),
           ),
       ]),

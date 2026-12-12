@@ -374,12 +374,14 @@ class _Greeting extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 7),
-                    Text(
-                      '${sriLankaDay(now)} · ${sriLankaClock(now)}',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: AnrColors.navy,
+                    Flexible(
+                      child: Text(
+                        '${sriLankaDay(now)} · ${sriLankaClock(now)}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AnrColors.navy,
+                        ),
                       ),
                     ),
                   ],
@@ -1102,74 +1104,115 @@ class _DepartureCard extends StatelessWidget {
       margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+        child: LayoutBuilder(builder: (context, cardBox) {
+          final stackAction = cardBox.maxWidth < 340;
+          final actionBtn = canBook && d.hold == null
+              ? FilledButton(
+                  onPressed: onOpen,
+                  style: FilledButton.styleFrom(
+                      backgroundColor: AnrColors.blue,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(68, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 16)),
+                  child: const Text('Book'),
+                )
+              : OutlinedButton(
+                  onPressed: onOpen,
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(64, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 14)),
+                  child: const Text('View'),
+                );
+
+          final infoCol = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-          Row(children: [
-            SizedBox(width: 70, child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(sriLankaClock(d.departure), style: const TextStyle(
-                  fontSize: 22, fontWeight: FontWeight.w800,
-                  color: AnrColors.navy)),
-              Text(_dayWord(d.departure, now), style: const TextStyle(
-                  color: AnrColors.muted, fontWeight: FontWeight.w700,
-                  fontSize: 12.5)),
-            ])),
-            Container(width: 1, height: 44, color: const Color(0xFFDDE4EE)),
-            const SizedBox(width: 12),
-            Expanded(child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(d.route, style: const TextStyle(fontSize: 16,
-                  fontWeight: FontWeight.w800, color: AnrColors.ink)),
-              Text('${d.bus} · ${d.isAc ? 'AC' : 'Non-AC'} · '
+              Text(d.route,
+                  style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AnrColors.ink)),
+              Text(
+                  '${d.bus} · ${d.isAc ? 'AC' : 'Non-AC'} · '
                   '${formatMoney(d.fareMinor)}',
-                  style: const TextStyle(color: AnrColors.muted,
-                      fontSize: 13)),
+                  style:
+                      const TextStyle(color: AnrColors.muted, fontSize: 13)),
               const SizedBox(height: 4),
-              // Count on its own line, bar below: fits small phones and
-              // large text.
               Text('${d.available} of ${d.total} seats free',
-                  style: const TextStyle(fontSize: 12.5,
-                      fontWeight: FontWeight.w700)),
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
-              ExcludeSemantics(child: ClipRRect(
+              ExcludeSemantics(
+                  child: ClipRRect(
                 borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(value: booked,
-                    minHeight: 6, color: AnrColors.blue,
+                child: LinearProgressIndicator(
+                    value: booked,
+                    minHeight: 6,
+                    color: AnrColors.blue,
                     backgroundColor: const Color(0xFFE1E8F1)),
               )),
-            ])),
-            const SizedBox(width: 8),
-            if (canBook && d.hold == null)
-              FilledButton(
-                onPressed: onOpen,
-                style: FilledButton.styleFrom(
-                    backgroundColor: AnrColors.blue,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(68, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 16)),
-                child: const Text('Book'),
-              )
-            else
-              OutlinedButton(
-                onPressed: onOpen,
-                style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(64, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 14)),
-                child: const Text('View'),
+            ],
+          );
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 68,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(sriLankaClock(d.departure),
+                              style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                  color: AnrColors.navy)),
+                        ),
+                        Text(_dayWord(d.departure, now),
+                            style: const TextStyle(
+                                color: AnrColors.muted,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5)),
+                      ],
+                    ),
+                  ),
+                  Container(
+                      width: 1, height: 44, color: const Color(0xFFDDE4EE)),
+                  const SizedBox(width: 12),
+                  Expanded(child: infoCol),
+                  if (!stackAction) ...[
+                    const SizedBox(width: 8),
+                    actionBtn,
+                  ],
+                ],
               ),
-          ]),
-          if (d.hold != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Row(children: [
-                Icon(Icons.warning_amber_rounded, size: 18, color: error),
-                const SizedBox(width: 6),
-                Expanded(child: Text('Bookings paused: ${d.hold}',
-                    style: TextStyle(color: error, fontSize: 13,
-                        fontWeight: FontWeight.w700))),
-              ]),
-            ),
-        ]),
+              if (stackAction) ...[
+                const SizedBox(height: 10),
+                SizedBox(width: double.infinity, child: actionBtn),
+              ],
+              if (d.hold != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(children: [
+                    Icon(Icons.warning_amber_rounded, size: 18, color: error),
+                    const SizedBox(width: 6),
+                    Expanded(
+                        child: Text('Bookings paused: ${d.hold}',
+                            style: TextStyle(
+                                color: error,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700))),
+                  ]),
+                ),
+            ],
+          );
+        }),
       ),
     );
   }

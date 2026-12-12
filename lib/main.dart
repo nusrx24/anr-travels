@@ -389,7 +389,7 @@ class _MainScreenState extends State<MainScreen> {
                             gridDelegate:
                                 const SliverGridDelegateWithMaxCrossAxisExtent(
                               maxCrossAxisExtent: 190,
-                              mainAxisExtent: 120,
+                              mainAxisExtent: 136,
                               crossAxisSpacing: 12,
                               mainAxisSpacing: 12,
                             ),
@@ -574,13 +574,14 @@ class _MainScreenState extends State<MainScreen> {
       (2, 'Bookings', Icons.confirmation_number_outlined, Icons.confirmation_number_rounded),
       (3, 'More', Icons.grid_view_outlined, Icons.grid_view_rounded),
     ];
+    final compactDock = MediaQuery.sizeOf(context).width < 380;
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         child: Center(
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 colors: [AnrColors.ocean, AnrColors.navy],
@@ -597,17 +598,21 @@ class _MainScreenState extends State<MainScreen> {
                 ),
               ],
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (idx, label, icon, activeIcon) in items)
-                  _MobileDockItem(
-                    label: label,
-                    icon: selectedIndex == idx ? activeIcon : icon,
-                    selected: selectedIndex == idx,
-                    onTap: () => selectDestination(idx),
-                  ),
-              ],
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (idx, label, icon, activeIcon) in items)
+                    _MobileDockItem(
+                      label: label,
+                      icon: selectedIndex == idx ? activeIcon : icon,
+                      selected: selectedIndex == idx,
+                      compact: compactDock,
+                      onTap: () => selectDestination(idx),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -639,59 +644,67 @@ class _MainScreenState extends State<MainScreen> {
               child: Row(
                 children: [
                   // Brand mark matched to ANR logo
-                  InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => selectDestination(0),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(13),
-                            border: Border.all(
-                              color: const Color(0x441565C0),
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x221565C0),
-                                blurRadius: 12,
-                                offset: Offset(0, 4),
+                  Flexible(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => selectDestination(0),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(13),
+                              border: Border.all(
+                                color: const Color(0x441565C0),
                               ),
-                            ],
-                          ),
-                          child: AnrLogo(size: wide ? 38 : 34),
-                        ),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Text(
-                              'ANR Travels',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.3,
-                                color: AnrColors.ink,
-                              ),
-                            ),
-                            if (wide)
-                              const Text(
-                                'Eravur · Bus Operations',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: AnrColors.muted,
-                                  fontWeight: FontWeight.w500,
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x221565C0),
+                                  blurRadius: 12,
+                                  offset: Offset(0, 4),
                                 ),
-                              ),
-                          ],
-                        ),
-                      ],
+                              ],
+                            ),
+                            child: AnrLogo(size: wide ? 38 : 34),
+                          ),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Text(
+                                  'ANR Travels',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.3,
+                                    color: AnrColors.ink,
+                                  ),
+                                ),
+                                if (wide)
+                                  const Text(
+                                    'Eravur · Bus Operations',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: AnrColors.muted,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  if (wide) const Spacer() else const SizedBox(width: 8),
                   if (!isProductionBuild)
                     Container(
                       margin: const EdgeInsets.only(right: 8),
@@ -926,12 +939,14 @@ class _MobileDockItem extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.selected,
+    required this.compact,
     required this.onTap,
   });
 
   final String label;
   final IconData icon;
   final bool selected;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
@@ -942,7 +957,10 @@ class _MobileDockItem extends StatelessWidget {
           onTap: onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 10 : 14,
+              vertical: 8,
+            ),
             decoration: BoxDecoration(
               color: selected ? const Color(0x22FFFFFF) : Colors.transparent,
               borderRadius: BorderRadius.circular(999),

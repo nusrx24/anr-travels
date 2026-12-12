@@ -956,8 +956,10 @@ class _MessageQueueScreenState extends State<MessageQueueScreen> {
           LayoutBuilder(
             builder: (context, box) {
               final stack = box.maxWidth < 560;
-              final titleBlock = Row(
-                mainAxisSize: MainAxisSize.min,
+              final titleBlock = Wrap(
+                spacing: 10,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Text(
                     'Outbox activity',
@@ -968,7 +970,6 @@ class _MessageQueueScreenState extends State<MessageQueueScreen> {
                       color: AnrColors.ink,
                     ),
                   ),
-                  const SizedBox(width: 10),
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
