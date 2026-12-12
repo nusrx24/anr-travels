@@ -1,47 +1,93 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../booking_screen.dart';
+import '../common/anr_theme.dart';
 import '../common/format.dart';
+import '../common/server.dart';
 import '../history/booking_history.dart';
 import '../staff/staff_access.dart';
+import 'report_charts.dart';
 import 'report_models.dart';
-import '../common/server.dart';
 
-/// Reports for people with "View reports". Figures are computed by Cloud
-/// Functions from the existing receipts and bookings; the server checks the
-/// permission again on every request.
-class ReportsScreen extends StatelessWidget {
+enum _Kind { cash, trips }
+
+/// Executive Corbel Ocean Blue reports workspace for staff with "View reports".
+///
+/// Figures come strictly from server-side Cloud Functions (`cashReport` and
+/// `tripReport`). Always distinguishes booking value from cash collected, and
+/// clearly notes that cash movement is not profit.
+class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
+
+  @override
+  State<ReportsScreen> createState() => _ReportsScreenState();
+}
+
+class _ReportsScreenState extends State<ReportsScreen> {
+  _Kind activeKind = _Kind.trips;
 
   @override
   Widget build(BuildContext context) {
     final access = StaffAccess.of(context);
     if (!access.can(StaffAccess.viewReports)) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Reports')),
-        body: Center(child: Text(access.deny(StaffAccess.viewReports)!)),
+      return CorbelBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            title: const Text('Reports'),
+          ),
+          body: Center(child: Text(access.deny(StaffAccess.viewReports)!)),
+        ),
       );
     }
-    return DefaultTabController(
-      length: 2,
+    final wideBar = MediaQuery.sizeOf(context).width >= 640;
+    final switcher = CorbelSegmented<_Kind>(
+      items: const [
+        (id: _Kind.cash, label: 'Cash movement'),
+        (id: _Kind.trips, label: 'Trips & occupancy'),
+      ],
+      value: activeKind,
+      onChanged: (k) => setState(() => activeKind = k),
+    );
+    return CorbelBackdrop(
       child: Scaffold(
+        backgroundColor: Colors.transparent,
         appBar: AppBar(
-          title: const Text('Reports'),
-          bottom: const TabBar(tabs: [
-            Tab(text: 'Cash movement'),
-            Tab(text: 'Trips'),
-          ]),
+          backgroundColor: Colors.transparent,
+          title: const BarTitle('Reports & Analytics'),
+          actions: [
+            if (wideBar)
+              Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: switcher,
+              ),
+          ],
         ),
-        body: const TabBarView(children: [
-          _ReportTab(kind: _Kind.cash),
-          _ReportTab(kind: _Kind.trips),
-        ]),
+        body: Column(
+          children: [
+            if (!wideBar)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Center(child: switcher),
+              ),
+            Expanded(
+              child: IndexedStack(
+                index: activeKind == _Kind.cash ? 0 : 1,
+                children: const [
+                  _ReportTab(kind: _Kind.cash),
+                  _ReportTab(kind: _Kind.trips),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
-
-enum _Kind { cash, trips }
 
 class _ReportTab extends StatefulWidget {
   const _ReportTab({required this.kind});
@@ -54,8 +100,9 @@ class _ReportTab extends StatefulWidget {
 class _ReportTabState extends State<_ReportTab>
     with AutomaticKeepAliveClientMixin {
   static const pageSize = 25;
-  late DateTime fromDay; // Sri Lankan calendar days, as UTC dates
+  late DateTime fromDay;
   late DateTime toDay;
+  String activePreset = '7d';
   String? tripId;
   List<QueryDocumentSnapshot<Map<String, dynamic>>> trips = [];
   bool loading = false;
@@ -69,12 +116,15 @@ class _ReportTabState extends State<_ReportTab>
   @override
   bool get wantKeepAlive => true;
 
+  DateTime get _todaySriLanka {
+    final now = toSriLanka(DateTime.now());
+    return DateTime.utc(now.year, now.month, now.day);
+  }
+
   @override
   void initState() {
     super.initState();
-    final now = toSriLanka(DateTime.now());
-    final today = DateTime.utc(now.year, now.month, now.day);
-    // Cash: the last 7 days. Trips: departures from today for 7 days.
+    final today = _todaySriLanka;
     fromDay = isCash ? today.subtract(const Duration(days: 6)) : today;
     toDay = isCash ? today : today.add(const Duration(days: 6));
     loadTrips();
@@ -83,12 +133,39 @@ class _ReportTabState extends State<_ReportTab>
 
   Future<void> loadTrips() async {
     try {
-      final snap = await FirebaseFirestore.instance.collection('trips')
-          .orderBy('departureAt', descending: true).limit(50).get();
+      final snap = await FirebaseFirestore.instance
+          .collection('trips')
+          .orderBy('departureAt', descending: true)
+          .limit(50)
+          .get();
       if (mounted) setState(() => trips = snap.docs);
     } catch (_) {
-      // The trip filter stays empty; the report still works.
+      // Trip filter remains empty; report still works.
     }
+  }
+
+  Future<void> _applyPreset(String preset) async {
+    final today = _todaySriLanka;
+    setState(() {
+      activePreset = preset;
+      switch (preset) {
+        case 'today':
+          fromDay = today;
+          toDay = today;
+        case '7d':
+          fromDay = isCash ? today.subtract(const Duration(days: 6)) : today;
+          toDay = isCash ? today : today.add(const Duration(days: 6));
+        case 'past7':
+          fromDay = today.subtract(const Duration(days: 6));
+          toDay = today;
+        case '30d':
+          fromDay = isCash
+              ? today.subtract(const Duration(days: 29))
+              : today.subtract(const Duration(days: 6));
+          toDay = isCash ? today : today.add(const Duration(days: 23));
+      }
+    });
+    await run();
   }
 
   Future<void> run() async {
@@ -96,8 +173,6 @@ class _ReportTabState extends State<_ReportTab>
       loading = true;
       error = null;
       shownRows = pageSize;
-      // Never leave earlier totals on screen under the new range: if this
-      // request fails (e.g. the range is too long), no totals are shown.
       if (isCash) {
         cash = null;
       } else {
@@ -106,10 +181,13 @@ class _ReportTabState extends State<_ReportTab>
     });
     try {
       final result = await serverAction(
-              isCash ? 'cashReport' : 'tripReport',
-              timeout: const Duration(seconds: 130))
-          .call({'fromDay': dayKey(fromDay), 'toDay': dayKey(toDay),
-            'tripId': tripId});
+        isCash ? 'cashReport' : 'tripReport',
+        timeout: const Duration(seconds: 130),
+      ).call({
+        'fromDay': dayKey(fromDay),
+        'toDay': dayKey(toDay),
+        'tripId': tripId,
+      });
       final data = Map<String, dynamic>.from(result.data as Map);
       if (!mounted) return;
       setState(() {
@@ -142,18 +220,70 @@ class _ReportTabState extends State<_ReportTab>
       firstDate: DateTime(2024),
       lastDate: DateTime(toSriLanka(DateTime.now()).year + 2, 12, 31),
       initialDateRange: DateTimeRange(
-          start: DateTime(fromDay.year, fromDay.month, fromDay.day),
-          end: DateTime(toDay.year, toDay.month, toDay.day)),
-      helpText: isCash ? 'Payment/refund dates (Sri Lanka)'
+        start: DateTime(fromDay.year, fromDay.month, fromDay.day),
+        end: DateTime(toDay.year, toDay.month, toDay.day),
+      ),
+      helpText: isCash
+          ? 'Payment/refund dates (Sri Lanka)'
           : 'Departure dates (Sri Lanka)',
     );
     if (range == null || !mounted) return;
     setState(() {
-      fromDay = DateTime.utc(range.start.year, range.start.month,
-          range.start.day);
+      activePreset = 'custom';
+      fromDay =
+          DateTime.utc(range.start.year, range.start.month, range.start.day);
       toDay = DateTime.utc(range.end.year, range.end.month, range.end.day);
     });
     await run();
+  }
+
+  Future<void> _copyCsv() async {
+    final lines = <String>[];
+    if (isCash && cash != null) {
+      lines.add(
+          'Date,Payments,Received (LKR),Cash (LKR),Bank (LKR),Refunds,Returned (LKR),Net Collected (LKR)');
+      for (final d in cash!.days) {
+        lines.add([
+          dayLabel(d.day),
+          d.payments,
+          (d.received / 100).toStringAsFixed(2),
+          (d.receivedCash / 100).toStringAsFixed(2),
+          (d.receivedBank / 100).toStringAsFixed(2),
+          d.refunds,
+          (d.returned / 100).toStringAsFixed(2),
+          (d.net / 100).toStringAsFixed(2),
+        ].join(','));
+      }
+    } else if (!isCash && tripReport != null) {
+      lines.add(
+          'Departure,Route,Bus,Status,Confirmed,Cancelled,Seats Occupied,Seat Capacity,Active Value (LKR),Received (LKR),Still Owed (LKR),Refunds Returned (LKR),Refunds Owed (LKR)');
+      for (final row in tripReport!.rows) {
+        lines.add([
+          '"${formatFriendlyTime(row.departure)}"',
+          '"${row.route.replaceAll('"', '""')}"',
+          '"${row.bus}"',
+          row.status,
+          row.confirmed,
+          row.cancelled,
+          row.occupiedSeats,
+          row.seatCount,
+          (row.activeValue / 100).toStringAsFixed(2),
+          (row.received / 100).toStringAsFixed(2),
+          (row.outstanding / 100).toStringAsFixed(2),
+          (row.refundsReturned / 100).toStringAsFixed(2),
+          (row.refundLiability / 100).toStringAsFixed(2),
+        ].join(','));
+      }
+    } else {
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('CSV report copied to clipboard (paste into Excel/Sheets)'),
+      ),
+    );
   }
 
   String tripLabel(QueryDocumentSnapshot<Map<String, dynamic>> t) {
@@ -162,182 +292,1054 @@ class _ReportTabState extends State<_ReportTab>
     return '${formatTimestamp(d['departureAt'])} · ${route ?? 'Route'}';
   }
 
+  String _compactRs(double minor) {
+    final rs = minor / 100.0;
+    if (rs >= 100000) return 'Rs.${(rs / 1000).toStringAsFixed(0)}k';
+    if (rs >= 1000) return 'Rs.${(rs / 1000).toStringAsFixed(1)}k';
+    return 'Rs.${rs.round()}';
+  }
+
+  String _shortDay(String yyyyMmDd) {
+    final parts = yyyyMmDd.split('-');
+    if (parts.length != 3) return yyyyMmDd;
+    const months = [
+      '',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ];
+    final m = int.tryParse(parts[1]) ?? 0;
+    final d = int.tryParse(parts[2]) ?? 0;
+    return m >= 1 && m <= 12 ? '$d ${months[m]}' : yyyyMmDd;
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final theme = Theme.of(context);
-    return Center(child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 860),
-      child: ListView(padding: const EdgeInsets.all(16), children: [
-        Card(
-          color: theme.colorScheme.secondaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(isCash
-                  ? 'Basis: PAYMENT AND REFUND DATES — money actually '
-                      'received or returned on each Sri Lankan day, '
-                      'whatever the trip date. A cancellation counts only '
-                      'when its refund is recorded.'
-                  : 'Basis: TRIP DEPARTURE DATES — trips departing on these '
-                      'Sri Lankan days. Money figures are totals for those '
-                      'trips\' bookings, whenever the money moved.',
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-            ),
+    final hasData = (isCash && cash != null) || (!isCash && tripReport != null);
+
+    return LayoutBuilder(builder: (context, box) {
+      final wide = box.maxWidth >= 980;
+      final hPad = wide ? 28.0 : 16.0;
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1400),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 40),
+            children: [
+              // Command & Filter Bar
+              CorbelGlassPane(
+                padding: EdgeInsets.all(wide ? 16 : 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        // Quick preset pills
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            _presetChip('today', 'Today'),
+                            _presetChip('7d', isCash ? 'Last 7 days' : 'Next 7 days'),
+                            if (!isCash) _presetChip('past7', 'Past 7 days'),
+                            _presetChip('30d', '30 days'),
+                            ActionChip(
+                              avatar:
+                                  const Icon(Icons.date_range_outlined, size: 16),
+                              label: Text(
+                                '${dayLabel(dayKey(fromDay))} – ${dayLabel(dayKey(toDay))}',
+                              ),
+                              onPressed: loading ? null : pickDates,
+                            ),
+                          ],
+                        ),
+                        // Trip dropdown + Copy CSV + Refresh
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: wide ? 250 : 210,
+                              height: 38,
+                              child: DropdownButtonFormField<String?>(
+                                isExpanded: true,
+                                initialValue: tripId,
+                                key: ValueKey('trip-$tripId-${trips.length}'),
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AnrColors.ink,
+                                ),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 7),
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                    borderSide:
+                                        const BorderSide(color: AnrColors.line),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                    borderSide:
+                                        const BorderSide(color: AnrColors.line),
+                                  ),
+                                ),
+                                items: [
+                                  const DropdownMenuItem(
+                                      value: null, child: Text('All trips')),
+                                  for (final t in trips)
+                                    DropdownMenuItem(
+                                      value: t.id,
+                                      child: Text(tripLabel(t),
+                                          overflow: TextOverflow.ellipsis),
+                                    ),
+                                ],
+                                onChanged: loading
+                                    ? null
+                                    : (v) {
+                                        setState(() => tripId = v);
+                                        run();
+                                      },
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: loading || !hasData ? null : _copyCsv,
+                              icon: const Icon(Icons.download_outlined, size: 16),
+                              label: const Text('Copy CSV'),
+                            ),
+                            FilledButton.icon(
+                              onPressed: loading ? null : run,
+                              icon: const Icon(Icons.refresh_rounded, size: 17),
+                              label: const Text('Refresh'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: AnrColors.tileIce,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.info_outline_rounded,
+                              size: 16, color: AnrColors.ocean),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                isCash
+                                    ? 'Basis: Payment & refund dates (Sri Lanka). Cash movement only — expenses such as fuel, wages, and repairs are not included (this is not profit).'
+                                    : 'Basis: Trip departure dates (Sri Lanka). Active booking value is shown separately from money received.',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AnrColors.ink,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: CorbelGlassPane(
+                    color: AnrColors.downSoft,
+                    padding: const EdgeInsets.all(14),
+                    child: Text(
+                      error!,
+                      style: const TextStyle(
+                        color: AnrColors.down,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+
+              if (loading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 48),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+
+              if (!loading && isCash && cash != null)
+                ..._cashDashboard(cash!, box.maxWidth, wide),
+
+              if (!loading && !isCash && tripReport != null)
+                ..._tripsDashboard(tripReport!, box.maxWidth, wide),
+            ],
           ),
         ),
-        const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center, children: [
-          ActionChip(
-            avatar: const Icon(Icons.date_range, size: 18),
-            label: Text('${dayLabel(dayKey(fromDay))} – '
-                '${dayLabel(dayKey(toDay))}'),
-            onPressed: loading ? null : pickDates,
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: DropdownButtonFormField<String?>(
-              isExpanded: true,
-              initialValue: tripId,
-              key: ValueKey('trip-$tripId-${trips.length}'),
-              decoration: const InputDecoration(labelText: 'Trip',
-                  isDense: true, border: OutlineInputBorder()),
-              items: [
-                const DropdownMenuItem(value: null, child: Text('All trips')),
-                for (final t in trips)
-                  DropdownMenuItem(value: t.id, child: Text(tripLabel(t),
-                      overflow: TextOverflow.ellipsis)),
-              ],
-              onChanged: loading ? null : (v) {
-                setState(() => tripId = v);
-                run();
-              },
+      );
+    });
+  }
+
+  Widget _presetChip(String id, String label) {
+    final selected = activePreset == id;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: loading ? null : (_) => _applyPreset(id),
+    );
+  }
+
+  Widget _kpiRow(
+    double maxWidth,
+    List<({String label, String value, String detail, IconData icon, Color bg})>
+        tiles,
+  ) {
+    final cols = maxWidth >= 960 ? 4 : 2;
+    final hPad = maxWidth >= 980 ? 56.0 : 32.0;
+    final tileW =
+        ((maxWidth.clamp(0, 1400) - hPad - 14 * (cols - 1)) / cols)
+            .floorToDouble();
+
+    return Wrap(
+      spacing: 14,
+      runSpacing: 14,
+      children: [
+        for (final t in tiles)
+          SizedBox(
+            width: tileW,
+            child: CorbelTile(
+              color: t.bg,
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(t.icon, size: 15, color: AnrColors.muted),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          t.label,
+                          style: const TextStyle(
+                            color: AnrColors.muted,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      t.value,
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.5,
+                        color: AnrColors.ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    t.detail,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AnrColors.muted,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          IconButton(onPressed: loading ? null : run, tooltip: 'Refresh',
-              icon: const Icon(Icons.refresh)),
-        ]),
-        const SizedBox(height: 8),
-        if (error != null)
-          Text(error!, style: TextStyle(color: theme.colorScheme.error)),
-        if (loading) const LinearProgressIndicator(),
-        if (isCash && cash != null) ...cashBody(cash!, theme),
-        if (!isCash && tripReport != null) ...tripBody(tripReport!, theme),
-      ]),
-    ));
+      ],
+    );
   }
 
-  Widget figure(String label, String value, {bool strong = false}) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(children: [
-          Expanded(child: Text(label)),
-          Text(value, style: strong
-              ? const TextStyle(fontWeight: FontWeight.w700) : null),
-        ]),
-      );
-
-  List<Widget> cashBody(CashReport r, ThemeData theme) {
+  // ---------------------------------------------------------------------------
+  // CASH MOVEMENT ANALYTICS DASHBOARD
+  // ---------------------------------------------------------------------------
+  List<Widget> _cashDashboard(CashReport r, double maxWidth, bool wide) {
     final t = r.totals;
-    String split(int cash, int bank, int other) => 'cash ${formatMoney(cash)}'
-        ' · bank ${formatMoney(bank)}'
-        '${other != 0 ? ' · other ${formatMoney(other)}' : ''}';
-    return [
-      Card(child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Period total', style: theme.textTheme.titleMedium),
-          figure('Received (${t.payments} payments)', formatMoney(t.received)),
-          Text(split(t.receivedCash, t.receivedBank, t.receivedOther),
-              style: theme.textTheme.bodySmall),
-          figure('Returned (${t.refunds} refunds)', formatMoney(t.returned)),
-          Text(split(t.returnedCash, t.returnedBank, t.returnedOther),
-              style: theme.textTheme.bodySmall),
-          const Divider(),
-          figure('Net collected (received − returned)', formatMoney(t.net),
-              strong: true),
-          Text('Cash movement only. This is not profit: costs such as fuel, '
-              'wages and repairs are not included.',
-              style: theme.textTheme.bodySmall),
-        ]),
-      )),
-      const SizedBox(height: 8),
-      Text('By day (Sri Lankan time)', style: theme.textTheme.titleMedium),
-      for (final d in r.days)
-        Card(child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-            Text(dayLabel(d.day),
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            if (d.isEmpty)
-              const Text('No payments or refunds recorded.')
-            else ...[
-              figure('Received', formatMoney(d.received)),
-              Text(split(d.receivedCash, d.receivedBank, d.receivedOther),
-                  style: theme.textTheme.bodySmall),
-              figure('Returned', formatMoney(d.returned)),
-              figure('Net collected', formatMoney(d.net), strong: true),
+    final retainRatio = t.received <= 0
+        ? 0.0
+        : (t.net / t.received).clamp(0.0, 1.0);
+    final retainPct = (retainRatio * 100).round();
+    final bankPct = t.received <= 0
+        ? 0
+        : ((t.receivedBank / t.received) * 100).round();
+
+    final kpis = _kpiRow(maxWidth, [
+      (
+        label: 'Money received',
+        value: formatMoney(t.received),
+        detail: '${t.payments} ${t.payments == 1 ? 'payment' : 'payments'} recorded',
+        icon: Icons.payments_outlined,
+        bg: AnrColors.tileSky,
+      ),
+      (
+        label: 'Refunds returned',
+        value: formatMoney(t.returned),
+        detail: '${t.refunds} ${t.refunds == 1 ? 'refund' : 'refunds'} paid back',
+        icon: Icons.undo_rounded,
+        bg: AnrColors.tileMint,
+      ),
+      (
+        label: 'Net collected',
+        value: formatMoney(t.net),
+        detail: 'Received − returned (not profit)',
+        icon: Icons.account_balance_wallet_outlined,
+        bg: AnrColors.tileMist,
+      ),
+      (
+        label: 'Cash vs Bank',
+        value: formatMoney(t.receivedCash),
+        detail: 'Bank ${formatMoney(t.receivedBank)} ($bankPct%)',
+        icon: Icons.account_balance_outlined,
+        bg: AnrColors.tileIce,
+      ),
+    ]);
+
+    final gaugeCard = CorbelTile(
+      color: AnrColors.ocean,
+      dark: true,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Text(
+                'Net retention',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Spacer(),
+              Icon(Icons.insights_rounded, color: AnrColors.tileSky, size: 18),
             ],
-          ]),
-        )),
+          ),
+          const SizedBox(height: 10),
+          CorbelArcGauge(
+            ratio: retainRatio,
+            valueText: t.received <= 0 ? '—' : '$retainPct%',
+            subtitle: t.received <= 0
+                ? 'No receipts in range'
+                : 'kept after refunds',
+          ),
+          const SizedBox(height: 16),
+          Text(
+            t.returned == 0
+                ? 'Zero refunds in this period'
+                : '${formatMoney(t.returned)} returned across ${t.refunds} refund(s)',
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Represents cash & bank movement only. Bus operating expenses are tracked separately.',
+            style: TextStyle(color: Color(0xC2FFFFFF), fontSize: 12.5),
+          ),
+        ],
+      ),
+    );
+
+    final dailyItems = [
+      for (final d in r.days.reversed.take(14))
+        BarChartDatum(
+          label: _shortDay(d.day),
+          primary: d.received.toDouble(),
+          secondary: d.returned > 0 ? d.returned.toDouble() : null,
+          primaryText: formatMoney(d.received),
+          secondaryText: d.returned > 0 ? formatMoney(d.returned) : 'Rs. 0.00',
+          detail: 'Net ${formatMoney(d.net)} · ${d.payments} pmt',
+        ),
+    ];
+
+    final chartCard = CorbelGlassPane(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'Daily cash movement',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AnrColors.ink,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${formatMoney(t.received)} received',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AnrColors.faint,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          CorbelBarChart(
+            items: dailyItems,
+            primaryLabel: 'Received',
+            secondaryLabel: 'Returned',
+            formatAxis: _compactRs,
+            emptyText: 'No payments or refunds recorded in this date range.',
+          ),
+        ],
+      ),
+    );
+
+    final methodDonut = CorbelGlassPane(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Collections by method',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AnrColors.ink,
+            ),
+          ),
+          const SizedBox(height: 14),
+          CorbelDonutChart(
+            totalFormatted: formatMoney(t.received),
+            totalCaption: 'Total received (${t.payments} payments)',
+            segments: [
+              DonutSegment(
+                label: 'Cash',
+                value: t.receivedCash.toDouble(),
+                formattedValue: formatMoney(t.receivedCash),
+                color: AnrColors.ocean,
+              ),
+              DonutSegment(
+                label: 'Bank transfer',
+                value: t.receivedBank.toDouble(),
+                formattedValue: formatMoney(t.receivedBank),
+                color: AnrColors.cyan,
+              ),
+              if (t.receivedOther > 0)
+                DonutSegment(
+                  label: 'Other',
+                  value: t.receivedOther.toDouble(),
+                  formattedValue: formatMoney(t.receivedOther),
+                  color: AnrColors.up,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    final ledgerTable = CorbelGlassPane(
+      padding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(21),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 10),
+              child: Text(
+                'By day (Sri Lankan time)',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AnrColors.ink,
+                ),
+              ),
+            ),
+            Container(
+              color: const Color(0x8CFFFFFF),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              child: const Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: Text('Date',
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AnrColors.muted)),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: Text('Received',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AnrColors.muted)),
+                  ),
+                  Expanded(
+                    flex: 2,
+                    child: Text('Returned',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AnrColors.muted)),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: Text('Net collected',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AnrColors.muted)),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            for (final (i, d) in r.days.indexed) ...[
+              if (i > 0) const Divider(height: 1),
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            dayLabel(d.day),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                          if (!d.isEmpty)
+                            Text(
+                              'Cash ${formatMoney(d.receivedCash)} · Bank ${formatMoney(d.receivedBank)}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AnrColors.faint,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        d.isEmpty ? '—' : formatMoney(d.received),
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight:
+                              d.isEmpty ? FontWeight.w400 : FontWeight.w600,
+                          color: d.isEmpty ? AnrColors.faint : AnrColors.ink,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        d.returned == 0 ? '—' : formatMoney(d.returned),
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: d.returned > 0
+                              ? AnrColors.down
+                              : AnrColors.faint,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        d.isEmpty ? '—' : formatMoney(d.net),
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: d.isEmpty ? AnrColors.faint : AnrColors.up,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+
+    return [
+      kpis,
+      const SizedBox(height: 16),
+      if (wide)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 4, child: gaugeCard),
+            const SizedBox(width: 16),
+            Expanded(flex: 8, child: chartCard),
+          ],
+        )
+      else ...[
+        gaugeCard,
+        const SizedBox(height: 14),
+        chartCard,
+      ],
+      const SizedBox(height: 16),
+      if (wide)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 5, child: methodDonut),
+            const SizedBox(width: 16),
+            Expanded(flex: 7, child: ledgerTable),
+          ],
+        )
+      else ...[
+        methodDonut,
+        const SizedBox(height: 14),
+        ledgerTable,
+      ],
     ];
   }
 
-  List<Widget> tripBody(TripReport r, ThemeData theme) {
+  // ---------------------------------------------------------------------------
+  // TRIPS & OCCUPANCY ANALYTICS DASHBOARD
+  // ---------------------------------------------------------------------------
+  List<Widget> _tripsDashboard(TripReport r, double maxWidth, bool wide) {
     final t = r.totals;
-    final rows = r.rows.take(shownRows).toList();
-    return [
-      Card(child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Totals for all ${r.rows.length} trip'
-              '${r.rows.length == 1 ? '' : 's'}',
-              style: theme.textTheme.titleMedium),
-          figure('Confirmed bookings', '${t.confirmed}'),
-          figure('Seats occupied', '${t.occupiedSeats} of ${t.seatCount}'),
-          figure('Cancelled bookings (shown separately)', '${t.cancelled}'),
-          figure('Active booking value', formatMoney(t.activeValue)),
-          figure('Customers still owe (confirmed only)',
-              formatMoney(t.outstanding), strong: true),
-          figure('Money received', formatMoney(t.received)),
-          figure('Refunds returned', formatMoney(t.refundsReturned)),
-          figure('Refunds still owed to customers',
-              formatMoney(t.refundLiability), strong: true),
-        ]),
-      )),
-      const SizedBox(height: 8),
-      if (r.rows.isEmpty) const Text('No trips depart in this range.'),
-      for (final row in rows)
-        Card(child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-            Text('${formatFriendlyTime(row.departure)} · ${row.route}',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text('${row.bus} · ${row.status}'
-                '${row.maintenanceHold ? ' · BUS UNAVAILABLE (maintenance): '
-                    'new bookings paused' : ''}'),
-            figure('Confirmed / cancelled',
-                '${row.confirmed} / ${row.cancelled}'),
-            figure('Seats occupied', '${row.occupiedSeats} of ${row.seatCount}'),
-            figure('Active value · still owed', '${formatMoney(row.activeValue)}'
-                ' · ${formatMoney(row.outstanding)}'),
-            figure('Received · refunds returned', '${formatMoney(row.received)}'
-                ' · ${formatMoney(row.refundsReturned)}'),
-            figure('Refunds still owed', formatMoney(row.refundLiability)),
-          ]),
-        )),
-      if (r.rows.length > shownRows)
-        OutlinedButton(
-          onPressed: () => setState(() => shownRows += pageSize),
-          child: Text('Show ${pageSize.clamp(0, r.rows.length - shownRows)} '
-              'more trips'),
-        )
-      else if (r.rows.isNotEmpty)
-        Center(child: Text('All ${r.rows.length} trips shown',
-            style: theme.textTheme.bodySmall)),
+    final occRatio =
+        t.seatCount <= 0 ? 0.0 : (t.occupiedSeats / t.seatCount).clamp(0.0, 1.0);
+    final occPct = (occRatio * 100).round();
+    final collectedPct = t.activeValue <= 0
+        ? 0
+        : ((t.received / t.activeValue) * 100).clamp(0, 100).round();
+
+    final kpis = _kpiRow(maxWidth, [
+      (
+        label: 'Active booking value',
+        value: formatMoney(t.activeValue),
+        detail: '${t.confirmed} confirmed · ${t.cancelled} cancelled',
+        icon: Icons.confirmation_number_outlined,
+        bg: AnrColors.tileSky,
+      ),
+      (
+        label: 'Money received',
+        value: formatMoney(t.received),
+        detail: '$collectedPct% of active booking value',
+        icon: Icons.payments_outlined,
+        bg: AnrColors.tileMint,
+      ),
+      (
+        label: 'Customers still owe',
+        value: formatMoney(t.outstanding),
+        detail: 'Unpaid balance on confirmed bookings',
+        icon: Icons.pending_actions_outlined,
+        bg: AnrColors.tileMist,
+      ),
+      (
+        label: 'Seats occupied',
+        value: '${t.occupiedSeats} / ${t.seatCount}',
+        detail: '$occPct% across ${r.rows.length} trip${r.rows.length == 1 ? '' : 's'} · Refunds owed ${formatMoney(t.refundLiability)}',
+        icon: Icons.event_seat_outlined,
+        bg: AnrColors.tileIce,
+      ),
+    ]);
+
+    final occupancyGauge = CorbelTile(
+      color: AnrColors.ocean,
+      dark: true,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Text(
+                'Seat occupancy',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Spacer(),
+              Icon(Icons.directions_bus_outlined,
+                  color: AnrColors.tileSky, size: 18),
+            ],
+          ),
+          const SizedBox(height: 10),
+          CorbelArcGauge(
+            ratio: occRatio,
+            valueText: '$occPct%',
+            subtitle: '${t.occupiedSeats} of ${t.seatCount} seats booked',
+          ),
+          const SizedBox(height: 16),
+          Text(
+            occPct >= 75
+                ? 'High occupancy across scheduled trips'
+                : occPct >= 35
+                    ? 'Steady seat fill across ${r.rows.length} trip(s)'
+                    : 'Seats still open for booking',
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Confirmed: ${t.confirmed} · Cancelled: ${t.cancelled} · '
+            'Refunds returned: ${formatMoney(t.refundsReturned)}',
+            style: const TextStyle(color: Color(0xC2FFFFFF), fontSize: 12.5),
+          ),
+        ],
+      ),
+    );
+
+    final tripBars = [
+      for (final row in r.rows.take(12))
+        BarChartDatum(
+          label: row.departure != null
+              ? '${sriLankaDay(row.departure!).split(',').last.trim()} · ${row.route}'
+              : row.route,
+          primary: row.activeValue.toDouble(),
+          secondary: row.received.toDouble(),
+          primaryText: formatMoney(row.activeValue),
+          secondaryText: formatMoney(row.received),
+          detail:
+              '${row.occupiedSeats}/${row.seatCount} seats · Due ${formatMoney(row.outstanding)}',
+        ),
     ];
+
+    final tripBarCard = CorbelGlassPane(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'Booking value vs received by trip',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AnrColors.ink,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${r.rows.length} trip${r.rows.length == 1 ? '' : 's'}',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AnrColors.faint,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          CorbelBarChart(
+            items: tripBars,
+            primaryLabel: 'Booking value',
+            secondaryLabel: 'Received',
+            formatAxis: _compactRs,
+            emptyText: 'No trips depart in this date range.',
+          ),
+        ],
+      ),
+    );
+
+    final moneySplitCard = CorbelGlassPane(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Payment collection split',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AnrColors.ink,
+            ),
+          ),
+          const SizedBox(height: 14),
+          CorbelDonutChart(
+            totalFormatted: formatMoney(t.activeValue),
+            totalCaption: 'Total active booking value',
+            segments: [
+              DonutSegment(
+                label: 'Money received',
+                value: t.received.toDouble(),
+                formattedValue: formatMoney(t.received),
+                color: AnrColors.up,
+              ),
+              DonutSegment(
+                label: 'Customers still owe',
+                value: t.outstanding.toDouble(),
+                formattedValue: formatMoney(t.outstanding),
+                color: AnrColors.ocean,
+              ),
+              if (t.refundLiability > 0)
+                DonutSegment(
+                  label: 'Refunds still owed',
+                  value: t.refundLiability.toDouble(),
+                  formattedValue: formatMoney(t.refundLiability),
+                  color: AnrColors.down,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    final rows = r.rows.take(shownRows).toList();
+    final tripsTable = CorbelGlassPane(
+      padding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(21),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+              child: Row(
+                children: [
+                  Text(
+                    'Trip breakdown (${r.rows.length})',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AnrColors.ink,
+                    ),
+                  ),
+                  const Spacer(),
+                  const Text(
+                    'Tap a trip to open seats',
+                    style: TextStyle(fontSize: 12, color: AnrColors.faint),
+                  ),
+                ],
+              ),
+            ),
+            if (rows.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('No trips depart in this date range.',
+                    style: TextStyle(color: AnrColors.muted)),
+              )
+            else ...[
+              for (final (i, row) in rows.indexed) ...[
+                if (i > 0) const Divider(height: 1),
+                _tripRowTile(row),
+              ],
+            ],
+            if (r.rows.length > shownRows)
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Center(
+                  child: OutlinedButton(
+                    onPressed: () => setState(() => shownRows += pageSize),
+                    child: Text(
+                      'Show ${pageSize.clamp(0, r.rows.length - shownRows)} more trips',
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    return [
+      kpis,
+      const SizedBox(height: 16),
+      if (wide)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 4, child: occupancyGauge),
+            const SizedBox(width: 16),
+            Expanded(flex: 8, child: tripBarCard),
+          ],
+        )
+      else ...[
+        occupancyGauge,
+        const SizedBox(height: 14),
+        tripBarCard,
+      ],
+      const SizedBox(height: 16),
+      if (wide)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 5, child: moneySplitCard),
+            const SizedBox(width: 16),
+            Expanded(flex: 7, child: tripsTable),
+          ],
+        )
+      else ...[
+        moneySplitCard,
+        const SizedBox(height: 14),
+        tripsTable,
+      ],
+    ];
+  }
+
+  Widget _tripRowTile(TripRow row) {
+    final pct = row.seatCount <= 0
+        ? 0.0
+        : (row.occupiedSeats / row.seatCount).clamp(0.0, 1.0);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        hoverColor: const Color(0x88FFFFFF),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => BookingScreen(tripId: row.tripId),
+            ),
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${formatFriendlyTime(row.departure)} · ${row.route}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                            color: AnrColors.ink,
+                          ),
+                        ),
+                        Text(
+                          '${row.bus} · ${row.confirmed} confirmed'
+                          '${row.cancelled > 0 ? ' · ${row.cancelled} cancelled' : ''}'
+                          '${row.maintenanceHold ? ' · BUS UNAVAILABLE' : ''}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: row.maintenanceHold
+                                ? AnrColors.down
+                                : AnrColors.faint,
+                            fontWeight: row.maintenanceHold
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  StatusPill(row.status, good: row.status == 'open'),
+                ],
+              ),
+              const SizedBox(height: 10),
+              // Occupancy visual bar + financial strip
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Seats: ${row.occupiedSeats} / ${row.seatCount} (${(pct * 100).round()}%)',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AnrColors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            value: pct,
+                            minHeight: 6,
+                            color: AnrColors.ocean,
+                            backgroundColor: AnrColors.well,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        'Value ${formatMoney(row.activeValue)}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                      Text(
+                        'Rec ${formatMoney(row.received)} · Due ${formatMoney(row.outstanding)}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: row.outstanding > 0
+                              ? AnrColors.down
+                              : AnrColors.up,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
