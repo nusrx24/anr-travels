@@ -169,7 +169,7 @@ class _TripsScreenState extends State<TripsScreen> {
     return LayoutBuilder(builder: (context, box) {
       // Desktop: two trip cards side by side; phone: one column.
       final columns = box.maxWidth >= 900 ? 2 : 1;
-      final width = ((box.maxWidth.clamp(0, 1240) - 32 - 16 * (columns - 1)) /
+      final width = ((box.maxWidth.clamp(0, 1400) - 48 - 16 * (columns - 1)) /
           columns).floorToDouble();
       return ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
@@ -321,6 +321,7 @@ class _TripsScreenState extends State<TripsScreen> {
   Widget build(BuildContext context) {
     final manager = StaffAccess.of(context).can(StaffAccess.manageFleet);
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: pageBar('Trips', actions: [
         IconButton(
           onPressed: loading ? null : load,

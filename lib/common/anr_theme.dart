@@ -1,22 +1,47 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// ANR brand colours (navy, blue, cyan) and the one shared theme used on
-/// phones and desktops. Text on every surface meets WCAG AA contrast.
+/// ANR Ocean Blue palette (adapted to the ANR logo) & Corbel-inspired glass
+/// design tokens used across phones and desktops.
 class AnrColors {
-  static const navy = Color(0xFF0B2545);
-  static const navyLight = Color(0xFF13315C);
-  static const blue = Color(0xFF1565C0);
-  static const cyan = Color(0xFF00A8E8);
-  static const cyanSoft = Color(0xFFD7F2FC);
-  static const surface = Color(0xFFF4F7FB);
-  static const card = Colors.white;
-  static const outline = Color(0xFF8DA2BB);
-  static const ink = Color(0xFF0E1A2B);
-  static const muted = Color(0xFF4A5B70);
+  static const navy = Color(0xFF14202A);
+  static const navyLight = Color(0xFF1E4C70);
+  static const ocean = Color(0xFF173F5F);
+  static const blue = Color(0xFF2A6F9A);
+  static const cyan = Color(0xFF8EC3EA);
+  static const cyanSoft = Color(0xFFD6E8F5);
+  static const surface = Color(0xFFE4EBF0);
+  static const card = Color(0xFFFBFDFF);
+  static const outline = Color(0x2914202A);
+  static const ink = Color(0xFF14202A);
+  static const muted = Color(0xFF4C5A65);
+  static const faint = Color(0xFF5F6D78);
+
+  // Corbel Ocean tiles & mesh accents matched to ANR logo blues
+  static const meshA = Color(0xFFB4D3EF);
+  static const meshB = Color(0xFFB6E2E6);
+  static const meshC = Color(0xFFCFE0F3);
+  static const tileSky = Color(0xFF9FCBEF);
+  static const tileMint = Color(0xFF9FDCE0);
+  static const tileMist = Color(0xFFCFE3F5);
+  static const tileIce = Color(0xFFDCECF8);
+
+  static const up = Color(0xFF1B5E4A);
+  static const upSoft = Color(0xFFD5EEE4);
+  static const down = Color(0xFFB1412A);
+  static const downSoft = Color(0xFFF8E1DA);
+  static const warn = Color(0xFF85580A);
+  static const warnSoft = Color(0xFFF5EAD2);
+
+  static const glass = Color(0x99FFFFFF);
+  static const glassStrong = Color(0xE0FFFFFF);
+  static const glassRim = Color(0xD9FFFFFF);
+  static const well = Color(0x0F14202A);
+  static const line = Color(0x1714202A);
+
   // Seat states: never colour alone; each also has an icon and a label.
   static const seatAvailable = Colors.white;
-  static const seatSelected = cyan;
+  static const seatSelected = Color(0xFF9FCBEF);
   static const seatBooked = Color(0xFFD5DCE6);
 }
 
@@ -31,19 +56,19 @@ ThemeData anrTheme() {
     seedColor: AnrColors.blue,
     primary: AnrColors.navy,
     onPrimary: Colors.white,
-    secondary: AnrColors.cyan,
-    onSecondary: AnrColors.navy,
+    secondary: AnrColors.tileSky,
+    onSecondary: AnrColors.ink,
     tertiary: AnrColors.blue,
     surface: AnrColors.card,
     onSurface: AnrColors.ink,
     onSurfaceVariant: AnrColors.muted,
-    outline: AnrColors.outline,
-    primaryContainer: const Color(0xFFDCE8F7),
-    onPrimaryContainer: AnrColors.navy,
-    secondaryContainer: AnrColors.cyanSoft,
-    onSecondaryContainer: AnrColors.navy,
+    outline: const Color(0xFF8DA2BB),
+    primaryContainer: AnrColors.cyanSoft,
+    onPrimaryContainer: AnrColors.ink,
+    secondaryContainer: AnrColors.tileMist,
+    onSecondaryContainer: AnrColors.ink,
   );
-  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
+  const pillShape = StadiumBorder();
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
@@ -51,95 +76,458 @@ ThemeData anrTheme() {
     visualDensity: VisualDensity.standard,
     materialTapTargetSize: MaterialTapTargetSize.padded,
     textTheme: Typography.blackMountainView.apply(
-      bodyColor: AnrColors.ink, displayColor: AnrColors.ink),
-    appBarTheme: const AppBarTheme(
-      // Light status-bar icons over the navy bar (Android).
-      systemOverlayStyle: SystemUiOverlayStyle.light,
-      backgroundColor: AnrColors.navy,
-      foregroundColor: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      centerTitle: false,
-      titleTextStyle: TextStyle(color: Colors.white, fontSize: 20,
-          fontWeight: FontWeight.w700),
+      bodyColor: AnrColors.ink,
+      displayColor: AnrColors.ink,
     ),
-    cardTheme: CardThemeData(
-      color: AnrColors.card,
+    appBarTheme: const AppBarTheme(
+      systemOverlayStyle: SystemUiOverlayStyle.dark,
+      backgroundColor: Color(0xFFE4EBF0),
+      foregroundColor: AnrColors.ink,
       surfaceTintColor: Colors.transparent,
-      elevation: 1,
-      shadowColor: const Color(0x220B2545),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Color(0xFFDDE4EE)),
+      elevation: 0,
+      centerTitle: false,
+      titleTextStyle: TextStyle(
+        color: AnrColors.ink,
+        fontSize: 21,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.3,
       ),
     ),
-    // Primary actions: cyan with navy text (white on cyan is too faint).
-    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
-      minimumSize: const Size(64, 50), shape: shape,
-      backgroundColor: AnrColors.cyan, foregroundColor: AnrColors.navy,
-      textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
-    )),
-    elevatedButtonTheme: ElevatedButtonThemeData(style: ElevatedButton.styleFrom(
-      minimumSize: _touch, shape: shape,
-      backgroundColor: AnrColors.navy, foregroundColor: Colors.white,
-    )),
-    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
-      minimumSize: _touch, shape: shape, foregroundColor: AnrColors.navy,
-      side: const BorderSide(color: AnrColors.navyLight),
-    )),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(
-      minimumSize: _touch, foregroundColor: AnrColors.blue,
-    )),
-    iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(
-      minimumSize: const Size(48, 48),
-    )),
+    cardTheme: CardThemeData(
+      color: AnrColors.glassStrong,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: const BorderSide(color: AnrColors.glassRim, width: 1.2),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, 44),
+        shape: pillShape,
+        backgroundColor: AnrColors.navy,
+        foregroundColor: const Color(0xFFF3F7F8),
+        textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        minimumSize: _touch,
+        shape: pillShape,
+        backgroundColor: AnrColors.ocean,
+        foregroundColor: Colors.white,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(64, 42),
+        shape: pillShape,
+        backgroundColor: const Color(0xADFFFFFF),
+        foregroundColor: AnrColors.ink,
+        side: const BorderSide(color: Color(0x2814202A)),
+        textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(48, 42),
+        shape: pillShape,
+        foregroundColor: AnrColors.blue,
+        textStyle: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+    ),
     inputDecorationTheme: const InputDecorationTheme(
       filled: true,
-      fillColor: Colors.white,
+      fillColor: Color(0xC2FFFFFF),
       border: OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(12))),
+        borderRadius: BorderRadius.all(Radius.circular(14)),
+        borderSide: BorderSide(color: Color(0x2814202A)),
+      ),
       enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(12)),
-          borderSide: BorderSide(color: AnrColors.outline)),
+        borderRadius: BorderRadius.all(Radius.circular(14)),
+        borderSide: BorderSide(color: Color(0x2814202A)),
+      ),
       focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(12)),
-          borderSide: BorderSide(color: AnrColors.blue, width: 2)),
+        borderRadius: BorderRadius.all(Radius.circular(14)),
+        borderSide: BorderSide(color: AnrColors.ink, width: 1.5),
+      ),
     ),
     chipTheme: const ChipThemeData(
-      backgroundColor: Colors.white,
-      selectedColor: AnrColors.cyanSoft,
-      side: BorderSide(color: AnrColors.outline),
+      backgroundColor: Color(0xB3FFFFFF),
+      selectedColor: AnrColors.navy,
+      secondarySelectedColor: AnrColors.navy,
+      side: BorderSide(color: Color(0x2414202A)),
       shape: StadiumBorder(),
-      labelStyle: TextStyle(color: AnrColors.ink),
+      labelStyle: TextStyle(color: AnrColors.ink, fontWeight: FontWeight.w600),
     ),
-    // Navy navigation (phone bar and desktop rail): white labels, the
-    // current tab on a cyan pill.
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: AnrColors.navy,
-      indicatorColor: AnrColors.cyan,
+      indicatorColor: AnrColors.tileMint,
       height: 68,
-      labelTextStyle: WidgetStateProperty.all(const TextStyle(
-          fontSize: 12.5, fontWeight: FontWeight.w600,
-          color: Colors.white)),
-      iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+      labelTextStyle: WidgetStateProperty.all(
+        const TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          color: Colors.white,
+        ),
+      ),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
           color: states.contains(WidgetState.selected)
-              ? AnrColors.navy : Colors.white)),
+              ? AnrColors.navy
+              : Colors.white,
+        ),
+      ),
     ),
     navigationRailTheme: const NavigationRailThemeData(
       backgroundColor: AnrColors.navy,
-      indicatorColor: AnrColors.cyan,
+      indicatorColor: AnrColors.tileMint,
       selectedIconTheme: IconThemeData(color: AnrColors.navy),
       unselectedIconTheme: IconThemeData(color: Colors.white),
-      selectedLabelTextStyle: TextStyle(color: Colors.white,
-          fontWeight: FontWeight.w700),
+      selectedLabelTextStyle: TextStyle(
+        color: Colors.white,
+        fontWeight: FontWeight.w700,
+      ),
       unselectedLabelTextStyle: TextStyle(color: Color(0xFFD6E2F0)),
     ),
     snackBarTheme: const SnackBarThemeData(
       backgroundColor: AnrColors.navy,
-      contentTextStyle: TextStyle(color: Colors.white, fontSize: 15),
+      contentTextStyle: TextStyle(color: Colors.white, fontSize: 14.5),
       behavior: SnackBarBehavior.floating,
+      shape: StadiumBorder(),
     ),
-    dividerTheme: const DividerThemeData(color: Color(0xFFDDE4EE)),
+    dividerTheme: const DividerThemeData(color: AnrColors.line),
   );
+}
+
+/// Ambient multi-radial Ocean Blue mesh canvas behind the workspace.
+class CorbelBackdrop extends StatelessWidget {
+  const CorbelBackdrop({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: const BoxDecoration(color: AnrColors.surface),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const IgnorePointer(
+              child: CustomPaint(painter: _MeshPainter()),
+            ),
+            child,
+          ],
+        ),
+      );
+}
+
+class _MeshPainter extends CustomPainter {
+  const _MeshPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void blob(Offset center, double radius, Color color) {
+      final rect = Rect.fromCircle(center: center, radius: radius);
+      final paint = Paint()
+        ..shader = RadialGradient(
+          colors: [color, color.withValues(alpha: 0)],
+        ).createShader(rect);
+      canvas.drawCircle(center, radius, paint);
+    }
+
+    final m = size.longestSide;
+    blob(Offset(size.width * 0.08, size.height * 0.05), m * 0.55,
+        AnrColors.meshA.withValues(alpha: 0.72));
+    blob(Offset(size.width * 0.92, size.height * 0.88), m * 0.6,
+        AnrColors.meshB.withValues(alpha: 0.75));
+    blob(Offset(size.width * 0.82, size.height * 0.04), m * 0.42,
+        AnrColors.meshC.withValues(alpha: 0.7));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Translucent Corbel glass container (`22px` radius, crisp white rim).
+class CorbelGlassPane extends StatelessWidget {
+  const CorbelGlassPane({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(20),
+    this.radius = 22,
+    this.color,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          color: color ?? AnrColors.glass,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: AnrColors.glassRim, width: 1.2),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x1E1C3C52),
+              blurRadius: 34,
+              spreadRadius: -10,
+              offset: Offset(0, 18),
+            ),
+          ],
+        ),
+        child: Padding(padding: padding, child: child),
+      );
+}
+
+/// Solid Corbel Ocean-pastel tile (`22px` radius, subtle highlight edge).
+class CorbelTile extends StatelessWidget {
+  const CorbelTile({
+    super.key,
+    required this.color,
+    required this.child,
+    this.padding = const EdgeInsets.fromLTRB(18, 16, 18, 14),
+    this.dark = false,
+  });
+
+  final Color color;
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: dark ? const Color(0x1EFFFFFF) : const Color(0x66FFFFFF),
+            width: 1.1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: dark
+                  ? const Color(0x380E2336)
+                  : const Color(0x181C3C52),
+              blurRadius: 26,
+              spreadRadius: -8,
+              offset: const Offset(0, 14),
+            ),
+          ],
+        ),
+        child: Padding(padding: padding, child: child),
+      );
+}
+
+/// Pill-shaped segmented control (`cb-well` track + elevated white pill).
+class CorbelSegmented<T> extends StatelessWidget {
+  const CorbelSegmented({
+    super.key,
+    required this.items,
+    required this.value,
+    required this.onChanged,
+    this.counts,
+  });
+
+  final List<({T id, String label})> items;
+  final T value;
+  final ValueChanged<T> onChanged;
+  final Map<T, int>? counts;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: AnrColors.well,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final item in items)
+                _SegmentBtn(
+                  label: item.label,
+                  selected: item.id == value,
+                  count: counts?[item.id],
+                  onTap: () => onChanged(item.id),
+                ),
+            ],
+          ),
+        ),
+      );
+}
+
+class _SegmentBtn extends StatelessWidget {
+  const _SegmentBtn({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.count,
+  });
+
+  final String label;
+  final bool selected;
+  final int? count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: selected
+                ? const [
+                    BoxShadow(
+                      color: Color(0x1A142838),
+                      blurRadius: 8,
+                      offset: Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? AnrColors.ink : AnrColors.muted,
+                ),
+              ),
+              if (count != null) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: selected ? AnrColors.cyanSoft : AnrColors.well,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? AnrColors.blue : AnrColors.faint,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+}
+
+/// Circular initials avatar badge (`cb-av`).
+class CorbelAvatar extends StatelessWidget {
+  const CorbelAvatar({
+    super.key,
+    required this.name,
+    this.size = 34,
+    this.seed,
+  });
+
+  final String name;
+  final double size;
+  final int? seed;
+
+  static String initials(String raw) {
+    final parts = raw
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'A';
+    if (parts.length == 1) {
+      return parts.first.substring(0, parts.first.length.clamp(1, 2)).toUpperCase();
+    }
+    return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final h = ((seed ?? name.hashCode).abs() % 360).toDouble();
+    final bg = HSLColor.fromAHSL(1, h, 0.58, 0.88).toColor();
+    final fg = HSLColor.fromAHSL(1, h, 0.45, 0.24).toColor();
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+      child: Text(
+        initials(name),
+        style: TextStyle(
+          color: fg,
+          fontWeight: FontWeight.w700,
+          fontSize: size <= 28 ? 11 : 12.5,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
+  }
+}
+
+/// Corbel colored dot + label status badge (`cb-delta` / `StatusDot`).
+class CorbelStatusDot extends StatelessWidget {
+  const CorbelStatusDot({
+    super.key,
+    required this.label,
+    required this.dotColor,
+    this.backgroundColor,
+    this.textColor,
+  });
+
+  final String label;
+  final Color dotColor;
+  final Color? backgroundColor;
+  final Color? textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final inner = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: textColor ?? AnrColors.ink,
+          ),
+        ),
+      ],
+    );
+    if (backgroundColor == null) return inner;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: inner,
+    );
+  }
 }
 
 /// An app-bar title that shrinks to fit a small phone instead of being cut
@@ -156,20 +544,24 @@ class BarTitle extends StatelessWidget {
       );
 }
 
-/// The light title bar of a main tab (Trips, Bookings) under the navy ANR
-/// header, so the two never look like two stacked headers.
+/// The glass header bar of a tab (`Bookings`, `Trips`) integrated smoothly into
+/// the Corbel Ocean canvas.
 AppBar pageBar(String title, {List<Widget> actions = const []}) => AppBar(
       automaticallyImplyLeading: false,
-      backgroundColor: AnrColors.surface,
-      foregroundColor: AnrColors.navy,
+      backgroundColor: Colors.transparent,
+      foregroundColor: AnrColors.ink,
       elevation: 0,
       scrolledUnderElevation: 0,
-      toolbarHeight: 60,
-      titleSpacing: 20,
-      titleTextStyle: const TextStyle(color: AnrColors.navy, fontSize: 24,
-          fontWeight: FontWeight.w800),
+      toolbarHeight: 58,
+      titleSpacing: 24,
+      titleTextStyle: const TextStyle(
+        color: AnrColors.ink,
+        fontSize: 28,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.6,
+      ),
       title: BarTitle(title),
-      actions: [...actions, const SizedBox(width: 8)],
+      actions: [...actions, const SizedBox(width: 12)],
     );
 
 /// A small rounded status label ("Open · local test"). Green-tinted when
@@ -181,15 +573,33 @@ class StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: ShapeDecoration(
-          color: good ? const Color(0xFFE3F5EA) : const Color(0xFFEDF1F6),
-          shape: StadiumBorder(side: BorderSide(color: good
-              ? const Color(0xFF8CC9A3) : AnrColors.outline)),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+        decoration: BoxDecoration(
+          color: good ? AnrColors.upSoft : const Color(0xFFE8EEF3),
+          borderRadius: BorderRadius.circular(999),
         ),
-        child: Text(text, style: TextStyle(fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-            color: good ? const Color(0xFF14532D) : AnrColors.ink)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: good ? AnrColors.up : AnrColors.muted,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              text,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: good ? AnrColors.up : AnrColors.ink,
+              ),
+            ),
+          ],
+        ),
       );
 }
 
@@ -202,14 +612,23 @@ class InfoTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(color: const Color(0xFFEFF4FA),
-            borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(
+          color: AnrColors.tileIce,
+          borderRadius: BorderRadius.circular(999),
+        ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          ExcludeSemantics(child: Icon(icon, size: 16,
-              color: AnrColors.navyLight)),
+          ExcludeSemantics(
+            child: Icon(icon, size: 15, color: AnrColors.ocean),
+          ),
           const SizedBox(width: 6),
-          Text(text, style: const TextStyle(fontSize: 13.5,
-              fontWeight: FontWeight.w600, color: AnrColors.ink)),
+          Text(
+            text,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AnrColors.ink,
+            ),
+          ),
         ]),
       );
 }
@@ -221,8 +640,13 @@ class AnrLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(size * 0.18),
-        child: Image.asset(anrLogoAsset, width: size, height: size,
-            fit: BoxFit.cover, semanticLabel: 'ANR Travels logo'),
+        borderRadius: BorderRadius.circular(size * 0.28),
+        child: Image.asset(
+          anrLogoAsset,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          semanticLabel: 'ANR Travels logo',
+        ),
       );
 }

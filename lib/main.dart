@@ -326,6 +326,29 @@ class _MainScreenState extends State<MainScreen> {
         bookingsVisit++;
       });
 
+  Future<void> _launchFeature(String name) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) {
+          if (name == 'Buses & Seats') return BusesScreen(buses: buses);
+          if (name == 'Routes & Stops') return const RoutesScreen();
+          if (name == 'Schedules') return const SchedulesScreen();
+          if (name == 'Collections') return const CollectionsScreen();
+          if (name == 'Staff & Permissions') return const StaffScreen();
+          if (name == 'Activity History') return const ActivityScreen();
+          if (name == 'Settings') return const CompanyScreen();
+          if (name == 'Reports') return const ReportsScreen();
+          if (name == 'Text Messages') return const MessageQueueScreen();
+          final icon = features
+              .firstWhere((f) => f.name == name,
+                  orElse: () => (name: name, icon: Icons.apps))
+              .icon;
+          return FeatureScreen(title: name, icon: icon);
+        },
+      ),
+    );
+  }
+
   Future<void> openMore() async {
     if (moreOpen) return;
     moreOpen = true;
@@ -339,18 +362,22 @@ class _MainScreenState extends State<MainScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      backgroundColor: const Color(0xFFF6F9FC),
       builder: (sheetContext) {
         return SafeArea(
           child: SizedBox(
-            height: MediaQuery.sizeOf(sheetContext).height * 0.7,
+            height: MediaQuery.sizeOf(sheetContext).height * 0.72,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'More',
-                    style: Theme.of(sheetContext).textTheme.headlineSmall,
+                    'Workspace & tools',
+                    style: Theme.of(sheetContext)
+                        .textTheme
+                        .headlineSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 16),
                   Expanded(
@@ -358,43 +385,56 @@ class _MainScreenState extends State<MainScreen> {
                         ? const Text('No extra features are available '
                             'for your account.')
                         : GridView.builder(
-                      itemCount: visible.length,
-                      gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 180,
-                        mainAxisExtent: 125,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                      ),
-                      itemBuilder: (context, index) {
-                        final feature = visible[index];
-
-                        return Card(
-                          margin: EdgeInsets.zero,
-                          elevation: 0,
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () {
-                              Navigator.of(sheetContext).pop(index);
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(feature.icon, size: 30),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    feature.name,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
-                              ),
+                            itemCount: visible.length,
+                            gridDelegate:
+                                const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 190,
+                              mainAxisExtent: 120,
+                              crossAxisSpacing: 12,
+                              mainAxisSpacing: 12,
                             ),
+                            itemBuilder: (context, index) {
+                              final feature = visible[index];
+                              return CorbelGlassPane(
+                                padding: EdgeInsets.zero,
+                                color: Colors.white,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(22),
+                                  onTap: () =>
+                                      Navigator.of(sheetContext).pop(index),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Container(
+                                          width: 40,
+                                          height: 40,
+                                          decoration: BoxDecoration(
+                                            color: AnrColors.tileIce,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Icon(feature.icon,
+                                              color: AnrColors.ocean, size: 22),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          feature.name,
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
                   ),
                 ],
               ),
@@ -405,192 +445,450 @@ class _MainScreenState extends State<MainScreen> {
     );
 
     moreOpen = false;
-
     if (!mounted || selected == null) return;
+    await _launchFeature(visible[selected].name);
+  }
 
-    final feature = visible[selected];
+  Widget _topPillNav(bool wide) {
+    final tabs = [
+      (0, 'Home', Icons.home_outlined, Icons.home),
+      (1, 'Trips', Icons.directions_bus_outlined, Icons.directions_bus),
+      (2, 'Bookings', Icons.confirmation_number_outlined, Icons.confirmation_number),
+      (3, 'More', Icons.grid_view_outlined, Icons.grid_view_rounded),
+    ];
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AnrColors.glass,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AnrColors.glassRim, width: 1.1),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x141C3C52),
+            blurRadius: 20,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (idx, label, icon, activeIcon) in tabs)
+            _TopNavPillButton(
+              label: label,
+              icon: selectedIndex == idx ? activeIcon : icon,
+              selected: selectedIndex == idx,
+              onTap: () => selectDestination(idx),
+            ),
+        ],
+      ),
+    );
+  }
 
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) {
-          if (feature.name == 'Buses & Seats') {
-            return BusesScreen(buses: buses);
-          }
+  Widget _desktopLeftDock(StaffAccess access) {
+    final quickTools = [
+      for (final f in features)
+        if (featureVisible(f.name, access)) f,
+    ].take(6).toList();
 
-          if (feature.name == 'Routes & Stops') {
-            return const RoutesScreen();
-          }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 16, right: 6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          decoration: BoxDecoration(
+            color: AnrColors.navy,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x400A141E),
+                blurRadius: 24,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final f in quickTools)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Tooltip(
+                    message: f.name,
+                    waitDuration: const Duration(milliseconds: 180),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => _launchFeature(f.name),
+                      child: SizedBox(
+                        width: 42,
+                        height: 42,
+                        child: Icon(f.icon,
+                            color: const Color(0xD6FFFFFF), size: 20),
+                      ),
+                    ),
+                  ),
+                ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 6),
+                child: SizedBox(
+                  width: 22,
+                  child: Divider(color: Color(0x28FFFFFF), height: 1),
+                ),
+              ),
+              Tooltip(
+                message: 'All tools & settings',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: openMore,
+                  child: const SizedBox(
+                    width: 42,
+                    height: 42,
+                    child: Icon(Icons.apps_rounded,
+                        color: AnrColors.tileMint, size: 20),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
-          if (feature.name == 'Schedules') {
-            return const SchedulesScreen();
-          }
-
-          if (feature.name == 'Collections') {
-            return const CollectionsScreen();
-          }
-
-          if (feature.name == 'Staff & Permissions') {
-            return const StaffScreen();
-          }
-
-          if (feature.name == 'Activity History') {
-            return const ActivityScreen();
-          }
-
-          if (feature.name == 'Settings') {
-            return const CompanyScreen();
-          }
-
-          if (feature.name == 'Reports') {
-            return const ReportsScreen();
-          }
-
-          if (feature.name == 'Text Messages') {
-            return const MessageQueueScreen();
-          }
-
-          return FeatureScreen(
-            title: feature.name,
-            icon: feature.icon,
-          );
-        },
+  Widget _mobileFloatingDock() {
+    final items = [
+      (0, 'Home', Icons.home_outlined, Icons.home),
+      (1, 'Trips', Icons.directions_bus_outlined, Icons.directions_bus),
+      (2, 'Bookings', Icons.confirmation_number_outlined, Icons.confirmation_number),
+      (3, 'More', Icons.grid_view_outlined, Icons.grid_view_rounded),
+    ];
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+              color: AnrColors.navy,
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x450A141E),
+                  blurRadius: 24,
+                  offset: Offset(0, 12),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (idx, label, icon, activeIcon) in items)
+                  _MobileDockItem(
+                    label: label,
+                    icon: selectedIndex == idx ? activeIcon : icon,
+                    selected: selectedIndex == idx,
+                    onTap: () => selectDestination(idx),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 800;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
     final access = StaffAccess.of(context);
+    final displayName = access.name.isEmpty ? 'Staff' : access.name;
 
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 12,
-        title: const Row(mainAxisSize: MainAxisSize.min, children: [
-          AnrLogo(size: 34),
-          SizedBox(width: 10),
-          Flexible(child: Text('ANR Travels', overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800,
-                  letterSpacing: 0.3))),
-        ]),
-        actions: [
-          if (wide)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: Text('${access.name.isEmpty ? 'Staff' : access.name}'
-                  ' · ${access.isOwner ? 'Owner' : 'Coworker'}'),
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBody: !wide,
+        appBar: PreferredSize(
+          preferredSize: Size.fromHeight(wide ? 72 : 64),
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: wide ? 24 : 14,
+                vertical: wide ? 10 : 8,
+              ),
+              child: Row(
+                children: [
+                  // Brand mark matched to ANR logo
+                  InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => selectDestination(0),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(13),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x1A173F5F),
+                                blurRadius: 10,
+                                offset: Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: AnrLogo(size: wide ? 38 : 34),
+                        ),
+                        const SizedBox(width: 10),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Text(
+                              'ANR Travels',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.3,
+                                color: AnrColors.ink,
+                              ),
+                            ),
+                            if (wide)
+                              const Text(
+                                'Eravur · Bus Operations',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: AnrColors.muted,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (wide)
+                    Expanded(
+                      child: Center(child: _topPillNav(wide)),
+                    )
+                  else
+                    const Spacer(),
+                  if (!isProductionBuild)
+                    Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: AnrColors.tileSky,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text(
+                        demoPresentation
+                            ? 'Demo'
+                            : useFirebaseEmulators
+                                ? 'Local test'
+                                : isStagingBuild
+                                    ? 'STAGING test'
+                                    : 'Setup mode',
+                        style: TextStyle(
+                          color: AnrColors.ink,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(5, 4, 10, 4),
+                    decoration: BoxDecoration(
+                      color: AnrColors.glass,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: AnrColors.glassRim),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CorbelAvatar(name: displayName, size: 30, seed: 206),
+                        if (wide) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            '$displayName · ${access.isOwner ? 'Owner' : 'Staff'}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AnrColors.ink,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: 'Sign out',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: signOut,
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AnrColors.glass,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AnrColors.glassRim),
+                        ),
+                        child: const Icon(Icons.logout_rounded,
+                            size: 18, color: AnrColors.ink),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          // Which data this is (a small badge; the banner says more). The
-          // real system has none.
-          if (!isProductionBuild) Container(
-            margin: const EdgeInsets.only(right: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: const ShapeDecoration(color: AnrColors.cyan,
-                shape: StadiumBorder()),
-            child: const Text(demoPresentation ? 'Demo'
-                : useFirebaseEmulators ? 'Local test'
-                : isStagingBuild ? 'STAGING test' : 'Setup mode',
-                style: TextStyle(color: AnrColors.navy, fontSize: 12.5,
-                    fontWeight: FontWeight.w800)),
           ),
-          IconButton(
-            tooltip: 'Sign out',
-            onPressed: signOut,
-            icon: const Icon(Icons.logout),
-          ),
-        ],
-      ),
-      body: Row(
-        children: [
-          if (wide) ...[
-            NavigationRail(
-              selectedIndex: selectedIndex,
-              labelType: NavigationRailLabelType.all,
-              onDestinationSelected: selectDestination,
-              destinations: const [
-                NavigationRailDestination(
-                  icon: Icon(Icons.home_outlined),
-                  selectedIcon: Icon(Icons.home),
-                  label: Text('Home'),
+        ),
+        body: Row(
+          children: [
+            if (wide) _desktopLeftDock(access),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: wide ? 0 : 72),
+                child: IndexedStack(
+                  index: selectedIndex,
+                  children: [
+                    HomeScreen(
+                      visit: homeVisit,
+                      onOpenTrips: () => selectDestination(1),
+                      onOpenBookings: openBookings,
+                    ),
+                    access.canSeeTrips
+                        ? TripsScreen(visit: tripsVisit)
+                        : const EmptyPage(
+                            icon: Icons.lock_outline,
+                            title: 'No access to trips',
+                            description: 'Ask the owner for permission to view '
+                                'trips and bookings.',
+                          ),
+                    access.can(StaffAccess.viewBookings)
+                        ? BookingsScreen(
+                            visit: bookingsVisit,
+                            requestedView: bookingsView,
+                          )
+                        : const EmptyPage(
+                            icon: Icons.lock_outline,
+                            title: 'No access to bookings',
+                            description: 'Ask the owner for permission to view '
+                                'trips and bookings.',
+                          ),
+                  ],
                 ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.directions_bus_outlined),
-                  selectedIcon: Icon(Icons.directions_bus),
-                  label: Text('Trips'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.confirmation_number_outlined),
-                  selectedIcon: Icon(Icons.confirmation_number),
-                  label: Text('Bookings'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.grid_view_rounded),
-                  label: Text('More'),
-                ),
-              ],
+              ),
             ),
-            const VerticalDivider(width: 1),
           ],
-          Expanded(
-            child: IndexedStack(
-              index: selectedIndex,
-              children: [
-                HomeScreen(
-                  visit: homeVisit,
-                  onOpenTrips: () => selectDestination(1),
-                  onOpenBookings: openBookings,
-                ),
-                access.canSeeTrips
-                    ? TripsScreen(visit: tripsVisit)
-                    : const EmptyPage(
-                        icon: Icons.lock_outline,
-                        title: 'No access to trips',
-                        description: 'Ask the owner for permission to view '
-                            'trips and bookings.',
-                      ),
-                access.can(StaffAccess.viewBookings)
-                    ? BookingsScreen(visit: bookingsVisit,
-                        requestedView: bookingsView)
-                    : const EmptyPage(
-                        icon: Icons.lock_outline,
-                        title: 'No access to bookings',
-                        description: 'Ask the owner for permission to view '
-                            'trips and bookings.',
-                      ),
-              ],
-            ),
-          ),
-        ],
+        ),
+        bottomNavigationBar: wide ? null : _mobileFloatingDock(),
       ),
-      bottomNavigationBar: wide
-          ? null
-          : NavigationBar(
-              selectedIndex: selectedIndex,
-              onDestinationSelected: selectDestination,
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  selectedIcon: Icon(Icons.home),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.directions_bus_outlined),
-                  selectedIcon: Icon(Icons.directions_bus),
-                  label: 'Trips',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.confirmation_number_outlined),
-                  selectedIcon: Icon(Icons.confirmation_number),
-                  label: 'Bookings',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.grid_view_rounded),
-                  label: 'More',
-                ),
-              ],
-            ),
     );
   }
+}
+
+class _TopNavPillButton extends StatelessWidget {
+  const _TopNavPillButton({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? AnrColors.navy : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? Colors.white : AnrColors.muted,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? const Color(0xFFF3F7F8) : AnrColors.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+class _MobileDockItem extends StatelessWidget {
+  const _MobileDockItem({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: label,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(
+              color: selected ? const Color(0x22FFFFFF) : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 20,
+                  color: selected ? AnrColors.tileMint : Colors.white70,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? Colors.white : Colors.white70,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
 }
 
 class EmptyPage extends StatelessWidget {

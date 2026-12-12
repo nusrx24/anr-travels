@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
@@ -6,25 +7,18 @@ import 'booking_screen.dart';
 import 'common/anr_theme.dart';
 import 'common/format.dart';
 import 'common/seat_availability.dart';
+import 'common/server.dart';
+import 'edit_booking_dialog.dart';
 import 'models/booking.dart';
 import 'payment_screen.dart';
 import 'search/booking_search.dart';
 import 'staff/staff_access.dart';
-import 'common/server.dart';
 
-/// The Bookings tab: search and filter bookings across all trips.
-///
-/// Every list is a bounded server query (25 at a time). Nothing is searched
-/// on the device, so results never depend on what happened to be loaded.
+/// The Bookings tab: Corbel-styled Ocean Blue operations workspace with
+/// live search, summary tiles, glass table, and slide-over detail sheet.
 class BookingsScreen extends StatefulWidget {
-  /// [visit] increases each time the tab is opened; the tab then reloads,
-  /// so it never shows results from before the latest bookings were made.
-  /// Nothing is queried while [visit] is 0 (tab not opened yet).
   const BookingsScreen({super.key, required this.visit, this.requestedView});
   final int visit;
-
-  /// The list to show on this visit (from Home: e.g. "Refund pending");
-  /// null keeps the current choice.
   final BookingView? requestedView;
 
   @override
@@ -47,7 +41,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
   SearchMode mode = SearchMode.name;
   BookingView view = BookingView.active;
   String? tripId;
-  DateTime? day; // Sri Lankan calendar day, stored as a UTC date.
+  DateTime? day;
   String? activeToken;
   String activeQueryLabel = '';
   String? inputError;
@@ -114,7 +108,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
         }
       });
     } catch (_) {
-      // The trip filter stays unavailable; search still works.
+      // Trip filter remains unavailable; search still works.
     }
   }
 
@@ -144,15 +138,13 @@ class _BookingsScreenState extends State<BookingsScreen> {
       }
       return;
     }
-    final readyToken = queryToken(mode, trimmed);
-    if (readyToken != null) {
+    if (queryToken(mode, trimmed) != null) {
       _debounce = Timer(const Duration(milliseconds: 350), () {
         if (mounted) runSearch(fromTyping: true);
       });
     }
   }
 
-  /// Starts a new search from the first page.
   Future<void> runSearch({bool fromTyping = false}) async {
     _debounce?.cancel();
     final text = searchText.text.trim();
@@ -224,10 +216,8 @@ class _BookingsScreenState extends State<BookingsScreen> {
               'You do not have permission to view bookings.',
             'failed-precondition' =>
               'The database index for this search is missing or still '
-                  'building. Deploy firestore.indexes.json, wait a few '
-                  'minutes and retry. (${e.message})',
-            _ => 'Could not load bookings (${e.code}). Check the connection '
-                'and press Retry.',
+                  'building. (${e.message})',
+            _ => 'Could not load bookings (${e.code}). Press Retry.',
           });
     } catch (e) {
       if (mounted && myGeneration == generation) {
@@ -266,18 +256,17 @@ class _BookingsScreenState extends State<BookingsScreen> {
       if (!mounted) return;
       setState(() => backfillMessage =
           'Search is up to date. Checked $tripsCount trips; updated $updated '
-          'older bookings. No money, seats or history were changed.');
+          'older bookings.');
       await checkSearchIndex();
       await runSearch();
     } on FirebaseFunctionsException catch (e) {
       if (mounted) {
-        setState(() => backfillMessage = 'Search update stopped: '
-            '${e.message ?? e.code}. It is safe to run it again.');
+        setState(() => backfillMessage =
+            'Search update stopped: ${e.message ?? e.code}.');
       }
     } catch (_) {
       if (mounted) {
-        setState(() => backfillMessage = 'Search update result unknown. It '
-            'is safe to run it again.');
+        setState(() => backfillMessage = 'Search update result unknown.');
       }
     } finally {
       if (mounted) setState(() => backfilling = false);
@@ -316,13 +305,99 @@ class _BookingsScreenState extends State<BookingsScreen> {
     if (mounted) await runSearch();
   }
 
-  String tripLabel(String id) {
+  Future<void> _editBookingFromSheet(Booking b) async {
+    final t = tripCache[b.tripId];
+    final routeMap =
+        t != null && t['route'] is Map ? t['route'] as Map : const {};
+    final stops = routeMap['stops'] is List
+        ? (routeMap['stops'] as List).whereType<String>().toList()
+        : <String>[];
+    final rawOffsets = routeMap['stopOffsets'];
+    final offsets = rawOffsets is List &&
+            rawOffsets.length == stops.length &&
+            rawOffsets.every((m) => m is int && m >= 0 && m <= 2880)
+        ? List<int>.from(rawOffsets)
+        : <int>[];
+    final dep = t?['departureAt'];
+    final changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => EditBookingDetailsDialog(
+        tripId: b.tripId,
+        booking: b,
+        routeStops: stops,
+        routeStopOffsets: offsets,
+        departureAt: dep is Timestamp ? dep : null,
+      ),
+    );
+    if (changed == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Updated booking ${b.shortRef}')),
+      );
+      await runSearch();
+    }
+  }
+
+  Future<void> _openBookingSheet(Booking b) async {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Booking details',
+      barrierColor: const Color(0x470E1820),
+      transitionDuration: const Duration(milliseconds: 280),
+      pageBuilder: (ctx, anim, _) => _BookingSideSheet(
+        booking: b,
+        trip: tripCache[b.tripId],
+        canEdit: StaffAccess.of(context).can(StaffAccess.createBookings) &&
+            b.isConfirmed,
+        onPayments: () {
+          Navigator.of(ctx).pop();
+          openDetails(b);
+        },
+        onEditDetails: () async {
+          Navigator.of(ctx).pop();
+          await _editBookingFromSheet(b);
+        },
+        onOpenTrip: () {
+          Navigator.of(ctx).pop();
+          openTrip(b.tripId);
+        },
+      ),
+      transitionBuilder: (ctx, anim, _, child) {
+        final slide = Tween<Offset>(
+          begin: const Offset(1, 0),
+          end: Offset.zero,
+        ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic));
+        return BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: 4 * anim.value,
+            sigmaY: 4 * anim.value,
+          ),
+          child: SlideTransition(position: slide, child: child),
+        );
+      },
+    );
+  }
+
+  String tripRoute(String id) {
     final t = tripCache[id];
     if (t == null) return 'Trip $id';
     final route = t['route'] is Map ? (t['route'] as Map)['name'] : null;
+    return '${route ?? 'Route'}';
+  }
+
+  String tripMeta(String id) {
+    final t = tripCache[id];
+    if (t == null) return id;
     final bus = t['bus'] is Map ? (t['bus'] as Map)['registration'] : null;
-    return '${formatTimestamp(t['departureAt'])} · ${route ?? 'Route'}'
+    return '${formatTimestamp(t['departureAt'])}'
         '${bus != null && '$bus'.isNotEmpty ? ' · $bus' : ''}';
+  }
+
+  String tripLabel(String id) {
+    final t = tripCache[id];
+    if (t == null) return 'Trip $id';
+    return '${formatTimestamp(t['departureAt'])} · ${tripRoute(id)}';
   }
 
   void _showSearchTips() {
@@ -332,11 +407,10 @@ class _BookingsScreenState extends State<BookingsScreen> {
         title: const Text('How search works'),
         content: const Text(
           '• Searches all bookings on the server, 25 at a time.\n'
-          '• Name: starts searching automatically after 2+ letters '
-          '(matches start of full name or any word).\n'
+          '• Name: filters automatically as you type (2+ letters).\n'
           '• Phone: enter the full mobile number (e.g. 0771234567).\n'
           '• Reference: enter the 6-character code (e.g. QCQLW1) or full ID.\n'
-          '• Results are sorted by departure time, newest first.',
+          '• Tap any row to open the booking details drawer.',
         ),
         actions: [
           FilledButton(
@@ -348,63 +422,135 @@ class _BookingsScreenState extends State<BookingsScreen> {
     );
   }
 
+  ({String label, Color dot, Color bg, Color fg}) _statusBadge(Booking b) {
+    if (b.isCancelled) {
+      return (
+        label: b.refundPending ? 'Refund due' : 'Cancelled',
+        dot: AnrColors.down,
+        bg: AnrColors.downSoft,
+        fg: AnrColors.down,
+      );
+    }
+    if (b.refundPending) {
+      return (
+        label: 'Partial refund',
+        dot: AnrColors.warn,
+        bg: AnrColors.warnSoft,
+        fg: AnrColors.warn,
+      );
+    }
+    if (b.balanceMinor == 0) {
+      return (
+        label: 'Paid',
+        dot: AnrColors.up,
+        bg: AnrColors.upSoft,
+        fg: AnrColors.up,
+      );
+    }
+    return (
+      label: b.paidMinor > 0 ? 'Advance' : 'Confirmed',
+      dot: AnrColors.blue,
+      bg: AnrColors.cyanSoft,
+      fg: AnrColors.ocean,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: pageBar('Bookings', actions: [
-        IconButton(
-          onPressed: _showSearchTips,
-          tooltip: 'How search works',
-          icon: const Icon(Icons.help_outline),
-        ),
-        IconButton(
-          onPressed: loading ? null : refreshAll,
-          tooltip: 'Refresh',
-          icon: const Icon(Icons.refresh),
-        ),
-      ]),
+      backgroundColor: Colors.transparent,
       body: LayoutBuilder(builder: (context, box) {
-        final wide = box.maxWidth >= 980;
-        final twoCol = box.maxWidth >= 1040;
-        final maxW = wide ? 1320.0 : 760.0;
+        final wide = box.maxWidth >= 900;
         final hPad = wide ? 28.0 : 16.0;
-        final innerWidth = box.maxWidth.clamp(0, maxW) - (hPad * 2);
-        final cardWidth = twoCol ? ((innerWidth - 16) / 2).floorToDouble() : null;
-
         return Center(
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxW),
+            constraints: const BoxConstraints(maxWidth: 1400),
             child: ListView(
-              padding: EdgeInsets.fromLTRB(hPad, 20, hPad, 48),
+              padding: EdgeInsets.fromLTRB(hPad, wide ? 14 : 12, hPad, 40),
               children: [
+                // Corbel Page Head
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Bookings',
+                            style: TextStyle(
+                              fontSize: wide ? 30 : 25,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.7,
+                              color: AnrColors.ink,
+                            ),
+                          ),
+                          const Text(
+                            'Search reservations, balances, and boarding details',
+                            style: TextStyle(
+                              color: AnrColors.muted,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _circleIconBtn(
+                      icon: Icons.help_outline_rounded,
+                      tooltip: 'How search works',
+                      onTap: _showSearchTips,
+                    ),
+                    const SizedBox(width: 8),
+                    _circleIconBtn(
+                      icon: Icons.refresh_rounded,
+                      tooltip: 'Refresh',
+                      onTap: loading ? null : refreshAll,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
                 if (localTest && searchIndexReady == false)
                   searchIndexBanner(theme),
                 if (localTest &&
                     searchIndexReady == true &&
                     backfillMessage != null)
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.check_circle_outline),
-                      title: Semantics(
-                        liveRegion: true,
-                        child: Text(backfillMessage!),
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'Dismiss',
-                        icon: const Icon(Icons.close),
-                        onPressed: () =>
-                            setState(() => backfillMessage = null),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: CorbelGlassPane(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.check_circle_outline,
+                              color: AnrColors.up),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(backfillMessage!)),
+                          IconButton(
+                            onPressed: () =>
+                                setState(() => backfillMessage = null),
+                            icon: const Icon(Icons.close, size: 18),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                _commandCard(wide),
+
+                // Corbel Top 4 KPI Tiles
+                _kpiStrip(box.maxWidth),
+                const SizedBox(height: 16),
+
+                // Corbel Filter Bar (Segmented tabs + mode pills + rounded search)
+                _filterBar(wide),
                 if (tripId != null) ...[
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   tripSummary(tripId!),
                 ],
-                const SizedBox(height: 18),
-                ...resultList(theme, cardWidth),
+                const SizedBox(height: 16),
+
+                // Table (Desktop) or Cards (Mobile)
+                ..._resultsSection(theme, wide),
               ],
             ),
           ),
@@ -413,135 +559,260 @@ class _BookingsScreenState extends State<BookingsScreen> {
     );
   }
 
-  Widget _commandCard(bool wide) {
-    final modeButtons = SegmentedButton<SearchMode>(
-      segments: const [
-        ButtonSegment(
-          value: SearchMode.name,
-          label: Text('Name'),
-          icon: Icon(Icons.person_search_outlined),
+  Widget _circleIconBtn({
+    required IconData icon,
+    required String tooltip,
+    VoidCallback? onTap,
+  }) =>
+      Tooltip(
+        message: tooltip,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: AnrColors.glassStrong,
+              shape: BoxShape.circle,
+              border: Border.all(color: AnrColors.glassRim),
+            ),
+            child: Icon(
+              icon,
+              size: 19,
+              color: onTap == null ? AnrColors.faint : AnrColors.ink,
+            ),
+          ),
         ),
-        ButtonSegment(
-          value: SearchMode.phone,
-          label: Text('Phone'),
-          icon: Icon(Icons.phone_outlined),
-        ),
-        ButtonSegment(
-          value: SearchMode.reference,
-          label: Text('Ref'),
-          icon: Icon(Icons.tag),
-        ),
+      );
+
+  Widget _kpiStrip(double maxWidth) {
+    final totalShown = results.fold<int>(0, (s, r) => s + r.booking.totalMinor);
+    final paidShown = results.fold<int>(0, (s, r) => s + r.booking.paidMinor);
+    final balShown = results.fold<int>(0, (s, r) => s + r.booking.balanceMinor);
+    final seatShown =
+        results.fold<int>(0, (s, r) => s + r.booking.seats.length);
+    final refundDueShown = results.fold<int>(
+        0,
+        (s, r) =>
+            s + (r.booking.refundPending ? r.booking.refundOutstandingMinor : 0));
+
+    final stats = [
+      (
+        label: activeToken != null ? 'Matching bookings' : 'Bookings shown',
+        value: '${results.length}',
+        meta: '$seatShown seats · page size $pageSize',
+        sky: true,
+      ),
+      (
+        label: 'Booking value',
+        value: formatMoney(totalShown),
+        meta: 'Across listed bookings',
+        sky: false,
+      ),
+      (
+        label: 'Collected',
+        value: formatMoney(paidShown),
+        meta: 'Received so far',
+        sky: false,
+      ),
+      (
+        label: refundDueShown > 0 ? 'Refund owed' : 'Balance due',
+        value: formatMoney(refundDueShown > 0 ? refundDueShown : balShown),
+        meta: refundDueShown > 0 ? 'Pending return' : 'To collect at boarding',
+        sky: false,
+      ),
+    ];
+
+    final cols = maxWidth >= 960 ? 4 : 2;
+    final tileW =
+        ((maxWidth.clamp(0, 1400) - (maxWidth >= 900 ? 56 : 32) - 14 * (cols - 1)) /
+                cols)
+            .floorToDouble();
+
+    return Wrap(
+      spacing: 14,
+      runSpacing: 12,
+      children: [
+        for (final s in stats)
+          SizedBox(
+            width: tileW,
+            child: s.sky
+                ? CorbelTile(
+                    color: AnrColors.tileSky,
+                    padding: const EdgeInsets.fromLTRB(18, 15, 18, 14),
+                    child: _kpiContent(s.label, s.value, s.meta),
+                  )
+                : CorbelGlassPane(
+                    padding: const EdgeInsets.fromLTRB(18, 15, 18, 14),
+                    child: _kpiContent(s.label, s.value, s.meta),
+                  ),
+          ),
       ],
-      selected: {mode},
-      onSelectionChanged: (s) {
-        setState(() {
-          mode = s.first;
-          inputError = null;
-        });
-        if (searchText.text.trim().isNotEmpty) {
-          runSearch(fromTyping: true);
-        }
+    );
+  }
+
+  Widget _kpiContent(String label, String value, String meta) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: AnrColors.muted,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 23,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.5,
+                color: AnrColors.ink,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            meta,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: AnrColors.faint,
+              fontSize: 12,
+            ),
+          ),
+        ],
+      );
+
+  Widget _filterBar(bool wide) {
+    final segmented = CorbelSegmented<BookingView>(
+      items: const [
+        (id: BookingView.active, label: 'Active'),
+        (id: BookingView.refundPending, label: 'Refund pending'),
+        (id: BookingView.cancelled, label: 'Cancelled'),
+        (id: BookingView.all, label: 'All'),
+      ],
+      value: view,
+      counts: {view: results.length},
+      onChanged: (v) {
+        setState(() => view = v);
+        runSearch();
       },
     );
 
-    final searchField = TextField(
-      controller: searchText,
-      textInputAction: TextInputAction.search,
-      onSubmitted: (_) => runSearch(),
-      keyboardType:
-          mode == SearchMode.phone ? TextInputType.phone : TextInputType.text,
-      decoration: InputDecoration(
-        isDense: true,
-        prefixIcon: const Icon(Icons.search, color: AnrColors.muted),
-        labelText: switch (mode) {
-          SearchMode.name => 'Search by passenger name (2+ letters)',
-          SearchMode.phone => 'Search by full phone number',
-          SearchMode.reference => 'Search by 6-char reference or ID',
-        },
-        hintText: switch (mode) {
-          SearchMode.name => 'Type a name e.g. Nusair, Fathima…',
-          SearchMode.phone => 'e.g. 0773457424',
-          SearchMode.reference => 'e.g. QCQLW1',
-        },
-        errorText: inputError,
-        suffixIcon: searchText.text.isEmpty
-            ? null
-            : IconButton(
-                tooltip: 'Clear search',
-                icon: const Icon(Icons.clear),
-                onPressed: () {
-                  searchText.clear();
-                  runSearch();
-                },
-              ),
-      ),
-      onChanged: _onSearchChanged,
-    );
-
-    final searchButton = FilledButton.icon(
-      onPressed: loading ? null : () => runSearch(),
-      icon: const Icon(Icons.search, size: 20),
-      label: const Text('Search'),
-    );
-
-    final viewChips = Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final (v, label) in const [
-          (BookingView.active, 'Active'),
-          (BookingView.refundPending, 'Refund pending'),
-          (BookingView.cancelled, 'Cancelled'),
-          (BookingView.all, 'All (active first)'),
-        ])
-          ChoiceChip(
-            label: Text(label),
-            selected: view == v,
-            onSelected: (_) {
-              setState(() => view = v);
-              runSearch();
-            },
-          ),
-      ],
-    );
-
-    final scopeFilters = Wrap(
-      spacing: 8,
-      runSpacing: 8,
+    final modePills = Wrap(
+      spacing: 6,
+      runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        ActionChip(
-          avatar: const Icon(Icons.calendar_today_outlined, size: 17),
-          label: Text(
-            day == null
-                ? 'Any date'
-                : 'Departs ${dayKey!.split('-').reversed.join('/')}',
-          ),
-          onPressed: pickDay,
-        ),
-        if (day != null)
-          IconButton(
-            tooltip: 'Clear date',
-            icon: const Icon(Icons.close, size: 20),
-            onPressed: () {
-              setState(() => day = null);
-              runSearch();
+        for (final (m, label) in const [
+          (SearchMode.name, 'Name'),
+          (SearchMode.phone, 'Phone'),
+          (SearchMode.reference, 'Ref'),
+        ])
+          GestureDetector(
+            onTap: () {
+              setState(() {
+                mode = m;
+                inputError = null;
+              });
+              if (searchText.text.trim().isNotEmpty) {
+                runSearch(fromTyping: true);
+              }
             },
+            child: Container(
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 13),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: mode == m ? AnrColors.navy : AnrColors.glassStrong,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: mode == m ? AnrColors.navy : AnrColors.line,
+                ),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: mode == m ? Colors.white : AnrColors.muted,
+                ),
+              ),
+            ),
           ),
-        ConstrainedBox(
-          constraints: BoxConstraints(
-            minWidth: wide ? 240 : 200,
-            maxWidth: wide ? 320 : 540,
+        GestureDetector(
+          onTap: pickDay,
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: day != null ? AnrColors.tileSky : AnrColors.glassStrong,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: AnrColors.line),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.calendar_today_outlined,
+                    size: 14, color: AnrColors.ink),
+                const SizedBox(width: 6),
+                Text(
+                  day == null
+                      ? 'Any date'
+                      : dayKey!.split('-').reversed.join('/'),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AnrColors.ink,
+                  ),
+                ),
+                if (day != null) ...[
+                  const SizedBox(width: 4),
+                  GestureDetector(
+                    onTap: () {
+                      setState(() => day = null);
+                      runSearch();
+                    },
+                    child: const Icon(Icons.close, size: 14),
+                  ),
+                ],
+              ],
+            ),
           ),
+        ),
+        SizedBox(
+          width: wide ? 250 : 210,
+          height: 36,
           child: DropdownButtonFormField<String?>(
             isExpanded: true,
             initialValue: tripId,
             key: ValueKey('trip-$tripId-${trips.length}'),
-            decoration: const InputDecoration(
-              labelText: 'Filter by trip',
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AnrColors.ink,
+            ),
+            decoration: InputDecoration(
               isDense: true,
               contentPadding:
-                  EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              filled: true,
+              fillColor: AnrColors.glassStrong,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(999),
+                borderSide: const BorderSide(color: AnrColors.line),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(999),
+                borderSide: const BorderSide(color: AnrColors.line),
+              ),
             ),
             items: [
               const DropdownMenuItem(value: null, child: Text('All trips')),
@@ -563,92 +834,115 @@ class _BookingsScreenState extends State<BookingsScreen> {
       ],
     );
 
-    return Container(
-      padding: EdgeInsets.all(wide ? 18 : 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFDDE4EE)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x120B2545),
-            blurRadius: 16,
-            offset: Offset(0, 6),
+    final searchBox = SizedBox(
+      width: wide ? 340 : double.infinity,
+      child: TextField(
+        controller: searchText,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => runSearch(),
+        keyboardType:
+            mode == SearchMode.phone ? TextInputType.phone : TextInputType.text,
+        onChanged: _onSearchChanged,
+        decoration: InputDecoration(
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          prefixIcon: const Icon(Icons.search, size: 18, color: AnrColors.faint),
+          hintText: switch (mode) {
+            SearchMode.name => 'Passenger name (e.g. Nusair)…',
+            SearchMode.phone => 'Phone (e.g. 0773457424)…',
+            SearchMode.reference => 'Ref (e.g. QCQLW1)…',
+          },
+          errorText: inputError,
+          filled: true,
+          fillColor: AnrColors.glassStrong,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999),
+            borderSide: const BorderSide(color: AnrColors.line),
           ),
-        ],
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999),
+            borderSide: const BorderSide(color: AnrColors.line),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999),
+            borderSide: const BorderSide(color: AnrColors.ink, width: 1.5),
+          ),
+          suffixIcon: searchText.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear',
+                  icon: const Icon(Icons.clear, size: 17),
+                  onPressed: () {
+                    searchText.clear();
+                    runSearch();
+                  },
+                ),
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (wide)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                modeButtons,
-                const SizedBox(width: 14),
-                Expanded(child: searchField),
-                const SizedBox(width: 12),
-                SizedBox(height: 50, child: searchButton),
-              ],
-            )
-          else ...[
-            modeButtons,
-            const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: searchField),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (wide)
+          Row(
+            children: [
+              segmented,
+              const Spacer(),
+              if (activeToken != null) ...[
+                InputChip(
+                  label: Text('"$activeQueryLabel"'),
+                  onDeleted: () {
+                    searchText.clear();
+                    runSearch();
+                  },
+                ),
                 const SizedBox(width: 8),
-                SizedBox(height: 48, child: searchButton),
               ],
-            ),
-          ],
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Divider(height: 1),
-          ),
-          if (wide)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(child: viewChips),
-                const SizedBox(width: 12),
-                scopeFilters,
-              ],
-            )
-          else ...[
-            viewChips,
-            const SizedBox(height: 10),
-            scopeFilters,
-          ],
+            ],
+          )
+        else
+          segmented,
+        const SizedBox(height: 10),
+        if (wide)
+          Row(
+            children: [
+              Expanded(child: modePills),
+              const SizedBox(width: 12),
+              searchBox,
+            ],
+          )
+        else ...[
+          modePills,
+          const SizedBox(height: 10),
+          searchBox,
         ],
-      ),
+      ],
     );
   }
 
-  Widget searchIndexBanner(ThemeData theme) => Card(
-        margin: const EdgeInsets.only(bottom: 14),
-        color: theme.colorScheme.tertiaryContainer,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
+  Widget searchIndexBanner(ThemeData theme) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: CorbelGlassPane(
+          color: AnrColors.warnSoft,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
                 'Older bookings are not searchable yet',
-                style: TextStyle(fontWeight: FontWeight.w600),
+                style: TextStyle(fontWeight: FontWeight.w700),
               ),
+              const SizedBox(height: 4),
               const Text(
-                'Bookings made before this search was added do not appear '
-                'here until the search update is run once.',
+                'Run the search index update once for older local test records.',
               ),
               const SizedBox(height: 8),
               if (backfillMessage != null) Text(backfillMessage!),
               FilledButton.icon(
-                onPressed:
-                    backfilling || !StaffAccess.of(context).isOwner
-                        ? null
-                        : runBackfill,
+                onPressed: backfilling || !StaffAccess.of(context).isOwner
+                    ? null
+                    : runBackfill,
                 icon: const Icon(Icons.manage_search),
                 label: Text(backfilling ? 'Updating…' : 'Update search'),
               ),
@@ -659,16 +953,10 @@ class _BookingsScreenState extends State<BookingsScreen> {
 
   Widget tripSummary(String id) {
     final t = tripCache[id];
-    return Container(
+    return CorbelTile(
+      color: AnrColors.ocean,
+      dark: true,
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: const LinearGradient(
-          colors: [AnrColors.navy, AnrColors.navyLight],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
       child: Wrap(
         spacing: 16,
         runSpacing: 12,
@@ -683,14 +971,14 @@ class _BookingsScreenState extends State<BookingsScreen> {
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 16,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               if (t != null)
                 Text(
                   'Fare ${formatMoney((t['fareMinor'] as int?) ?? 0)} · '
                   '${t['status'] == 'open' ? 'Open for bookings' : '${t['status']}'}',
-                  style: const TextStyle(color: Color(0xFFD6E2F0)),
+                  style: const TextStyle(color: Color(0xFFD6E6F4)),
                 ),
             ],
           ),
@@ -698,14 +986,18 @@ class _BookingsScreenState extends State<BookingsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               DefaultTextStyle(
-                style: const TextStyle(color: AnrColors.cyan),
+                style: const TextStyle(color: AnrColors.tileMint),
                 child: SeatAvailability(tripId: id),
               ),
               const SizedBox(width: 12),
               FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AnrColors.tileSky,
+                  foregroundColor: AnrColors.ink,
+                ),
                 onPressed: () => openTrip(id),
-                icon: const Icon(Icons.event_seat),
-                label: const Text('Seat map & new booking'),
+                icon: const Icon(Icons.event_seat, size: 17),
+                label: const Text('Seat map & book'),
               ),
             ],
           ),
@@ -714,231 +1006,105 @@ class _BookingsScreenState extends State<BookingsScreen> {
     );
   }
 
-  List<Widget> resultList(ThemeData theme, double? cardWidth) {
+  List<Widget> _resultsSection(ThemeData theme, bool wide) {
     final widgets = <Widget>[];
     final hasQuery = activeToken != null;
     final hasAnyFilter = hasQuery || tripId != null || day != null;
-    final kind = switch (view) {
-      BookingView.active => 'active ',
-      BookingView.refundPending => 'refund-pending ',
-      BookingView.cancelled => 'cancelled ',
-      BookingView.all => '',
-    };
-
-    final totalShown = results.fold<int>(0, (s, r) => s + r.booking.totalMinor);
-    final paidShown = results.fold<int>(0, (s, r) => s + r.booking.paidMinor);
-    final balShown = results.fold<int>(0, (s, r) => s + r.booking.balanceMinor);
-
-    widgets.add(
-      Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Semantics(
-              liveRegion: true,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    results.isEmpty && !loading && error == null
-                        ? 'No ${kind}bookings ${hasAnyFilter ? 'match' : 'yet'}'
-                        : 'Showing ${results.length} $kind'
-                            'booking${results.length == 1 ? '' : 's'}'
-                            '${pager?.done == true ? '' : ' so far'}',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: AnrColors.navy,
-                    ),
-                  ),
-                  if (hasQuery) ...[
-                    const SizedBox(width: 10),
-                    InputChip(
-                      label: Text('Matching "$activeQueryLabel"'),
-                      onDeleted: () {
-                        searchText.clear();
-                        runSearch();
-                      },
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (results.isNotEmpty)
-              Wrap(
-                spacing: 16,
-                runSpacing: 4,
-                children: [
-                  _summaryStat('Total', formatMoney(totalShown), AnrColors.navy),
-                  _summaryStat(
-                      'Received', formatMoney(paidShown), const Color(0xFF146C43)),
-                  if (balShown > 0)
-                    _summaryStat('Balance', formatMoney(balShown),
-                        theme.colorScheme.error),
-                ],
-              ),
-          ],
-        ),
-      ),
-    );
 
     if (unreadable > 0) {
-      widgets.add(
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Text(
-            '$unreadable booking record(s) could not be read and are not shown.',
-            style: TextStyle(color: theme.colorScheme.error),
-          ),
+      widgets.add(Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Text(
+          '$unreadable booking record(s) could not be read.',
+          style: const TextStyle(color: AnrColors.down),
         ),
-      );
+      ));
     }
 
     if (results.isEmpty && !loading && error == null) {
       widgets.add(
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(
-              children: [
-                const Icon(Icons.search_off_outlined,
-                    size: 44, color: AnrColors.muted),
-                const SizedBox(height: 10),
-                Text(
-                  hasQuery
-                      ? 'No $kind bookings matched "$activeQueryLabel".'
-                      : 'No $kind bookings found for the selected filters.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AnrColors.navy,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Try checking All (active + cancelled) or clearing a date/trip filter.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AnrColors.muted),
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    if (view != BookingView.all)
-                      FilledButton.tonal(
-                        onPressed: () {
-                          setState(() => view = BookingView.all);
-                          runSearch();
-                        },
-                        child: const Text('Search in All bookings'),
-                      ),
-                    if (hasAnyFilter)
-                      OutlinedButton(
-                        onPressed: () {
-                          setState(() {
-                            searchText.clear();
-                            day = null;
-                            tripId = null;
-                          });
-                          runSearch();
-                        },
-                        child: const Text('Clear all filters'),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    } else if (view == BookingView.all && cardWidth != null) {
-      final activeItems = results.where((r) => r.phase == 0).toList();
-      final cancelledItems = results.where((r) => r.phase != 0).toList();
-      for (final (label, group) in [
-        ('Active bookings', activeItems),
-        ('Cancelled history', cancelledItems),
-      ]) {
-        if (group.isEmpty) continue;
-        widgets.add(Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 10),
-          child: Text(
-            label,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: AnrColors.muted,
-            ),
-          ),
-        ));
-        widgets.add(
-          Wrap(
-            spacing: 16,
-            runSpacing: 14,
+        CorbelGlassPane(
+          padding: const EdgeInsets.all(36),
+          child: Column(
             children: [
-              for (final r in group)
-                SizedBox(
-                  width: cardWidth,
-                  child: resultCard(r.booking, theme),
+              const Icon(Icons.search_off_rounded,
+                  size: 40, color: AnrColors.faint),
+              const SizedBox(height: 10),
+              Text(
+                hasQuery
+                    ? 'No bookings matched "$activeQueryLabel"'
+                    : 'No bookings here',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AnrColors.ink,
                 ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Try another status tab or clear your search/filters.',
+                style: TextStyle(color: AnrColors.muted),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  if (view != BookingView.all)
+                    FilledButton(
+                      onPressed: () {
+                        setState(() => view = BookingView.all);
+                        runSearch();
+                      },
+                      child: const Text('Search in All bookings'),
+                    ),
+                  if (hasAnyFilter)
+                    OutlinedButton(
+                      onPressed: () {
+                        setState(() {
+                          searchText.clear();
+                          day = null;
+                          tripId = null;
+                        });
+                        runSearch();
+                      },
+                      child: const Text('Clear filters'),
+                    ),
+                ],
+              ),
             ],
           ),
-        );
-      }
-    } else if (cardWidth == null) {
-      int? lastPhase;
-      for (final r in results) {
-        if (view == BookingView.all && r.phase != lastPhase) {
-          widgets.add(Padding(
-            padding: const EdgeInsets.only(top: 10, bottom: 8),
-            child: Text(
-              r.phase == 0 ? 'Active bookings' : 'Cancelled history',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: AnrColors.muted,
-              ),
-            ),
-          ));
-          lastPhase = r.phase;
-        }
-        widgets.add(resultCard(r.booking, theme));
-      }
-    } else {
-      widgets.add(
-        Wrap(
-          spacing: 16,
-          runSpacing: 14,
-          children: [
-            for (final r in results)
-              SizedBox(
-                width: cardWidth,
-                child: resultCard(r.booking, theme),
-              ),
-          ],
         ),
       );
+    } else if (results.isNotEmpty) {
+      if (wide) {
+        widgets.add(_desktopTable());
+      } else {
+        for (final r in results) {
+          widgets.add(_mobileCard(r.booking));
+        }
+      }
     }
 
     if (error != null) {
       widgets.add(Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Text(error!, style: TextStyle(color: theme.colorScheme.error)),
+        child: Text(error!, style: const TextStyle(color: AnrColors.down)),
       ));
     }
     if (loading) {
       widgets.add(const Padding(
-        padding: EdgeInsets.all(20),
+        padding: EdgeInsets.all(24),
         child: Center(child: CircularProgressIndicator()),
       ));
     } else if (error != null) {
-      widgets.add(OutlinedButton(onPressed: loadMore, child: const Text('Retry')));
+      widgets.add(
+        Center(child: OutlinedButton(onPressed: loadMore, child: const Text('Retry'))),
+      );
     } else if (pager != null && !pager!.done) {
       widgets.add(Padding(
-        padding: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.only(top: 14),
         child: Center(
           child: OutlinedButton.icon(
             onPressed: loadMore,
@@ -947,293 +1113,633 @@ class _BookingsScreenState extends State<BookingsScreen> {
           ),
         ),
       ));
-    } else if (results.isNotEmpty) {
-      widgets.add(Padding(
-        padding: const EdgeInsets.all(16),
-        child: Center(
-          child: Text('End of results', style: theme.textTheme.bodySmall),
-        ),
-      ));
     }
     return widgets;
   }
 
-  Widget _summaryStat(String label, String value, Color color) => Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Text(label,
-              style: const TextStyle(fontSize: 11, color: AnrColors.muted)),
-          Text(
-            value,
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 14,
-              color: color,
-            ),
-          ),
-        ],
-      );
-
-  Widget resultCard(Booking b, ThemeData theme) {
-    final seatBadge = b.seats.map((n) => n.toString().padLeft(2, '0')).join(', ');
-    final accentBg = b.isCancelled
-        ? const Color(0xFFF3F5F8)
-        : b.balanceMinor == 0
-            ? const Color(0xFFEDF7F1)
-            : const Color(0xFFFFF7E8);
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: b.isCancelled ? const Color(0xFFF8FAFC) : Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: b.isCancelled
-              ? const Color(0xFFD5DCE6)
-              : const Color(0xFFD6E0EC),
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0D0B2545),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+  /// Corbel signature glass table with avatar, boarding stand, seats, total,
+  /// status dot, and slide-over sheet trigger.
+  Widget _desktopTable() {
+    const hStyle = TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      color: AnrColors.muted,
+    );
+    return CorbelGlassPane(
+      padding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(21),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header row: Seats pill + Passenger Name + Status badge
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: b.isCancelled ? AnrColors.muted : AnrColors.navy,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    'Seat${b.seats.length > 1 ? 's' : ''} $seatBadge',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12.5,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        b.passengerName,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: AnrColors.navy,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${b.phone} · Ref ${b.shortRef}'
-                        '${b.boarded ? ' · Boarded' : ''}',
-                        style: const TextStyle(
-                          color: AnrColors.muted,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                StatusPill(bookingStatusLabel(b.status), good: b.isConfirmed),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Trip & Boarding Info Strip
             Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF5F8FC),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              color: const Color(0x8CFFFFFF),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              child: const Row(
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.directions_bus_outlined,
-                          size: 16, color: AnrColors.navy),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          tripLabel(b.tripId),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                            color: AnrColors.ink,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (b.boardingSummary != null || b.dropOffPoint != null) ...[
-                    const SizedBox(height: 4),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.place_outlined,
-                            size: 16, color: AnrColors.blue),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            [
-                              if (b.boardingSummary != null) b.boardingSummary!,
-                              if (b.dropOffPoint != null)
-                                'Drop-off: ${b.dropOffPoint}',
-                            ].join(' · '),
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AnrColors.ink,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (b.hasCancelledSeats) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Cancelled seats ${b.cancelledSeats.join(', ')} (released)',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: AnrColors.muted,
-                      ),
-                    ),
-                  ],
+                  SizedBox(width: 82, child: Text('Ref', style: hStyle)),
+                  Expanded(
+                      flex: 3, child: Text('Passenger', style: hStyle)),
+                  Expanded(
+                      flex: 3, child: Text('Trip & departure', style: hStyle)),
+                  Expanded(
+                      flex: 3,
+                      child: Text('Boarding & drop-off', style: hStyle)),
+                  SizedBox(
+                      width: 84,
+                      child:
+                          Text('Seats', textAlign: TextAlign.right, style: hStyle)),
+                  SizedBox(
+                      width: 125,
+                      child:
+                          Text('Total / Due', textAlign: TextAlign.right, style: hStyle)),
+                  SizedBox(width: 18),
+                  SizedBox(width: 112, child: Text('Status', style: hStyle)),
                 ],
               ),
             ),
-
-            const SizedBox(height: 12),
-
-            // Financial metrics row
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: accentBg,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: b.isConfirmed
-                  ? Row(
-                      children: [
-                        Expanded(
-                          child: _metricCell(
-                              'Total', formatMoney(b.totalMinor), AnrColors.navy),
-                        ),
-                        Expanded(
-                          child: _metricCell('Received',
-                              formatMoney(b.paidMinor), const Color(0xFF146C43)),
-                        ),
-                        Expanded(
-                          child: _metricCell(
-                            'Balance',
-                            formatMoney(b.balanceMinor),
-                            b.balanceMinor > 0
-                                ? theme.colorScheme.error
-                                : const Color(0xFF146C43),
-                          ),
-                        ),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Cancelled ${formatTimestamp(b.cancelledAt)} · '
-                          '${b.cancellationReason ?? 'No reason recorded'}',
-                          style: const TextStyle(fontSize: 12.5),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          b.refundSummary,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                            color: b.refundPending
-                                ? theme.colorScheme.error
-                                : AnrColors.navy,
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
-
-            if (b.isConfirmed && b.refundDueMinor > 0) ...[
-              const SizedBox(height: 6),
-              Text(
-                b.refundSummary,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12.5,
-                  color: b.refundPending
-                      ? theme.colorScheme.error
-                      : AnrColors.navy,
-                ),
-              ),
+            const Divider(height: 1),
+            for (final (idx, r) in results.indexed) ...[
+              if (idx > 0) const Divider(height: 1),
+              _desktopRow(r.booking),
             ],
-
-            const SizedBox(height: 12),
-
-            // Action row
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                FilledButton.tonalIcon(
-                  onPressed: () => openDetails(b),
-                  icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                  label: Text(
-                    b.refundPending
-                        ? 'Details & record refund'
-                        : 'Details & payments',
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => openTrip(b.tripId),
-                  icon: const Icon(Icons.event_seat_outlined, size: 18),
-                  label: Text(
-                    b.isConfirmed ? 'Trip seats & edit' : 'Trip seat map',
-                  ),
-                ),
-              ],
-            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _metricCell(String label, String value, Color color) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label,
-              style: const TextStyle(fontSize: 11.5, color: AnrColors.muted)),
-          Text(
-            value,
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 13.5,
-              color: color,
+  Widget _desktopRow(Booking b) {
+    final badge = _statusBadge(b);
+    final seatsTxt = b.seats.map((n) => n.toString().padLeft(2, '0')).join(', ');
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _openBookingSheet(b),
+        hoverColor: const Color(0x88FFFFFF),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 82,
+                child: Text(
+                  '#${b.shortRef}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: AnrColors.ink,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: Row(
+                  children: [
+                    CorbelAvatar(name: b.passengerName, size: 30),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            b.passengerName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13.5,
+                              color: AnrColors.ink,
+                            ),
+                          ),
+                          Text(
+                            b.phone,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AnrColors.faint,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tripRoute(b.tripId),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                      Text(
+                        tripMeta(b.tripId),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AnrColors.faint,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        b.boardingSummary ?? 'Boarding not set',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: b.boardingSummary != null
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: b.boardingSummary != null
+                              ? AnrColors.ink
+                              : AnrColors.faint,
+                        ),
+                      ),
+                      if (b.dropOffPoint != null)
+                        Text(
+                          'To: ${b.dropOffPoint}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AnrColors.faint,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 84,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AnrColors.tileIce,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      seatsTxt,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                        color: AnrColors.ocean,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 125,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      formatMoney(b.totalMinor),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    if (b.isConfirmed && b.balanceMinor > 0)
+                      Text(
+                        'Due ${formatMoney(b.balanceMinor)}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AnrColors.down,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 18),
+              SizedBox(
+                width: 112,
+                child: CorbelStatusDot(
+                  label: badge.label,
+                  dotColor: badge.dot,
+                  backgroundColor: badge.bg,
+                  textColor: badge.fg,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _mobileCard(Booking b) {
+    final badge = _statusBadge(b);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: CorbelGlassPane(
+        padding: EdgeInsets.zero,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: () => _openBookingSheet(b),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CorbelAvatar(name: b.passengerName, size: 32),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            b.passengerName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
+                          ),
+                          Text(
+                            '#${b.shortRef} · ${b.phone}',
+                            style: const TextStyle(
+                                color: AnrColors.faint, fontSize: 12.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    CorbelStatusDot(
+                      label: badge.label,
+                      dotColor: badge.dot,
+                      backgroundColor: badge.bg,
+                      textColor: badge.fg,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '${tripRoute(b.tripId)} · ${tripMeta(b.tripId)}',
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                if (b.boardingSummary != null)
+                  Text(b.boardingSummary!,
+                      style: const TextStyle(
+                          fontSize: 12.5, color: AnrColors.muted)),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Seats ${b.seats.join(', ')}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: AnrColors.ocean,
+                      ),
+                    ),
+                    Text(
+                      b.isConfirmed && b.balanceMinor > 0
+                          ? '${formatMoney(b.totalMinor)} (Due ${formatMoney(b.balanceMinor)})'
+                          : formatMoney(b.totalMinor),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-        ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Corbel-styled floating right slide-over booking detail sheet (`OrderSheet`).
+class _BookingSideSheet extends StatelessWidget {
+  const _BookingSideSheet({
+    required this.booking,
+    required this.trip,
+    required this.canEdit,
+    required this.onPayments,
+    required this.onEditDetails,
+    required this.onOpenTrip,
+  });
+
+  final Booking booking;
+  final Map<String, dynamic>? trip;
+  final bool canEdit;
+  final VoidCallback onPayments;
+  final VoidCallback onEditDetails;
+  final VoidCallback onOpenTrip;
+
+  @override
+  Widget build(BuildContext context) {
+    final routeName = trip != null && trip!['route'] is Map
+        ? ((trip!['route'] as Map)['name'] ?? 'Route').toString()
+        : 'Trip ${booking.tripId}';
+    final busReg = trip != null && trip!['bus'] is Map
+        ? ((trip!['bus'] as Map)['registration'] ?? '').toString()
+        : '';
+
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          margin: MediaQuery.sizeOf(context).width < 600
+              ? EdgeInsets.zero
+              : const EdgeInsets.all(12),
+          width: MediaQuery.sizeOf(context).width < 600 ? double.infinity : 460,
+          height: double.infinity,
+          decoration: BoxDecoration(
+            color: const Color(0xFFFBFCFD),
+            borderRadius: MediaQuery.sizeOf(context).width < 600
+                ? BorderRadius.zero
+                : BorderRadius.circular(28),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x55142838),
+                blurRadius: 48,
+                offset: Offset(-8, 16),
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              // Header
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 18, 14, 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Booking #${booking.shortRef}',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.4,
+                              color: AnrColors.ink,
+                            ),
+                          ),
+                          Text(
+                            'Booked ${formatTimestamp(booking.createdAt)}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AnrColors.faint,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+
+              // Body
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(22),
+                  children: [
+                    // Passenger Banner
+                    Row(
+                      children: [
+                        CorbelAvatar(name: booking.passengerName, size: 44),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                booking.passengerName,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  color: AnrColors.ink,
+                                ),
+                              ),
+                              Text(
+                                booking.phone,
+                                style: const TextStyle(
+                                  color: AnrColors.muted,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        StatusPill(
+                          bookingStatusLabel(booking.status),
+                          good: booking.isConfirmed,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+
+                    // Trip & Seats Info Grid
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AnrColors.tileIce,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            routeName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              color: AnrColors.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${trip != null ? formatTimestamp(trip!['departureAt']) : ''}'
+                            '${busReg.isNotEmpty ? ' · $busReg' : ''}',
+                            style: const TextStyle(
+                              color: AnrColors.muted,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const Divider(height: 18),
+                          _sheetRow('Seats', booking.seats.join(', ')),
+                          if (booking.hasCancelledSeats)
+                            _sheetRow('Released seats',
+                                booking.cancelledSeats.join(', ')),
+                          if (booking.boardingSummary != null)
+                            _sheetRow('Boarding', booking.boardingSummary!),
+                          if (booking.dropOffPoint != null)
+                            _sheetRow('Drop-off', booking.dropOffPoint!),
+                          if (booking.notes != null)
+                            _sheetRow('Staff notes', booking.notes!),
+                          if (booking.boarded)
+                            _sheetRow('Boarding status', 'Boarded'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // Financial breakdown
+                    const Text(
+                      'Payment summary',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AnrColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _moneyRow('Booking total', formatMoney(booking.totalMinor)),
+                    _moneyRow('Received', formatMoney(booking.paidMinor)),
+                    const Divider(height: 16),
+                    if (booking.isConfirmed)
+                      _moneyRow(
+                        'Balance due',
+                        formatMoney(booking.balanceMinor),
+                        bold: true,
+                        color: booking.balanceMinor > 0
+                            ? AnrColors.down
+                            : AnrColors.up,
+                      )
+                    else
+                      _moneyRow(
+                        'Refund status',
+                        booking.refundSummary,
+                        bold: true,
+                        color: booking.refundPending
+                            ? AnrColors.down
+                            : AnrColors.ink,
+                      ),
+                  ],
+                ),
+              ),
+
+              // Footer CTAs
+              Container(
+                padding: const EdgeInsets.fromLTRB(22, 12, 22, 16),
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: AnrColors.line)),
+                ),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.end,
+                  children: [
+                    if (canEdit)
+                      OutlinedButton.icon(
+                        onPressed: onEditDetails,
+                        icon: const Icon(Icons.edit_outlined, size: 17),
+                        label: const Text('Edit details'),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: onOpenTrip,
+                      icon: const Icon(Icons.event_seat_outlined, size: 17),
+                      label: const Text('Seat map'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: onPayments,
+                      icon: const Icon(Icons.payments_outlined, size: 17),
+                      label: Text(
+                        booking.refundPending
+                            ? 'Record refund'
+                            : 'Payments & receipt',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sheetRow(String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 110,
+              child: Text(
+                label,
+                style: const TextStyle(color: AnrColors.muted, fontSize: 13),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                value,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: AnrColors.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _moneyRow(
+    String label,
+    String value, {
+    bool bold = false,
+    Color? color,
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: bold ? AnrColors.ink : AnrColors.muted,
+                fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+                fontSize: bold ? 15 : 13.5,
+              ),
+            ),
+            Text(
+              value,
+              style: TextStyle(
+                color: color ?? AnrColors.ink,
+                fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+                fontSize: bold ? 15 : 13.5,
+              ),
+            ),
+          ],
+        ),
       );
 }

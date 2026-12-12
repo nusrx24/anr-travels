@@ -219,47 +219,71 @@ class HomeDashboard extends StatelessWidget {
         onAllTrips: onAllTrips,
       );
       return ListView(
-        padding: EdgeInsets.fromLTRB(wide ? 28 : 16, wide ? 24 : 16,
-            wide ? 28 : 16, 28),
+        padding: EdgeInsets.fromLTRB(
+            wide ? 28 : 16, wide ? 14 : 12, wide ? 28 : 16, 32),
         children: [
-          Center(child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1240),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1400),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-              _Greeting(name: access.name, owner: access.isOwner,
-                  now: snapshot.now, onRefresh: onRefresh),
-              if (snapshot.unavailable.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text('Could not load ${snapshot.unavailable
-                      .join(', ')}. Press Refresh to try again.',
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.error)),
-                ),
-              SizedBox(height: wide ? 20 : 14),
-              if (wide)
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(flex: 7, child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [hero, const SizedBox(height: 24),
-                        departures])),
-                  const SizedBox(width: 24),
-                  Expanded(flex: 5, child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [today, const SizedBox(height: 24),
-                        attention])),
-                ])
-              else ...[
-                hero,
-                const SizedBox(height: 22),
-                today,
-                const SizedBox(height: 22),
-                attention,
-                const SizedBox(height: 22),
-                departures,
-              ],
-            ]),
-          )),
+                  _Greeting(
+                    name: access.name,
+                    owner: access.isOwner,
+                    now: snapshot.now,
+                    onRefresh: onRefresh,
+                  ),
+                  if (snapshot.unavailable.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: CorbelGlassPane(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        color: AnrColors.downSoft,
+                        child: Text(
+                          'Could not load ${snapshot.unavailable.join(', ')}. '
+                          'Press Refresh to try again.',
+                          style: const TextStyle(
+                            color: AnrColors.down,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  SizedBox(height: wide ? 18 : 14),
+                  today,
+                  SizedBox(height: wide ? 20 : 18),
+                  if (wide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 5,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              hero,
+                              const SizedBox(height: 18),
+                              attention,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 20),
+                        Expanded(flex: 7, child: departures),
+                      ],
+                    )
+                  else ...[
+                    hero,
+                    const SizedBox(height: 18),
+                    attention,
+                    const SizedBox(height: 18),
+                    departures,
+                  ],
+                ],
+              ),
+            ),
+          ),
         ],
       );
     });
@@ -287,29 +311,109 @@ class _Greeting extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hour = toSriLanka(now).hour;
-    final hello = hour < 12 ? 'Good morning'
-        : hour < 17 ? 'Good afternoon' : 'Good evening';
-    // Its own group for screen readers (not merged with the cards below).
-    return Semantics(container: true, child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end, children: [
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-        Semantics(header: true, child: Text(
-            '$hello${name.isEmpty ? '' : ', $name'}',
-            style: TextStyle(
-                fontSize: MediaQuery.sizeOf(context).width < 600 ? 22 : 24,
-                fontWeight: FontWeight.w800, color: AnrColors.navy))),
-        const SizedBox(height: 2),
-        Text('${sriLankaDay(now)} · ${sriLankaClock(now)} Sri Lankan time',
-            style: const TextStyle(color: AnrColors.muted,
-                fontWeight: FontWeight.w600)),
-      ])),
-      const SizedBox(width: 8),
-      StatusPill(owner ? 'Owner' : 'Staff', good: true),
-      if (onRefresh != null)
-        IconButton(onPressed: onRefresh, tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh, color: AnrColors.navy)),
-    ]));
+    final hello = hour < 12
+        ? 'Good morning'
+        : hour < 17
+            ? 'Good afternoon'
+            : 'Good evening';
+    return Semantics(
+      container: true,
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 10,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  '$hello${name.isEmpty ? '' : ', $name'}',
+                  style: TextStyle(
+                    fontSize:
+                        MediaQuery.sizeOf(context).width < 600 ? 24 : 30,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.7,
+                    color: AnrColors.ink,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'Live operations overview · Sri Lankan time',
+                style: TextStyle(
+                  color: AnrColors.muted,
+                  fontWeight: FontWeight.w500,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AnrColors.tileMint,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: const BoxDecoration(
+                        color: AnrColors.ink,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Text(
+                      '${sriLankaDay(now)} · ${sriLankaClock(now)}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AnrColors.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              StatusPill(owner ? 'Owner' : 'Staff', good: true),
+              if (onRefresh != null)
+                Tooltip(
+                  message: 'Refresh',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: onRefresh,
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: AnrColors.glassStrong,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AnrColors.glassRim),
+                      ),
+                      child: const Icon(
+                        Icons.refresh_rounded,
+                        size: 18,
+                        color: AnrColors.ink,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -333,125 +437,193 @@ class _HeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = next;
-    // One group for screen readers; the two actions stay separate buttons.
-    return Semantics(container: true, child: Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(
-            colors: [AnrColors.navy, Color(0xFF123E7A), AnrColors.blue],
-            begin: Alignment.topLeft, end: Alignment.bottomRight),
-        boxShadow: const [BoxShadow(color: Color(0x330B2545), blurRadius: 18,
-            offset: Offset(0, 8))],
-      ),
-      child: Stack(children: [
-        // A large faint bus behind the text (decoration only).
-        const Positioned(right: -26, top: -34, child: ExcludeSemantics(
-            child: Icon(Icons.directions_bus_filled, size: 130,
-                color: Color(0x0FFFFFFF)))),
-        Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-            const Text('BOOKINGS DESK', style: TextStyle(color: AnrColors.cyan,
-                fontSize: 12.5, fontWeight: FontWeight.w800,
-                letterSpacing: 1.4)),
-            const SizedBox(height: 6),
-            const Text('Book a seat or find a passenger in seconds.',
-                style: TextStyle(color: Colors.white, fontSize: 21,
-                    height: 1.25, fontWeight: FontWeight.w800)),
-            if (n != null) ...[
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: const Color(0x1FFFFFFF),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0x33FFFFFF))),
-                child: Row(children: [
-                  Container(
-                    width: 40, height: 40, alignment: Alignment.center,
-                    decoration: BoxDecoration(color: AnrColors.cyan,
-                        borderRadius: BorderRadius.circular(12)),
-                    child: const Icon(Icons.departure_board,
-                        color: AnrColors.navy),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    Text('Next departure · ${_dayWord(n.departure, now)} '
-                        '${sriLankaClock(n.departure)}',
-                        style: const TextStyle(color: Color(0xFFD6E2F0),
-                            fontSize: 12.5, fontWeight: FontWeight.w700)),
-                    Text(n.route, style: const TextStyle(color: Colors.white,
-                        fontSize: 16, fontWeight: FontWeight.w800)),
-                  ])),
-                  Text('${n.available} of ${n.total}\nseats free',
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(color: Colors.white,
-                          fontSize: 12.5, fontWeight: FontWeight.w700)),
-                ]),
-              ),
-            ],
-            const SizedBox(height: 16),
-            // Side by side, equal width on phones; natural width on desktop.
-            Row(children: [
-              if (canBook)
-                _heroButton(FilledButton.icon(
-                  onPressed: onBookSeats,
-                  style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 14)),
-                  icon: const Icon(Icons.event_seat),
-                  label: const Text('Book seats'),
-                )),
-              if (canBook && canFind) const SizedBox(width: 10),
-              if (canFind)
-                _heroButton(OutlinedButton.icon(
-                  onPressed: onFindBooking,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Color(0x99FFFFFF)),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                  ),
-                  icon: const Icon(Icons.search),
-                  label: const Text('Find booking'),
-                )),
-            ]),
-          ]),
+    return Semantics(
+      container: true,
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(
+            colors: [AnrColors.ocean, AnrColors.navyLight],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x360F2940),
+              blurRadius: 28,
+              spreadRadius: -8,
+              offset: Offset(0, 14),
+            ),
+          ],
         ),
-      ]),
-    ));
+        child: Stack(
+          children: [
+            const Positioned(
+              right: -26,
+              top: -34,
+              child: ExcludeSemantics(
+                child: Icon(
+                  Icons.directions_bus_filled,
+                  size: 136,
+                  color: Color(0x12FFFFFF),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'BOOKINGS DESK',
+                    style: TextStyle(
+                      color: AnrColors.tileSky,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Book a seat or find a passenger in seconds.',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      height: 1.25,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (n != null) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0x1FFFFFFF),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0x2EFFFFFF)),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: AnrColors.tileMint,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.departure_board,
+                              color: AnrColors.ink,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Next departure · ${_dayWord(n.departure, now)} '
+                                  '${sriLankaClock(n.departure)}',
+                                  style: const TextStyle(
+                                    color: Color(0xFFD6E6F4),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  n.route,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            '${n.available} of ${n.total}\nseats free',
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                              color: AnrColors.tileSky,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      if (canBook)
+                        _heroButton(
+                          FilledButton.icon(
+                            onPressed: onBookSeats,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AnrColors.tileSky,
+                              foregroundColor: AnrColors.ink,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                            ),
+                            icon: const Icon(Icons.event_seat, size: 18),
+                            label: const Text('Book seats'),
+                          ),
+                        ),
+                      if (canBook && canFind) const SizedBox(width: 10),
+                      if (canFind)
+                        _heroButton(
+                          OutlinedButton.icon(
+                            onPressed: onFindBooking,
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: const Color(0x1CFFFFFF),
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Color(0x55FFFFFF)),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                            ),
+                            icon: const Icon(Icons.search, size: 18),
+                            label: const Text('Find booking'),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title, {this.note, this.action, this.onAction});
+  const _SectionTitle(this.title, {this.action, this.onAction});
   final String title;
-  final String? note;
   final String? action;
   final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
-        // Title and note take the free width (and may wrap on small
-        // phones or large text); the action stays at the right edge.
         child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Expanded(child: Row(crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-            Flexible(child: Semantics(header: true, child: Text(title,
-                style: const TextStyle(fontSize: 19,
-                    fontWeight: FontWeight.w800, color: AnrColors.navy)))),
-            if (note != null) ...[
-              const SizedBox(width: 8),
-              Flexible(child: Padding(
-                padding: const EdgeInsets.only(bottom: 2),
-                child: Text(note!, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: AnrColors.muted,
-                        fontSize: 13)),
-              )),
-            ],
-          ])),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: AnrColors.navy,
+                ),
+              ),
+            ),
+          ),
           if (action != null)
             TextButton(onPressed: onAction, child: Text(action!)),
         ]),
@@ -470,99 +642,266 @@ class _TodaySection extends StatelessWidget {
     final s = summary;
     final m = money ? s.money : null;
     final tiles = [
-      _StatTile(icon: Icons.confirmation_number_outlined, label: 'Bookings',
-          value: '${s.bookings}',
-          detail: '${s.seats} seats on today\'s departures'),
+      _StatTile(
+        icon: Icons.confirmation_number_outlined,
+        label: 'Bookings',
+        value: '${s.bookings}',
+        detail: '${s.seats} seats on today\'s departures',
+        tileColor: AnrColors.tileSky,
+        visual: _StatVisual.bars,
+      ),
       if (m != null) ...[
-        _StatTile(icon: Icons.account_balance_wallet_outlined,
-            label: 'Received', value: formatMoney(m.receivedMinor),
-            detail: 'Cash ${formatMoney(m.cashMinor)}\n'
-                'Bank ${formatMoney(m.bankMinor)}'),
-        _StatTile(icon: Icons.undo, label: 'Returned',
-            value: formatMoney(m.returnedMinor),
-            detail: '${m.refunds} ${m.refunds == 1 ? 'refund' : 'refunds'}'),
-        _StatTile(icon: Icons.trending_up, label: 'Net collected',
-            value: formatMoney(m.receivedMinor - m.returnedMinor),
-            detail: 'Received − returned', strong: true),
+        _StatTile(
+          icon: Icons.account_balance_wallet_outlined,
+          label: 'Received',
+          value: formatMoney(m.receivedMinor),
+          detail: 'Cash ${formatMoney(m.cashMinor)} · '
+              'Bank ${formatMoney(m.bankMinor)}',
+          tileColor: AnrColors.tileMint,
+          visual: _StatVisual.spark,
+        ),
+        _StatTile(
+          icon: Icons.undo,
+          label: 'Returned',
+          value: formatMoney(m.returnedMinor),
+          detail: '${m.refunds} ${m.refunds == 1 ? 'refund' : 'refunds'}',
+          tileColor: AnrColors.tileMist,
+          visual: _StatVisual.ring,
+        ),
+        _StatTile(
+          icon: Icons.trending_up,
+          label: 'Net collected',
+          value: formatMoney(m.receivedMinor - m.returnedMinor),
+          detail: 'Received − returned',
+          tileColor: AnrColors.tileIce,
+          visual: _StatVisual.equaliser,
+        ),
       ],
       if (s.messages case final u?)
         u.counted
-            ? _StatTile(icon: Icons.sms_outlined, label: 'Text messages',
+            ? _StatTile(
+                icon: Icons.sms_outlined,
+                label: 'Text messages',
                 value: '${u.sentToday} of ${u.dailyLimit}',
                 detail: '${u.mode == 'test' ? 'Test sends today. ' : ''}'
                     'This month: ${u.monthMessages} messages, '
-                    '${u.monthParts} SMS parts')
-            : const _StatTile(icon: Icons.sms_outlined,
-                label: 'Text messages', value: 'Simulated',
-                detail: 'Nothing is sent to passengers'),
+                    '${u.monthParts} SMS parts',
+                tileColor: Colors.white,
+                visual: _StatVisual.bars,
+              )
+            : const _StatTile(
+                icon: Icons.sms_outlined,
+                label: 'Text messages',
+                value: 'Simulated',
+                detail: 'Nothing is sent to passengers',
+                tileColor: Colors.white,
+                visual: _StatVisual.bars,
+              ),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const _SectionTitle('Today', note: 'Sri Lankan date'),
       LayoutBuilder(builder: (context, box) {
-        // Two per row; a tile left alone on the last row uses the full row.
-        final half = (box.maxWidth - 12) / 2;
-        return Wrap(spacing: 12, runSpacing: 12, children: [
-          for (final (i, t) in tiles.indexed) SizedBox(
-              width: i == tiles.length - 1 && tiles.length.isOdd
-                  ? box.maxWidth : half,
-              child: t),
-        ]);
+        final cols = box.maxWidth >= 1060
+            ? tiles.length.clamp(1, 5)
+            : box.maxWidth >= 680
+                ? tiles.length.clamp(1, 3)
+                : 2;
+        final w = ((box.maxWidth - 14 * (cols - 1)) / cols).floorToDouble();
+        return Wrap(
+          spacing: 14,
+          runSpacing: 14,
+          children: [
+            for (final (i, t) in tiles.indexed)
+              SizedBox(
+                width: cols == 2 && i == tiles.length - 1 && tiles.length.isOdd
+                    ? box.maxWidth
+                    : w,
+                child: t,
+              ),
+          ],
+        );
       }),
       if (!money)
         Padding(
-          padding: const EdgeInsets.only(top: 8),
-          // Its own item for screen readers.
-          child: Semantics(container: true, child: const Text(
+          padding: const EdgeInsets.only(top: 10),
+          child: Semantics(
+            container: true,
+            child: const Text(
               'Money totals are shown to staff who can view reports.',
-              style: TextStyle(color: AnrColors.muted, fontSize: 13))),
+              style: TextStyle(color: AnrColors.muted, fontSize: 13),
+            ),
+          ),
         ),
     ]);
   }
 }
 
+enum _StatVisual { bars, spark, ring, equaliser }
+
 class _StatTile extends StatelessWidget {
-  const _StatTile({required this.icon, required this.label,
-      required this.value, required this.detail, this.strong = false});
+  const _StatTile({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.detail,
+    required this.tileColor,
+    required this.visual,
+  });
+
   final IconData icon;
   final String label;
   final String value;
   final String detail;
-  final bool strong;
+  final Color tileColor;
+  final _StatVisual visual;
 
   @override
-  Widget build(BuildContext context) => MergeSemantics(child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: strong ? AnrColors.cyanSoft : Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: strong ? const Color(0xFF8FD3EE)
-              : const Color(0xFFDDE4EE)),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Container(
-              width: 32, height: 32, alignment: Alignment.center,
-              decoration: BoxDecoration(
-                  color: strong ? Colors.white : const Color(0xFFEFF4FA),
-                  borderRadius: BorderRadius.circular(10)),
-              child: Icon(icon, size: 18, color: AnrColors.blue),
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: Text(label, style: const TextStyle(
-                color: AnrColors.muted, fontWeight: FontWeight.w700))),
-          ]),
-          const SizedBox(height: 10),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(value, style: const TextStyle(fontSize: 22,
-                fontWeight: FontWeight.w800, color: AnrColors.navy)),
+  Widget build(BuildContext context) => MergeSemantics(
+        child: CorbelTile(
+          color: tileColor,
+          padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 15, color: AnrColors.muted),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        color: AnrColors.muted,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            value,
+                            style: const TextStyle(
+                              fontSize: 23,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.5,
+                              color: AnrColors.ink,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          detail,
+                          style: const TextStyle(
+                            color: AnrColors.muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 46,
+                    height: 30,
+                    child: CustomPaint(painter: _MiniChartPainter(visual)),
+                  ),
+                ],
+              ),
+            ],
           ),
-          const SizedBox(height: 2),
-          Text(detail, style: const TextStyle(color: AnrColors.muted,
-              fontSize: 12.5)),
-        ]),
-      ));
+        ),
+      );
+}
+
+class _MiniChartPainter extends CustomPainter {
+  const _MiniChartPainter(this.kind);
+  final _StatVisual kind;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = AnrColors.ink.withValues(alpha: 0.72)
+      ..strokeCap = StrokeCap.round;
+    switch (kind) {
+      case _StatVisual.bars:
+        final heights = [0.45, 0.7, 1.0];
+        for (var i = 0; i < 3; i++) {
+          final x = 4.0 + i * 14;
+          final h = size.height * heights[i];
+          final r = RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, size.height - h, 9, h),
+            const Radius.circular(3),
+          );
+          p.color = i == 2
+              ? AnrColors.ink
+              : AnrColors.ink.withValues(alpha: 0.28);
+          canvas.drawRRect(r, p);
+        }
+      case _StatVisual.spark:
+        p
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2;
+        final path = Path()
+          ..moveTo(2, size.height * 0.8)
+          ..quadraticBezierTo(size.width * 0.35, size.height * 0.25,
+              size.width * 0.65, size.height * 0.5)
+          ..quadraticBezierTo(size.width * 0.85, size.height * 0.65,
+              size.width - 4, size.height * 0.18);
+        canvas.drawPath(path, p);
+        canvas.drawCircle(
+          Offset(size.width - 4, size.height * 0.18),
+          2.6,
+          Paint()..color = AnrColors.ink,
+        );
+      case _StatVisual.ring:
+        final center = Offset(size.width / 2, size.height / 2);
+        const r = 11.0;
+        p
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.2
+          ..color = AnrColors.ink.withValues(alpha: 0.15);
+        canvas.drawCircle(center, r, p);
+        p.color = AnrColors.blue;
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: r),
+          -1.57,
+          3.8,
+          false,
+          p,
+        );
+      case _StatVisual.equaliser:
+        final hs = [0.4, 0.65, 0.5, 0.8, 0.6, 0.95];
+        for (var i = 0; i < hs.length; i++) {
+          final x = 4.0 + i * 7;
+          final h = size.height * hs[i];
+          p.color = i == hs.length - 1
+              ? AnrColors.ink
+              : AnrColors.ink.withValues(alpha: 0.3);
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(x, size.height - h, 4, h),
+              const Radius.circular(2),
+            ),
+            p,
+          );
+        }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniChartPainter old) => old.kind != kind;
 }
 
 class _AttentionSection extends StatelessWidget {
@@ -571,26 +910,29 @@ class _AttentionSection extends StatelessWidget {
   final ValueChanged<AttentionItem> onTap;
 
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const _SectionTitle('Needs attention'),
-          Card(
-            margin: EdgeInsets.zero,
-            semanticContainer: false,
-            child: items.isEmpty
-                ? const ListTile(
-                    leading: Icon(Icons.check_circle_outline,
-                        color: Color(0xFF15803D)),
-                    title: Text('Nothing needs your attention right now.'))
-                : Column(children: [
-                    for (final (i, item) in items.indexed) ...[
-                      if (i > 0) const Divider(height: 1, indent: 64),
-                      _AttentionRow(item: item, onTap: () => onTap(item)),
-                    ],
-                  ]),
-          ),
-        ],
+  Widget build(BuildContext context) => CorbelGlassPane(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _SectionTitle('Needs attention'),
+            if (items.isEmpty)
+              const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.check_circle_outline, color: AnrColors.up),
+                title: Text('Nothing needs your attention right now.'),
+              )
+            else
+              Column(
+                children: [
+                  for (final (i, item) in items.indexed) ...[
+                    if (i > 0) const Divider(height: 1, indent: 52),
+                    _AttentionRow(item: item, onTap: () => onTap(item)),
+                  ],
+                ],
+              ),
+          ],
+        ),
       );
 }
 
@@ -654,23 +996,39 @@ class _DeparturesSection extends StatelessWidget {
   final VoidCallback onAllTrips;
 
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SectionTitle('Next departures', action: 'All trips',
-              onAction: onAllTrips),
-          if (departures.isEmpty)
-            Text(canManage
-                ? 'No upcoming trips are open for bookings. Create and open '
-                    'one in Trips (buses and routes are under More).'
-                : 'No upcoming trips are open for bookings.')
-          else
-            for (final d in departures) Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _DepartureCard(d: d, now: now, canBook: canBook,
-                  onOpen: () => onOpenTrip(d)),
+  Widget build(BuildContext context) => CorbelGlassPane(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _SectionTitle(
+              'Next departures',
+              action: 'All trips',
+              onAction: onAllTrips,
             ),
-        ],
+            if (departures.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  canManage
+                      ? 'No upcoming trips are open for bookings. Create and open '
+                          'one in Trips (buses and routes are under More).'
+                      : 'No upcoming trips are open for bookings.',
+                ),
+              )
+            else
+              for (final d in departures)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _DepartureCard(
+                    d: d,
+                    now: now,
+                    canBook: canBook,
+                    onOpen: () => onOpenTrip(d),
+                  ),
+                ),
+          ],
+        ),
       );
 }
 
