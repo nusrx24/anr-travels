@@ -4,6 +4,7 @@
 // staff names or IDs, bank/payment references, audit history, document IDs.
 // Pure function; unit tested.
 import {formatRupees, maskPhone, sriLankaTime} from "./sms_text";
+import {formatLocalPhone} from "./bus_crew";
 
 export type Money = {amountMinor: number; method: unknown; atMs: number | null};
 
@@ -115,7 +116,7 @@ export function customerView(v: ViewInput): Record<string, unknown> {
   return {
     company: {
       name: str(company.businessName, 100) || "ANR Travels",
-      phone: str(company.phone, 40),
+      phone: str(company.phone, 120),
       address: str(company.address),
       footer: str(company.footer, 300),
       logo: logo(company.logoDataUrl),
@@ -140,6 +141,7 @@ export function customerView(v: ViewInput): Record<string, unknown> {
     bus: [str(bus.registration, 40),
       typeof bus.isAc === "boolean" ? (bus.isAc ? "AC" : "Non-AC") : ""]
       .filter((s) => s).join(" · "),
+    conductorPhone: formatLocalPhone(bus.conductorPhone),
     departure: time(v.departureMs) ?? "Not recorded",
     arrival: time(v.arrivalMs),
     boardingPoint: str(b.boardingPoint, 100) || null,

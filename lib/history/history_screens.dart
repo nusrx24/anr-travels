@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../common/anr_theme.dart';
 import '../common/format.dart';
 import '../models/booking.dart';
 import '../payment_screen.dart';
@@ -9,21 +10,46 @@ import 'booking_history.dart';
 
 Widget _entryCard(BuildContext context, HistoryEntry e,
     {String? context2, VoidCallback? onOpen}) {
-  return Card(
-    child: Padding(
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: CorbelGlassPane(
+      color: Colors.white,
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(e.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        Text('${e.timeLabel} (Sri Lankan time)'),
-        for (final d in e.details) Text(d),
-        if (context2 != null) Text(context2),
-        Text(e.actorIdLabel, style: Theme.of(context).textTheme.bodySmall),
+        Text(
+          e.title,
+          style: const TextStyle(
+            fontWeight: FontWeight.w800,
+            color: AnrColors.navy,
+            fontSize: 14.5,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '${e.timeLabel} (Sri Lankan time)',
+          style: const TextStyle(fontSize: 12, color: AnrColors.muted),
+        ),
+        if (e.details.isNotEmpty) const SizedBox(height: 6),
+        for (final d in e.details)
+          Text(d, style: const TextStyle(fontSize: 13)),
+        if (context2 != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(context2,
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AnrColors.ocean)),
+          ),
+        const SizedBox(height: 4),
+        Text(e.actorIdLabel,
+            style: const TextStyle(fontSize: 11.5, color: AnrColors.faint)),
         if (onOpen != null)
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               onPressed: onOpen,
-              icon: const Icon(Icons.open_in_new, size: 18),
+              icon: const Icon(Icons.open_in_new, size: 17),
               label: const Text('Open booking'),
             ),
           ),
@@ -99,38 +125,75 @@ class _BookingHistoryScreenState extends State<BookingHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final b = booking;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Activity history'),
-        actions: [IconButton(onPressed: loading ? null : load,
-            tooltip: 'Refresh', icon: const Icon(Icons.refresh))],
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: const BarTitle('Activity history'),
+          actions: [
+            IconButton(
+                onPressed: loading ? null : load,
+                tooltip: 'Refresh',
+                icon: const Icon(Icons.refresh_rounded))
+          ],
+        ),
+        body: loading && b == null
+            ? const Center(child: CircularProgressIndicator())
+            : Center(
+                child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 700),
+                child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
+                    children: [
+                      if (b != null) ...[
+                        CorbelGlassPane(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(b.passengerName,
+                                  style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800,
+                                      color: AnrColors.navy)),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Reference ${b.shortRef} · Seats '
+                                '${formatSeats(b.seats)} · '
+                                '${bookingStatusLabel(b.status)}',
+                                style: const TextStyle(
+                                    color: AnrColors.muted,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          'Newest first. "Recorded a payment/refund" means '
+                          'staff recorded money handled outside the app; the app '
+                          'does not move money. Older records may show "Not '
+                          'recorded" where a name or time was not saved.',
+                          style:
+                              TextStyle(fontSize: 12.5, color: AnrColors.muted),
+                        ),
+                      ),
+                      if (error != null)
+                        Text(error!,
+                            style: const TextStyle(color: AnrColors.down)),
+                      if (entries.isEmpty && error == null)
+                        const CorbelGlassPane(
+                          padding: EdgeInsets.all(20),
+                          child: Text('No activity recorded.'),
+                        ),
+                      for (final e in entries) _entryCard(context, e),
+                    ]),
+              )),
       ),
-      body: loading && b == null
-          ? const Center(child: CircularProgressIndicator())
-          : Center(child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 700),
-              child: ListView(padding: const EdgeInsets.all(16), children: [
-                if (b != null) ...[
-                  Text(b.passengerName,
-                      style: Theme.of(context).textTheme.headlineSmall),
-                  Text('Reference ${b.shortRef} · Seats '
-                      '${formatSeats(b.seats)} · '
-                      '${bookingStatusLabel(b.status)}'),
-                ],
-                const SizedBox(height: 8),
-                const Text('Newest first. "Recorded a payment/refund" means '
-                    'staff recorded money handled outside the app; the app '
-                    'does not move money. Older records may show "Not '
-                    'recorded" where a name or time was not saved.'),
-                if (error != null)
-                  Text(error!, style: TextStyle(
-                      color: Theme.of(context).colorScheme.error)),
-                const SizedBox(height: 8),
-                if (entries.isEmpty && error == null)
-                  const Text('No activity recorded.'),
-                for (final e in entries) _entryCard(context, e),
-              ]),
-            )),
     );
   }
 }
@@ -295,89 +358,139 @@ class _ActivityScreenState extends State<ActivityScreen> {
   @override
   Widget build(BuildContext context) {
     if (!StaffAccess.of(context).isOwner) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Activity history')),
-        body: const Center(child: Text('Only the owner can view activity '
-            'across all bookings.')),
+      return CorbelBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            title: const BarTitle('Activity history'),
+          ),
+          body: const Center(
+              child: Text('Only the owner can view activity '
+                  'across all bookings.')),
+        ),
       );
     }
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Activity history'), actions: [
-        IconButton(onPressed: loading ? null : search,
-            tooltip: 'Refresh', icon: const Icon(Icons.refresh)),
-      ]),
-      body: Center(child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820),
-        child: ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('Booking activity by all staff, newest first, 25 at a '
-              'time. This is an operational record, not a financial report. '
-              'Staff changes are under Staff & Permissions.'),
-          const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center, children: [
-            ActionChip(
-              avatar: const Icon(Icons.date_range, size: 18),
-              label: Text('${day(fromDay)} – ${day(toDay)} (Sri Lanka)'),
-              onPressed: pickDates,
-            ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 260),
-              child: DropdownButtonFormField<String?>(
-                isExpanded: true,
-                initialValue: actorUid,
-                decoration: const InputDecoration(labelText: 'Staff member',
-                    isDense: true, border: OutlineInputBorder()),
-                items: [
-                  const DropdownMenuItem(value: null,
-                      child: Text('All staff')),
-                  for (final s in staff)
-                    DropdownMenuItem(value: s.id, child: Text(
-                        '${s['name'] ?? s.id}'
-                        '${s['active'] == true ? '' : ' (access off)'}',
-                        overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (v) {
-                  setState(() => actorUid = v);
-                  search();
-                },
-              ),
-            ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 230),
-              child: DropdownButtonFormField<String?>(
-                isExpanded: true,
-                initialValue: action,
-                decoration: const InputDecoration(labelText: 'Action',
-                    isDense: true, border: OutlineInputBorder()),
-                items: [
-                  for (final a in activityActions)
-                    DropdownMenuItem(value: a.value, child: Text(a.label)),
-                ],
-                onChanged: (v) {
-                  setState(() => action = v);
-                  search();
-                },
-              ),
-            ),
-          ]),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(child: TextField(
-              controller: reference,
-              decoration: const InputDecoration(
-                labelText: 'Booking reference (optional)',
-                hintText: 'e.g. X7K2QD', isDense: true,
-                border: OutlineInputBorder()),
-              onSubmitted: (_) => search(),
-            )),
-            const SizedBox(width: 8),
-            FilledButton(onPressed: loading ? null : search,
-                child: const Text('Show')),
-          ]),
-          Text('With a booking reference, that booking\'s full history is '
-              'shown and the date, staff and action filters are not used.',
-              style: theme.textTheme.bodySmall),
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: const BarTitle('Activity history'),
+          actions: [
+            IconButton(
+                onPressed: loading ? null : search,
+                tooltip: 'Refresh',
+                icon: const Icon(Icons.refresh_rounded)),
+          ],
+        ),
+        body: Center(
+            child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820),
+          child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
+              children: [
+                CorbelGlassPane(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Booking activity by all staff, newest first, 25 at a '
+                        'time. Staff changes are under Staff & Permissions.',
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            color: AnrColors.muted,
+                            fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            ActionChip(
+                              avatar: const Icon(Icons.date_range, size: 18),
+                              label: Text(
+                                  '${day(fromDay)} – ${day(toDay)} (Sri Lanka)'),
+                              onPressed: pickDates,
+                            ),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 260),
+                              child: DropdownButtonFormField<String?>(
+                                isExpanded: true,
+                                initialValue: actorUid,
+                                decoration: const InputDecoration(
+                                    labelText: 'Staff member',
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: Colors.white),
+                                items: [
+                                  const DropdownMenuItem(
+                                      value: null, child: Text('All staff')),
+                                  for (final s in staff)
+                                    DropdownMenuItem(
+                                        value: s.id,
+                                        child: Text(
+                                            '${s['name'] ?? s.id}'
+                                            '${s['active'] == true ? '' : ' (access off)'}',
+                                            overflow: TextOverflow.ellipsis)),
+                                ],
+                                onChanged: (v) {
+                                  setState(() => actorUid = v);
+                                  search();
+                                },
+                              ),
+                            ),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 230),
+                              child: DropdownButtonFormField<String?>(
+                                isExpanded: true,
+                                initialValue: action,
+                                decoration: const InputDecoration(
+                                    labelText: 'Action',
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: Colors.white),
+                                items: [
+                                  for (final a in activityActions)
+                                    DropdownMenuItem(
+                                        value: a.value, child: Text(a.label)),
+                                ],
+                                onChanged: (v) {
+                                  setState(() => action = v);
+                                  search();
+                                },
+                              ),
+                            ),
+                          ]),
+                      const SizedBox(height: 10),
+                      Row(children: [
+                        Expanded(
+                            child: TextField(
+                          controller: reference,
+                          decoration: const InputDecoration(
+                              labelText: 'Booking reference (optional)',
+                              hintText: 'e.g. X7K2QD',
+                              isDense: true,
+                              filled: true,
+                              fillColor: Colors.white),
+                          onSubmitted: (_) => search(),
+                        )),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                            onPressed: loading ? null : search,
+                            child: const Text('Show')),
+                      ]),
+                      const SizedBox(height: 6),
+                      Text(
+                          'With a booking reference, that booking\'s full history is '
+                          'shown and the date, staff and action filters are not used.',
+                          style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
           const SizedBox(height: 12),
           if (error != null)
             Text(error!, style: TextStyle(color: theme.colorScheme.error)),
@@ -419,6 +532,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
           ],
         ]),
       )),
+      ),
     );
   }
 

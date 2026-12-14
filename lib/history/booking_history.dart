@@ -157,6 +157,13 @@ HistoryEntry describeEvent(String id, Map<String, dynamic> e,
           ? 'Found in the Notify.lk log'
           : 'Not in the Notify.lk log');
       if (_str(e['note']) != null) details.add('Note: ${e['note']}');
+    case 'whatsapp_message_prepared':
+      kind = 'message';
+      title = '$who prepared a '
+          '${messageKindLabel(e['messageKind']).toLowerCase()} WhatsApp message';
+      if (_str(e['recipientMasked']) != null) {
+        details.add('To ${e['recipientMasked']}');
+      }
     case 'customer_link_created':
       kind = 'link';
       title = '$who created a customer link to share';

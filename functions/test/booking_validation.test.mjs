@@ -82,3 +82,16 @@ test('Boarding stand, estimated time, drop-off stand and notes', () => {
   }));
   assert.throws(() => validateBooking({...valid(), notes: 'x'.repeat(301)}));
 });
+
+test('Notification channel accepts sms, whatsapp, both, or omitted default', () => {
+  assert.equal(validateBooking(valid()).notificationChannel, undefined);
+  assert.equal(validateBooking({...valid(), notificationChannel: 'sms'})
+    .notificationChannel, undefined);
+  assert.equal(validateBooking({...valid(), notificationChannel: 'whatsapp'})
+    .notificationChannel, 'whatsapp');
+  assert.equal(validateBooking({...valid(), notificationChannel: 'both'})
+    .notificationChannel, 'both');
+  for (const bad of ['email', 'SMS', '', 123]) {
+    assert.throws(() => validateBooking({...valid(), notificationChannel: bad}));
+  }
+});

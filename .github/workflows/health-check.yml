@@ -1,0 +1,34 @@
+name: Live site health check
+
+# Every 2 hours during Sri Lankan working hours (05:45-21:45): is the live
+# site up, and does its server start? A failure here makes GitHub email the
+# repository owner. It reads no data and signs in as nobody.
+on:
+  schedule:
+    - cron: '15 0,2,4,6,8,10,12,14,16 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE: https://anr-travels.anrtravelsevr26.workers.dev
+    steps:
+      - name: The site answers
+        run: |
+          test "$(curl -fsS --max-time 30 "$SITE/health")" = ok
+          curl -fsS --max-time 60 -o /dev/null "$SITE/"
+
+      # An unsigned call must be refused with "sign in" (401). A 503 means
+      # the server could not start (for example a missing secret).
+      - name: The server starts and refuses unsigned calls
+        run: |
+          code=$(curl -s --max-time 60 -o /dev/null -w '%{http_code}' \
+            -X POST -H 'Content-Type: application/json' -d '{"data":{}}' \
+            "$SITE/smsSettingsStatus")
+          echo "Unsigned call answered $code"
+          test "$code" = 401

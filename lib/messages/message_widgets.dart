@@ -6,6 +6,7 @@ import '../common/browser_url.dart';
 import '../history/booking_history.dart';
 import '../staff/staff_access.dart';
 import 'sms_message.dart';
+import 'whatsapp_share.dart';
 import '../common/server.dart';
 
 HttpsCallable _fn(String name) =>
@@ -169,6 +170,75 @@ class MessageTile extends StatelessWidget {
                           ),
                         ),
                       ],
+                      // 1-tap quick actions directly on failed / unknown / unsent SMS
+                      if ((m.status == 'failed' ||
+                              m.status == 'unknown' ||
+                              m.status == 'skipped') &&
+                          m.tripId.isNotEmpty &&
+                          m.bookingId.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Builder(builder: (innerCtx) {
+                          final access = innerCtx
+                              .dependOnInheritedWidgetOfExactType<
+                                  StaffAccessScope>()
+                              ?.access;
+                          final allowWa =
+                              access != null && canSendWhatsApp(access);
+                          return Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              if (allowWa)
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: const Color(0xFF15803D),
+                                    side: const BorderSide(
+                                        color: Color(0x5515803D)),
+                                    minimumSize: const Size(0, 34),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: () => shareBookingOnWhatsApp(
+                                    innerCtx,
+                                    tripId: m.tripId,
+                                    bookingId: m.bookingId,
+                                    title: 'Send on WhatsApp instead',
+                                  ),
+                                  icon:
+                                      const Icon(Icons.chat_outlined, size: 15),
+                                  label: const Text(
+                                    'Send WhatsApp',
+                                    style: TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AnrColors.ocean,
+                                  minimumSize: const Size(0, 34),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () async {
+                                  await showDialog<void>(
+                                    context: innerCtx,
+                                    builder: (_) =>
+                                        MessageDetailsDialog(message: m),
+                                  );
+                                  onChanged?.call();
+                                },
+                                icon:
+                                    const Icon(Icons.refresh_rounded, size: 15),
+                                label: const Text(
+                                  'Resend / View',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ],
+                          );
+                        }),
+                      ],
                     ],
                   ),
                 ),
@@ -281,6 +351,23 @@ class MessageDetailsDialog extends StatelessWidget {
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
           child: Text(m.displayText),
         ),
+        if (m.text.contains(SmsMessage.linkMark))
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 4, bottom: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: AnrColors.tileIce,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AnrColors.line),
+            ),
+            child: const Text(
+              'Note: #[private link] above is masked for staff privacy — the '
+              'passenger receives their real working link in the SMS. Tap '
+              '"Send on WhatsApp" below to share a live WhatsApp link.',
+              style: TextStyle(fontSize: 12, color: AnrColors.navy),
+            ),
+          ),
         Text(m.lengthLabel),
         if (m.linkLabel != null) Text(m.linkLabel!),
         if (m.shortLinkLabel != null) Text(m.shortLinkLabel!),
@@ -343,6 +430,24 @@ class MessageDetailsDialog extends StatelessWidget {
           TextButton(
             onPressed: () => _resend(context, m),
             child: const Text('Send again…'),
+          ),
+        if (canSendWhatsApp(access) &&
+            m.tripId.isNotEmpty &&
+            m.bookingId.isNotEmpty)
+          TextButton.icon(
+            onPressed: () {
+              final pid = m.d['paymentId'] as String?;
+              shareBookingOnWhatsApp(
+                context,
+                tripId: m.tripId,
+                bookingId: m.bookingId,
+                kind: m.kind,
+                paymentId: pid,
+                title: 'Send on WhatsApp',
+              );
+            },
+            icon: const Icon(Icons.chat_outlined, size: 17),
+            label: const Text('Send on WhatsApp'),
           ),
         FilledButton(onPressed: () => Navigator.pop(context),
             child: const Text('Close')),

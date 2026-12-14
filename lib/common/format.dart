@@ -98,3 +98,21 @@ String methodLabel(Object? method) => switch (method) {
       'bank' => 'Bank transfer',
       _ => '$method',
     };
+
+/// Normalizes a Sri Lankan phone number by stripping spaces, dashes, and
+/// parentheses, returning `null` if it is not `0XXXXXXXXX` or `+94XXXXXXXXX`.
+String? normalizeSriLankanPhone(String raw) {
+  final stripped = raw.replaceAll(RegExp(r'[\s()-]'), '');
+  return RegExp(r'^(0[0-9]{9}|\+94[0-9]{9})$').hasMatch(stripped)
+      ? stripped
+      : null;
+}
+
+/// Formats a normalized Sri Lankan phone as `0XXXXXXXXX` for local display.
+String formatLocalSriLankanPhone(String phone) {
+  final trimmed = phone.trim();
+  if (trimmed.startsWith('+94') && trimmed.length == 12) {
+    return '0${trimmed.substring(3)}';
+  }
+  return trimmed;
+}

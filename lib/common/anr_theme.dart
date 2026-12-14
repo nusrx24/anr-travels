@@ -157,29 +157,42 @@ ThemeData anrTheme() {
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: const Color(0xCCFFFFFF),
+      color: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return const Color(0xFFEAF0F7);
+        }
+        if (states.contains(WidgetState.selected)) {
+          return AnrColors.tileSky;
+        }
+        return Colors.white;
+      }),
+      backgroundColor: Colors.white,
+      disabledColor: const Color(0xFFEAF0F7),
       selectedColor: AnrColors.tileSky,
       secondarySelectedColor: AnrColors.tileSky,
       checkmarkColor: AnrColors.ocean,
+      iconTheme: const IconThemeData(color: AnrColors.ocean, size: 18),
       side: WidgetStateBorderSide.resolveWith(
         (states) => BorderSide(
           color: states.contains(WidgetState.selected)
               ? AnrColors.blue
-              : const Color(0x2814202A),
-          width: states.contains(WidgetState.selected) ? 1.4 : 1,
+              : const Color(0x330A2240),
+          width: states.contains(WidgetState.selected) ? 1.5 : 1,
         ),
       ),
       shape: const StadiumBorder(),
-      labelStyle: WidgetStateTextStyle.resolveWith(
-        (states) => TextStyle(
-          color: AnrColors.ink,
-          fontWeight: states.contains(WidgetState.selected)
-              ? FontWeight.w700
-              : FontWeight.w600,
-        ),
+      // IMPORTANT: Use a concrete TextStyle (never WidgetStateTextStyle) here.
+      // Flutter Material 3 RawChip merges ChipThemeData.labelStyle without
+      // resolving WidgetStateTextStyle for unselected chips, which makes
+      // unselected chip text disappear (white on white).
+      labelStyle: const TextStyle(
+        color: AnrColors.ink,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
       ),
       secondaryLabelStyle: const TextStyle(
-        color: AnrColors.ink,
+        color: AnrColors.navy,
+        fontSize: 13,
         fontWeight: FontWeight.w700,
       ),
     ),

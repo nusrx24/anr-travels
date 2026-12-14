@@ -89,12 +89,12 @@ test('bookingUpdatedText and seatsChangedText stay within SMS limits', () => {
   const updated = sms.bookingUpdatedText({
     ...base, totalMinor: 300000, paidMinor: 100000,
   });
-  assert.match(updated, /Booking updated/);
+  assert.match(updated, /Booking Updated/);
   assert.match(updated, /Boarding: Chenkalady Stand/);
   assert.ok(sms.withinProviderLimit(updated));
 
   const swapped = sms.seatsChangedText({...base, oldSeats: [9, 10]});
-  assert.match(swapped, /Seats updated/);
+  assert.match(swapped, /Seats Updated/);
   assert.match(swapped, /New Seats: 11, 12/);
   assert.match(swapped, /Previous Seats: 09, 10/);
   assert.ok(sms.withinProviderLimit(swapped));

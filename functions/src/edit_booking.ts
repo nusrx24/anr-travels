@@ -12,7 +12,8 @@ import {assertEnabledEnvironment, requirePermission, requireSignedIn}
   from "./guards";
 import {maintenanceHold} from "./maintenance";
 import {prepareMessage} from "./sms_queue";
-import {bookingUpdatedText, seatsChangedText} from "./sms_text";
+import {bookingUpdatedText, seatsChangedText, tripSmsDetails}
+  from "./sms_text";
 
 /**
  * Mark or unmark a confirmed booking as boarded on the trip passenger list.
@@ -137,10 +138,9 @@ export const updateBookingDetails = onCall({
         staff,
         departureMs: depTs ? depTs.toMillis() : null,
         text: bookingUpdatedText({
+          ...tripSmsDetails(trip),
           company: sms.company,
           ref: shortRef(input.bookingId),
-          routeName: String(trip.route?.name ?? ""),
-          departureMs: depTs ? depTs.toMillis() : null,
           seats: Array.isArray(booking.seats) ? booking.seats : [],
           boardingPoint: input.boardingPoint ?? null,
           boardingTimeMs: input.boardingTimeMs ?? null,
@@ -278,18 +278,11 @@ export const changeBookingSeats = onCall({
       staff,
       departureMs: trip.departureAt.toMillis(),
       text: seatsChangedText({
+        ...tripSmsDetails(trip, booking),
         company: sms.company,
         ref: shortRef(input.bookingId),
-        routeName: String(trip.route?.name ?? ""),
-        departureMs: trip.departureAt.toMillis(),
         oldSeats: currentSeats,
         seats: input.newSeats,
-        boardingPoint: typeof booking.boardingPoint === "string" ?
-          booking.boardingPoint : null,
-        boardingTimeMs: booking.boardingTimeAt instanceof Timestamp ?
-          booking.boardingTimeAt.toMillis() : null,
-        dropOffPoint: typeof booking.dropOffPoint === "string" ?
-          booking.dropOffPoint : null,
         bookingsPhone: sms.phone,
         link: sms.link,
       }),

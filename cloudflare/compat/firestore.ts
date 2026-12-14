@@ -605,34 +605,55 @@ if (!(Transaction.prototype as unknown as Record<symbol, boolean>)[PATCHED]) {
     return origDocUpdate.call(this, dataOrField as never, ...restArgs as []);
   };
 
-  // 6. Best-effort transaction rollback when updateFn throws
+  // 6. Transactions: retried after a RANDOM wait, rolled back when updateFn
+  // throws.
+  // - Two transactions that collide (two clerks booking the same seat, a
+  //   double-tapped refund, two staff saves at once) are both aborted. The
+  //   library retries after exactly 1 s, 2 s, 4 s…, so both collide again on
+  //   every retry until both fail ("Transaction lock timeout"). Like
+  //   Google's own SDK, wait a random part of that time, so one goes first.
+  // - Rollback is awaited: Cloudflare may cancel a request still in flight
+  //   when the response ends, and an abandoned transaction keeps its read
+  //   locks (on the trip, the seats) until Firestore times it out, which
+  //   would stall the next booking on the same trip.
   const origRunTx = Firestore.prototype.runTransaction;
+  const RETRYABLE = new Set(["ABORTED", "UNAVAILABLE", "DEADLINE_EXCEEDED"]);
   Firestore.prototype.runTransaction = async function <T>(
     this: InternalFirestore,
     updateFn: (tx: Transaction) => Promise<T>,
     options?: {maxAttempts?: number},
   ): Promise<T> {
-    let lastTxId: string | null = null;
-    try {
-      return await origRunTx.call(this, async (tx: Transaction) => {
-        lastTxId = (tx as InternalTransaction).transactionId;
-        const result = await updateFn(tx);
-        lastTxId = null;
-        return result;
-      }, options);
-    } catch (error) {
-      if (lastTxId) {
-        const rest = this._getRestClient();
-        const url =
-          `${rest.baseUrl}/v1/${rest.databaseResourceName()}` +
-          "/documents:rollback";
-        void rest.authedFetch(url, {
-          method: "POST",
-          headers: {"content-type": "application/json"},
-          body: JSON.stringify({transaction: lastTxId}),
-        }).catch(() => {});
+    const maxAttempts = options?.maxAttempts ?? 5;
+    for (let attempt = 1; ; attempt++) {
+      let openTxId: string | null = null;
+      try {
+        return await origRunTx.call(this, async (tx: Transaction) => {
+          openTxId = (tx as InternalTransaction).transactionId;
+          const result = await updateFn(tx);
+          openTxId = null; // commit ends the transaction either way
+          return result;
+        }, {maxAttempts: 1});
+      } catch (error) {
+        if (openTxId) {
+          const rest = this._getRestClient();
+          const url =
+            `${rest.baseUrl}/v1/${rest.databaseResourceName()}` +
+            "/documents:rollback";
+          await rest.authedFetch(url, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({transaction: openTxId}),
+          }).catch(() => {});
+        }
+        const status = (error as {apiStatus?: unknown}).apiStatus;
+        if (typeof status !== "string" || !RETRYABLE.has(status) ||
+            attempt >= maxAttempts) {
+          throw error;
+        }
+        const ceiling = Math.min(1000 * 2 ** (attempt - 1), 10_000);
+        await new Promise((resolve) => setTimeout(resolve,
+          ceiling * (0.2 + 0.8 * Math.random())));
       }
-      throw error;
     }
   };
 }

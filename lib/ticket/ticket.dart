@@ -75,6 +75,7 @@ class TicketData {
     required this.stops,
     required this.departure,
     required this.busLabel,
+    this.conductorPhone = '',
     required this.seats,
     required this.seatCount,
     required this.fare,
@@ -97,6 +98,7 @@ class TicketData {
   final String stops;
   final String departure;
   final String busLabel;
+  final String conductorPhone;
   final String seats;
   final int seatCount;
   final String fare;
@@ -133,6 +135,12 @@ TicketData buildTicket({required Booking booking,
       ? trip['fareMinor'] as int
       : (booking.seats.isEmpty ? 0
           : booking.totalMinor ~/ booking.seats.length));
+  final rawConductorPhone = bus['conductorPhone'] is String
+      ? (bus['conductorPhone'] as String).trim()
+      : '';
+  final conductorPhone = rawConductorPhone.isEmpty
+      ? ''
+      : formatLocalSriLankanPhone(rawConductorPhone);
   return TicketData(
     company: company,
     reference: booking.shortRef,
@@ -146,6 +154,7 @@ TicketData buildTicket({required Booking booking,
       if (bus['registration'] is String) bus['registration'],
       if (bus['isAc'] is bool) bus['isAc'] == true ? 'AC' : 'Non-AC',
     ].join(' · '),
+    conductorPhone: conductorPhone,
     seats: booking.hasCancelledSeats
         ? '${formatSeats(booking.seats)} (cancelled: '
             '${formatSeats(booking.cancelledSeats)})'

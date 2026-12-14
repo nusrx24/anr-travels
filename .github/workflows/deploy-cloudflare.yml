@@ -1,21 +1,102 @@
-name: Deploy Flutter web to Cloudflare Workers
+name: Check, then deploy to Cloudflare
 
+# Every push and pull request runs all the checks. The live site is deployed
+# only from main, and only when every check passed: a change that breaks a
+# test never reaches ANR's staff.
 on:
   push:
-    branches:
-      - main
+    branches: ['**']
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: cloudflare-production
-  cancel-in-progress: false
-
 jobs:
-  deploy:
+  checks:
+    name: Tests and checks
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.2
+          channel: stable
+          cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+
+      # The local Firestore and Auth emulators need Java.
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix functions
+          flutter pub get
+
+      - name: App - analyze
+        run: flutter analyze
+
+      - name: App - tests
+        run: flutter test
+
+      - name: Server - lint and build
+        working-directory: functions
+        run: |
+          npm run lint
+          npm run build
+
+      - name: Server - unit tests
+        working-directory: functions
+        run: npm run test:unit
+
+      # The same tests twice: with Google's database library, and with the
+      # library the live Cloudflare server uses (cloudflare/test/alias-hooks).
+      - name: Server - emulator tests (Google library)
+        working-directory: functions
+        run: >
+          npx --yes firebase-tools@15.38.1 --config ../firebase.test.json
+          emulators:exec --project demo-anr-travels --only firestore,auth
+          "node --test --test-concurrency=1 test/*.test.cjs"
+
+      - name: Server - emulator tests (live Cloudflare code path)
+        working-directory: functions
+        run: >
+          npx --yes firebase-tools@15.38.1 --config ../firebase.test.json
+          emulators:exec --project demo-anr-travels --only firestore,auth
+          "node --import ../cloudflare/test/alias-hooks.mjs --test
+          --test-concurrency=1 test/*.test.cjs"
+
+      - name: Cloudflare Worker bundles
+        run: |
+          mkdir -p build/web_production
+          [ -f build/web_production/index.html ] || echo '<!doctype html>' > build/web_production/index.html
+          npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker"
+
+  deploy:
+    name: Deploy to the live site
+    needs: checks
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: cloudflare-production
+      cancel-in-progress: false
     steps:
       - name: Check out source
         uses: actions/checkout@v4

@@ -15,11 +15,9 @@ const productionWebOptions = FirebaseOptions(
   storageBucket: 'anrbus-bd70a.firebasestorage.app',
 );
 
-/// Firebase app ID of the staff Android app `lk.anrtravels.staff`. Empty
-/// until that app is registered in the project at go-live
-/// (docs/PRODUCTION_RUNBOOK.md); a production Android build refuses to
-/// start without it.
-const productionAndroidAppId = '';
+/// Firebase app ID of the staff Android app `lk.anrtravels.staff` registered
+/// in `anrbus-bd70a`.
+const productionAndroidAppId = '1:147245563753:android:caa14e05bebc971a83c7f8';
 
 /// Android settings, or null while the staff app is not registered.
 FirebaseOptions? get productionAndroidOptions =>

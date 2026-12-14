@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../common/anr_theme.dart';
 
 /// App password rules. Firebase's own policy must be at least as strict in
 /// production (Authentication → Settings → Password policy; check on staging).
@@ -233,26 +234,70 @@ class _SetPasswordScreenState extends State<SetPasswordScreen> {
         ),
       ]);
     }
-    return Scaffold(
-      body: SafeArea(child: Center(child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-            Icon(Icons.directions_bus_rounded, size: 56,
-                color: theme.colorScheme.primary),
-            const SizedBox(height: 12),
-            Text('ANR TRAVELS', textAlign: TextAlign.center,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            const Text('Set your password', textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            body,
-          ]),
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: CorbelGlassPane(
+                  radius: 26,
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [AnrColors.ocean, AnrColors.blue],
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Icon(
+                            Icons.directions_bus_rounded,
+                            size: 34,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        'ANR TRAVELS',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                          color: AnrColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Set your password',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: AnrColors.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      body,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-      ))),
+      ),
     );
   }
 }

@@ -264,60 +264,346 @@ class _MessageQueueScreenState extends State<MessageQueueScreen> {
               builder: (context, box) {
                 final wide = box.maxWidth >= 1020;
                 final pad = wide ? 24.0 : 14.0;
-                return ListView(
-                  padding: EdgeInsets.fromLTRB(pad, 6, pad, 28),
-                  children: [
-                    if (settingsError != null && s == null) ...[
-                      CorbelGlassPane(
-                        color: AnrColors.downSoft,
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.error_outline,
-                                color: AnrColors.down),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                settingsError!,
-                                style: const TextStyle(
-                                  color: AnrColors.down,
-                                  fontWeight: FontWeight.w600,
+                return RefreshIndicator(
+                  onRefresh: () async {
+                    await Future.wait([loadSettings(), load(reset: true)]);
+                  },
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(pad, 6, pad, 28),
+                    children: [
+                      if (settingsError != null && s == null) ...[
+                        CorbelGlassPane(
+                          color: AnrColors.downSoft,
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.error_outline,
+                                  color: AnrColors.down),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  settingsError!,
+                                  style: const TextStyle(
+                                    color: AnrColors.down,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      if (wide) ...[
+                        _kpiStrip(s, box.maxWidth),
+                        const SizedBox(height: 18),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 4,
+                              child: _sidebarColumn(s, allMessages),
+                            ),
+                            const SizedBox(width: 18),
+                            Expanded(
+                              flex: 8,
+                              child: _queuePane(allMessages, visibleMessages),
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: 16),
+                      ] else ...[
+                        // Mobile: one compact Royal Blue Gateway Control card
+                        // with status, quota, balance, and 1-tap actions,
+                        // followed immediately by the Outbox messages list.
+                        _mobileGatewayBanner(s, allMessages),
+                        const SizedBox(height: 14),
+                        _queuePane(allMessages, visibleMessages),
+                      ],
                     ],
-                    _kpiStrip(s, box.maxWidth),
-                    const SizedBox(height: 18),
-                    if (wide)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 4,
-                            child: _sidebarColumn(s, allMessages),
-                          ),
-                          const SizedBox(width: 18),
-                          Expanded(
-                            flex: 8,
-                            child: _queuePane(allMessages, visibleMessages),
-                          ),
-                        ],
-                      )
-                    else ...[
-                      _sidebarColumn(s, allMessages),
-                      const SizedBox(height: 16),
-                      _queuePane(allMessages, visibleMessages),
-                    ],
-                  ],
+                  ),
                 );
               },
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// Compact mobile Royal Blue gateway control card: puts gateway mode,
+  /// balance, daily quota, monthly usage, TinyURL status, and 1-tap actions
+  /// into ONE crisp panel so Outbox messages start immediately below.
+  Widget _mobileGatewayBanner(
+    Map<String, dynamic>? s,
+    List<SmsMessage> loaded,
+  ) {
+    final isProd = s?['mode'] == 'production';
+    final sentToday =
+        _asInt(isProd ? (s?['sentToday']) : (s?['testSentToday']));
+    final dailyLimit = _asInt(s?['dailyLimit']);
+    final ratio = dailyLimit > 0 ? (sentToday / dailyLimit).clamp(0.0, 1.0) : 0.0;
+    final monthMsgs = _asInt(s?['monthMessages']);
+    final monthParts = _asInt(s?['monthParts']);
+    final failedCount = loaded.where((m) => m.status == 'failed').length;
+    final unknownCount = loaded.where((m) => m.status == 'unknown').length;
+    final tinyOn = s?['shortLinks'] == 'tinyurl' && s?['tinyUrlTokenSet'] == true;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: const LinearGradient(
+          colors: [AnrColors.navy, AnrColors.ocean, Color(0xFF1A5CB8)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        border: Border.all(color: const Color(0x4438BDF8)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2E0A2240),
+            blurRadius: 22,
+            offset: Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s == null ? 'SMS GATEWAY' : _shortModeTitle(s['mode']),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      s == null
+                          ? 'Loading gateway settings…'
+                          : 'Sender: ${s['senderId']} · TinyURL ${tinyOn ? 'ON' : 'Off'}',
+                      style: const TextStyle(
+                        color: AnrColors.tileSky,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (accountCheck?['balance'] != null)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0x2838BDF8),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: const Color(0x667DD3FC)),
+                  ),
+                  child: Text(
+                    'Bal: ${accountCheck!['balance']}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0x1CFFFFFF),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0x2EFFFFFF)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        s == null
+                            ? 'Today: —'
+                            : 'Today: $sentToday / $dailyLimit',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'Month: $monthMsgs msgs · $monthParts parts',
+                      style: const TextStyle(
+                        color: Color(0xD8E2F1FF),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 7),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: ratio,
+                    minHeight: 6,
+                    backgroundColor: const Color(0x2EFFFFFF),
+                    color: ratio >= 1.0
+                        ? const Color(0xFFFCA5A5)
+                        : const Color(0xFF38BDF8),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (failedCount > 0 || unknownCount > 0) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (failedCount > 0)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () {
+                      setState(() => filter = 'failed');
+                      load(reset: true);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: const Color(0x38EF4444),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0x88FCA5A5)),
+                      ),
+                      child: Text(
+                        '$failedCount failed · Tap to view',
+                        style: const TextStyle(
+                          color: Color(0xFFFEE2E2),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                if (unknownCount > 0)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () {
+                      setState(() => filter = 'unknown');
+                      load(reset: true);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: const Color(0x38F59E0B),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0x88FCD34D)),
+                      ),
+                      child: Text(
+                        '$unknownCount to check',
+                        style: const TextStyle(
+                          color: Color(0xFFFEF3C7),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: busy ? null : processNow,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFBAE6FD),
+                    foregroundColor: AnrColors.navy,
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  icon: busyAction == 'process'
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AnrColors.navy,
+                          ),
+                        )
+                      : const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: const Text('Process due'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: busy ? null : checkAccount,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: const Color(0x1EFFFFFF),
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0x557DD3FC)),
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  icon: busyAction == 'account'
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.account_balance_outlined, size: 16),
+                  label: const Text('Check balance'),
+                ),
+              ),
+            ],
+          ),
+          if (notice != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: noticeIsError
+                    ? const Color(0x38EF4444)
+                    : const Color(0x2E10B981),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: noticeIsError
+                      ? const Color(0x77FCA5A5)
+                      : const Color(0x776EE7B7),
+                ),
+              ),
+              child: Text(
+                notice!,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -589,12 +875,54 @@ class _MessageQueueScreenState extends State<MessageQueueScreen> {
         ],
       );
     }
+    final cardW = (width * 0.78).clamp(220.0, 285.0);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (var i = 0; i < tiles.length; i++) ...[
-          tiles[i],
-          if (i < tiles.length - 1) const SizedBox(height: 10),
-        ],
+        const Padding(
+          padding: EdgeInsets.only(bottom: 8, left: 2),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Gateway status',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AnrColors.navy,
+                  ),
+                ),
+              ),
+              Text(
+                'Swipe (4) →',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AnrColors.faint,
+                ),
+              ),
+            ],
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < tiles.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                SizedBox(
+                  width: cardW,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 152),
+                    child: tiles[i],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -1051,23 +1379,28 @@ class _MessageQueueScreenState extends State<MessageQueueScreen> {
           ),
           const SizedBox(height: 14),
 
-          // Status Filter Chips
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              for (final f in messageStatusFilters)
-                ChoiceChip(
-                  label: Text(f.label),
-                  selected: filter == f.value,
-                  onSelected: loading
-                      ? null
-                      : (_) {
-                          setState(() => filter = f.value);
-                          load(reset: true);
-                        },
-                ),
-            ],
+          // Single-row horizontal scrollable Status Filter Chips (fast thumb access)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            child: Row(
+              children: [
+                for (var i = 0; i < messageStatusFilters.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: Text(messageStatusFilters[i].label),
+                    selected: filter == messageStatusFilters[i].value,
+                    onSelected: loading
+                        ? null
+                        : (_) {
+                            setState(
+                                () => filter = messageStatusFilters[i].value);
+                            load(reset: true);
+                          },
+                  ),
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 14),
 

@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 const link = await import('../lib/customer_link.js');
 const {customerView} = await import('../lib/customer_view.js');
+const {pageHtml} = await import('../lib/customer_page_html.js');
 const text = await import('../lib/sms_text.js');
 
 test('Tokens: 128-bit random, URL-safe, never the booking reference', () => {
@@ -58,7 +60,7 @@ test('SMS with the full link: estimated honestly, link never shortened',
       seats: [1, 2], totalMinor: 320000, paidMinor: 0};
     const t = text.confirmedText({...facts, link: url});
     // The link sits alone on its own line, under its label.
-    assert.ok(t.includes(`\nView your booking:\n${url}\n`));
+    assert.ok(t.includes(`\nView your booking:\n${url}`));
     const len = text.smsLength(t);
     assert.equal(len.encoding, 'gsm7');
     assert.equal(len.units, t.length);
@@ -79,7 +81,7 @@ test('SMS with the full link: estimated honestly, link never shortened',
       refundOwedMinor: 5, link: url}), text.refundText({company: 'A',
       ref: 'R', amountMinor: 5, method: 'cash', recordedAtMs: 0,
       totalReturnedMinor: 5, remainingMinor: 0, link: url})]) {
-      assert.ok(t2.includes(`\nView your booking:\n${url}\n`));
+      assert.ok(t2.includes(`\nView your booking:\n${url}`));
       assert.equal(link.baseInText(t2), 'https://book.example.lk/t');
     }
   });
@@ -245,3 +247,105 @@ test('Customer view shows boarding/drop-off stands but never staff notes', () =>
   assert.equal(view.dropOffPoint, 'Colombo Fort');
   assert.doesNotMatch(JSON.stringify(view), /VIP staff secret note/);
 });
+
+test('Customer view exposes Conductor No in local form without driver PII',
+  () => {
+    const view = customerView({
+      ...base,
+      trip: {
+        ...base.trip,
+        bus: {
+          ...base.trip.bus,
+          driverName: 'Secret Driver',
+          driverPhone: '+94719998888',
+          conductorName: 'S. Conductor',
+          conductorPhone: '+94778775252',
+        },
+      },
+      booking: booking({}),
+    });
+    assert.equal(view.conductorPhone, '0778775252');
+    const serialized = JSON.stringify(view);
+    assert.doesNotMatch(serialized, /Secret Driver/);
+    assert.doesNotMatch(serialized, /719998888/);
+    assert.doesNotMatch(serialized, /S\. Conductor/);
+  });
+
+test('Customer page inline script parses and renders cleanly in browser',
+  async () => {
+    const html = pageHtml('testnonce');
+    const match = /<script nonce="testnonce">([\s\S]*)<\/script>/.exec(html);
+    assert.ok(match, 'inline script with nonce present');
+    // Must parse as valid JavaScript (catches broken template regex escapes).
+    const script = new vm.Script(match[1]);
+
+    const makeEl = (tag) => {
+      const el = {
+        tagName: tag.toUpperCase(),
+        children: [],
+        attributes: {},
+        className: '',
+        id: '',
+        hidden: false,
+        textContent: '',
+        value: '',
+        classList: {toggle() {}},
+        appendChild(c) { this.children.push(c); return c; },
+        setAttribute(k, v) { this.attributes[k] = String(v); },
+        getAttribute(k) { return this.attributes[k] ?? null; },
+        addEventListener() {},
+        focus() {},
+      };
+      return el;
+    };
+    const byId = {
+      booking: makeEl('div'),
+      docs: makeEl('div'),
+      last4: makeEl('input'),
+      'verify-msg': makeEl('p'),
+      'verify-form': makeEl('form'),
+    };
+    const views = [makeEl('section'), makeEl('section'), makeEl('section')];
+    views[0].setAttribute('data-view', 'loading');
+    views[1].setAttribute('data-view', 'invalid');
+    views[2].setAttribute('data-view', 'booking');
+    const viewData = customerView({
+      ...base,
+      company: {
+        businessName: 'ANR Travels',
+        phone: '0772 373979 / 0777776697',
+        address: 'Eravur',
+      },
+      trip: {
+        ...base.trip,
+        bus: {registration: 'NJ-5252', isAc: false, conductorPhone: '+94778775252'},
+      },
+      booking: booking({boardingPoint: 'Chenkalady', dropOffPoint: 'Colombo'}),
+    });
+    let fetched = 0;
+    const context = {
+      decodeURIComponent,
+      location: {hash: '#AbCdEfGhIjKlMnOpQrStUv', pathname: '/t/'},
+      window: {addEventListener() {}, print() {}},
+      fetch: async () => {
+        fetched++;
+        return {
+          status: 200,
+          ok: true,
+          json: async () => viewData,
+        };
+      },
+      document: {
+        createElement: makeEl,
+        createTextNode: (t) => ({textContent: String(t)}),
+        getElementById: (id) => byId[id] ?? makeEl('div'),
+        querySelectorAll: (sel) => sel === '[data-view]' ? views : [],
+      },
+    };
+    script.runInNewContext(context);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(fetched, 1);
+    assert.ok(byId.booking.children.length > 0, 'rendered booking cards');
+    assert.ok(byId.docs.children.length > 0, 'rendered print snapshot');
+    assert.equal(views[2].hidden, false, 'booking view is visible');
+  });

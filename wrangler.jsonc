@@ -5,6 +5,13 @@
   "compatibility_date": "2026-12-11",
   "compatibility_flags": ["enable_nodejs_http_server_modules"],
   "workers_dev": true,
+  // Run the server next to the database (Firestore nam5 = central USA): a
+  // booking makes 5-8 database trips, each one across the ocean otherwise.
+  // The app's files are still served from the location nearest the user.
+  "placement": {"region": "gcp:us-central1"},
+  // Server logs and errors in the Cloudflare dashboard (Workers → Logs).
+  // Query strings are left out of the logs (they can carry one-time codes).
+  "observability": {"enabled": true, "redact_query_string": true},
   "alias": {
     "firebase-admin/firestore": "./cloudflare/compat/firestore.ts",
     "firebase-functions/v2/https": "./cloudflare/compat/https.ts",
@@ -18,7 +25,10 @@
     "directory": "./build/web_production",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": true
+    // Only customer pages need the server before the files (server actions
+    // are POSTs, never files, so they reach it anyway). Everything else is
+    // served straight from Cloudflare's edge, without waking the server.
+    "run_worker_first": ["/t", "/t/*"]
   },
   "vars": {
     "APP_ENV": "production",
@@ -30,7 +40,7 @@
     "SMS_MODE": "production",
     "SMS_SENDER_ID": "NotifyDEMO",
     "SMS_TEST_DAILY_LIMIT": "2",
-    "SMS_DAILY_LIMIT": "10",
+    "SMS_DAILY_LIMIT": "50",
     "SHORT_LINKS": "tinyurl"
   },
   "triggers": {

@@ -101,4 +101,24 @@ void main() {
     expect(refundStatusLabel('partially_refunded'), 'Partially refunded');
     expect(refundStatusLabel(null), startsWith('No refund required'));
   });
+
+  group('Sri Lankan phones', () {
+    test('normalizes valid local and +94 numbers', () {
+      expect(normalizeSriLankanPhone('077 877 5252'), '0778775252');
+      expect(normalizeSriLankanPhone('077-877-5252'), '0778775252');
+      expect(normalizeSriLankanPhone('+94 (77) 877-5252'), '+94778775252');
+    });
+
+    test('rejects invalid numbers', () {
+      for (final bad in ['', '12345', '778775252', '+940778775252', 'abc']) {
+        expect(normalizeSriLankanPhone(bad), isNull, reason: bad);
+      }
+    });
+
+    test('formats +94 numbers in local 0-prefix form', () {
+      expect(formatLocalSriLankanPhone('+94778775252'), '0778775252');
+      expect(formatLocalSriLankanPhone('0778775252'), '0778775252');
+      expect(formatLocalSriLankanPhone(''), '');
+    });
+  });
 }

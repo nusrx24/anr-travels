@@ -16,7 +16,10 @@ import 'models/booking.dart';
 import 'passenger_list_screen.dart';
 import 'payment_screen.dart';
 import 'staff/staff_access.dart';
+import 'fleet/bus_crew_widgets.dart';
 import 'fleet/maintenance_screen.dart';
+import 'fleet/trip_finance_screen.dart';
+import 'messages/whatsapp_share.dart';
 import 'common/server.dart';
 
 class BookingScreen extends StatefulWidget {
@@ -39,6 +42,7 @@ class _BookingScreenState extends State<BookingScreen> {
   final pageScroll = ScrollController();
   final tripSearchFocus = FocusNode();
   final bookingsSectionKey = GlobalKey();
+  final bookingFormKey = GlobalKey();
   final prefs = SharedPreferencesAsync();
   final selected = <int>{};
 
@@ -53,6 +57,7 @@ class _BookingScreenState extends State<BookingScreen> {
   String? dropOffStand;
   DateTime? estimatedBoardingAt;
   bool boardingTimeEdited = false;
+  MessageDeliveryMethod deliveryMethod = MessageDeliveryMethod.sms;
 
   /// Passenger gender for each selected seat (staff information only).
   final genders = SeatGenders();
@@ -162,6 +167,12 @@ class _BookingScreenState extends State<BookingScreen> {
         if (data['notes'] is String) {
           notes.text = data['notes'] as String;
         }
+        final savedChannel = data['notificationChannel'];
+        deliveryMethod = switch (savedChannel) {
+          'whatsapp' => MessageDeliveryMethod.whatsapp,
+          'both' => MessageDeliveryMethod.both,
+          _ => MessageDeliveryMethod.sms,
+        };
         selected
           ..clear()
           ..addAll(List<int>.from(seats));
@@ -360,10 +371,9 @@ class _BookingScreenState extends State<BookingScreen> {
       return;
     }
     if (pending == null) {
-      final normalized = phone.text.replaceAll(RegExp(r'[\s()-]'), '');
+      final normalized = normalizeSriLankanPhone(phone.text);
       if (selected.isEmpty || name.text.trim().isEmpty ||
-          name.text.trim().length > 100 ||
-          !RegExp(r'^(0[0-9]{9}|\+94[0-9]{9})$').hasMatch(normalized)) {
+          name.text.trim().length > 100 || normalized == null) {
         setState(() => error = 'Select seats, enter a name, and a phone '
             'number such as 0771234567.');
         return;
@@ -384,8 +394,15 @@ class _BookingScreenState extends State<BookingScreen> {
           'boardingTimeMs': estimatedBoardingAt!.millisecondsSinceEpoch,
         'dropOffPoint': ?dPoint,
         if (noteText.isNotEmpty) 'notes': noteText,
+        if (deliveryMethod != MessageDeliveryMethod.sms)
+          'notificationChannel': deliveryMethod.apiValue,
       };
     }
+    final chosenMethod = switch (pending?['notificationChannel']) {
+      'whatsapp' => MessageDeliveryMethod.whatsapp,
+      'both' => MessageDeliveryMethod.both,
+      _ => MessageDeliveryMethod.sms,
+    };
     setState(() { busy = true; error = null; receipt = null; });
     try {
       // Save the exact request BEFORE calling the server.
@@ -395,13 +412,21 @@ class _BookingScreenState extends State<BookingScreen> {
       final bookingId = data['bookingId'] as String;
       await clearPending();
       if (!mounted) return;
+      final bookedName = name.text.trim();
+      final totalText = formatMoney((data['totalMinor'] as num).toInt());
+      final refText = bookingId.substring(bookingId.length - 6).toUpperCase();
+      final channelSummary = switch (chosenMethod) {
+        MessageDeliveryMethod.sms =>
+          'A confirmation text message was queued; its status is in the booking details.',
+        MessageDeliveryMethod.whatsapp =>
+          'WhatsApp delivery chosen (0 SMS credits used). Tap Open in WhatsApp in the popup.',
+        MessageDeliveryMethod.both =>
+          'Confirmation SMS was queued and the WhatsApp message is ready.',
+      };
       setState(() {
-        receipt = 'Booking confirmed for ${name.text.trim()}. '
-            'Reference ${bookingId.substring(bookingId.length - 6)
-                .toUpperCase()}. '
-            'Total ${formatMoney((data['totalMinor'] as num).toInt())}, '
-            'nothing received yet. A confirmation text message was queued; '
-            'its status is in the booking details.';
+        receipt = 'Booking confirmed for $bookedName. '
+            'Reference $refText. '
+            'Total $totalText, nothing received yet. $channelSummary';
         selected.clear();
         genders.clear();
         name.clear();
@@ -421,6 +446,17 @@ class _BookingScreenState extends State<BookingScreen> {
         boardingTimeEdited = false;
       });
       await load();
+      if (mounted &&
+          (chosenMethod == MessageDeliveryMethod.whatsapp ||
+              chosenMethod == MessageDeliveryMethod.both)) {
+        await shareBookingOnWhatsApp(
+          context,
+          tripId: widget.tripId,
+          bookingId: bookingId,
+          kind: 'booking_confirmed',
+          title: 'Send confirmation on WhatsApp',
+        );
+      }
     } on FirebaseFunctionsException catch (e) {
       // Debug builds only: the technical reason, for diagnosing devices.
       assert(() {
@@ -763,6 +799,98 @@ class _BookingScreenState extends State<BookingScreen> {
   bool canCreate(BuildContext context) => canBook && bookingPause == null &&
       StaffAccess.of(context).can(StaffAccess.createBookings);
 
+  void _jumpToBookingForm() {
+    final ctx = bookingFormKey.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  Widget? _mobileSelectionBar(double width, bool locked) {
+    if (width >= 980 || selected.isEmpty || trip == null) return null;
+    final sorted = selected.toList()..sort();
+    final seatSummary = sorted.length <= 4
+        ? sorted.map((s) => s.toString().padLeft(2, '0')).join(', ')
+        : '${sorted.take(3).map((s) => s.toString().padLeft(2, '0')).join(', ')} +${sorted.length - 3}';
+    final total = selected.length * fareMinor;
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [AnrColors.navy, AnrColors.ocean],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x330A2240),
+            blurRadius: 18,
+            offset: Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${selected.length} ${selected.length == 1 ? 'seat' : 'seats'} · $seatSummary',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AnrColors.tileSky,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      formatMoney(total),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!locked)
+                IconButton(
+                  tooltip: 'Clear selected seats',
+                  onPressed: () => setState(() {
+                    selected.clear();
+                    genders.clear();
+                  }),
+                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                ),
+              FilledButton.icon(
+                onPressed: _jumpToBookingForm,
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFBAE6FD),
+                  foregroundColor: AnrColors.navy,
+                  minimumSize: const Size(0, 42),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                icon: const Icon(Icons.arrow_downward_rounded, size: 17),
+                label: const Text('Continue'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final locked = busy || pending != null;
@@ -777,6 +905,7 @@ class _BookingScreenState extends State<BookingScreen> {
         canPop: !busy,
         child: Scaffold(
           backgroundColor: Colors.transparent,
+          bottomNavigationBar: _mobileSelectionBar(width, locked),
           appBar: AppBar(
             backgroundColor: Colors.transparent,
             title: const BarTitle('Passenger bookings'),
@@ -855,7 +984,7 @@ class _BookingScreenState extends State<BookingScreen> {
                           else ...[
                             map,
                             const SizedBox(height: 14),
-                            panel,
+                            KeyedSubtree(key: bookingFormKey, child: panel),
                           ],
                           const SizedBox(height: 26),
                           _tripBookingsSection(filtered, locked, wide),
@@ -1225,9 +1354,54 @@ class _BookingScreenState extends State<BookingScreen> {
                     icon: const Icon(Icons.search_rounded, size: 17),
                     label: Text('Find bookings (${bookings.length}) ↓'),
                   ),
+                  if (StaffAccess.of(context).can(StaffAccess.viewReports) ||
+                      StaffAccess.of(context).can(StaffAccess.manageFleet))
+                    FilledButton.icon(
+                      onPressed: () async {
+                        await Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                TripFinanceScreen(tripId: widget.tripId),
+                          ),
+                        );
+                        if (mounted) await load();
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0x28FFFFFF),
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 38),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      icon: const Icon(Icons.trending_up_rounded, size: 17),
+                      label: const Text('Crew & profit'),
+                    ),
                 ],
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          CrewAssignmentRow(
+            crew: BusCrewAssignment.fromMap(bus),
+            dark: true,
+            onEdit: operationsEnabled &&
+                    t['status'] != 'cancelled' &&
+                    StaffAccess.of(context).can(StaffAccess.manageFleet)
+                ? () async {
+                    final crew = BusCrewAssignment.fromMap(bus);
+                    final res = await showEditTripCrewDialog(
+                      context,
+                      tripId: widget.tripId,
+                      initial: crew,
+                      saveRemote: true,
+                    );
+                    if (res != null && mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Trip crew updated.')),
+                      );
+                      await load();
+                    }
+                  }
+                : null,
           ),
           if (confirmedBookings.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -1707,6 +1881,12 @@ class _BookingScreenState extends State<BookingScreen> {
             Text('Total: ${formatMoney(fareMinor * seats.length)} '
                 '(payment is recorded separately)'),
             const SizedBox(height: 12),
+            DeliveryMethodSelector(
+              value: deliveryMethod,
+              enabled: !locked,
+              onChanged: (v) => setState(() => deliveryMethod = v),
+            ),
+            const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: busy || !storageReady ? null : submit,
               icon: const Icon(Icons.confirmation_number),
@@ -2001,10 +2181,26 @@ class _BookingScreenState extends State<BookingScreen> {
                             : 'was ${formatMoney(b.originalTotalMinor!)}',
                       ),
                     ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      child: SizedBox(
+                        width: 1,
+                        height: 28,
+                        child: ColoredBox(color: AnrColors.line),
+                      ),
+                    ),
                     Expanded(
                       child: _MoneyMiniCol(
                         label: 'Received',
                         value: formatMoney(b.paidMinor),
+                      ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      child: SizedBox(
+                        width: 1,
+                        height: 28,
+                        child: ColoredBox(color: AnrColors.line),
                       ),
                     ),
                     Expanded(
@@ -2077,74 +2273,139 @@ class _BookingScreenState extends State<BookingScreen> {
             if (equalHeight) const Spacer(),
             const SizedBox(height: 12),
 
-            // Tidy Action Strip
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.icon(
-                  onPressed: locked ? null : () => openPayments(b),
-                  style: FilledButton.styleFrom(
-                    backgroundColor:
-                        b.refundPending ? AnrColors.down : AnrColors.blue,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size(0, 38),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                  ),
-                  icon: const Icon(Icons.payments_outlined, size: 17),
-                  label: Text(b.refundPending
-                      ? 'Payments & refund due'
-                      : 'Payments & refund'),
-                ),
-                if (b.isConfirmed && canCreate(context))
-                  OutlinedButton.icon(
-                    onPressed: locked ? null : () => editBooking(b),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 38),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+            // Clean 1-row Action Bar (Payments + WhatsApp + More menu)
+            Builder(builder: (_) {
+              final hasMore = b.isConfirmed &&
+                  (canCreate(context) ||
+                      b.seats.length > 1 ||
+                      cancelBlocked == null);
+              return Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: locked ? null : () => openPayments(b),
+                      style: FilledButton.styleFrom(
+                        backgroundColor:
+                            b.refundPending ? AnrColors.down : AnrColors.blue,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      icon: const Icon(Icons.payments_outlined, size: 17),
+                      label: Text(
+                        b.refundPending
+                            ? 'Refund due'
+                            : b.balanceMinor > 0
+                                ? 'Collect / Pay'
+                                : 'Payments',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    icon: const Icon(Icons.edit_outlined, size: 16),
-                    label: const Text('Edit details'),
                   ),
-                if (b.isConfirmed && canCreate(context))
-                  OutlinedButton.icon(
-                    onPressed: locked ? null : () => changeSeats(b),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 38),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                  if (canSendWhatsApp(StaffAccess.of(context))) ...[
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: locked
+                          ? null
+                          : () => shareBookingOnWhatsApp(
+                                context,
+                                tripId: widget.tripId,
+                                bookingId: b.id,
+                                title: 'Send booking on WhatsApp',
+                              ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF15803D),
+                        side: const BorderSide(color: Color(0x5515803D)),
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      icon: const Icon(Icons.chat_outlined, size: 16),
+                      label: const Text('WhatsApp'),
                     ),
-                    icon: const Icon(Icons.swap_horiz_rounded, size: 17),
-                    label: const Text('Change seats'),
-                  ),
-                if (b.isConfirmed && b.seats.length > 1)
-                  OutlinedButton.icon(
-                    onPressed: locked || cancelBlocked != null
-                        ? null
-                        : () => cancelSeats(b),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 38),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ],
+                  if (hasMore) ...[
+                    const SizedBox(width: 6),
+                    PopupMenuButton<String>(
+                      enabled: !locked,
+                      tooltip: 'More booking actions',
+                      onSelected: (action) {
+                        switch (action) {
+                          case 'edit':
+                            editBooking(b);
+                          case 'seats':
+                            changeSeats(b);
+                          case 'cancel_seats':
+                            cancelSeats(b);
+                          case 'cancel_all':
+                            cancelBooking(b);
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        if (b.isConfirmed && canCreate(context))
+                          const PopupMenuItem(
+                            value: 'edit',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(Icons.edit_outlined, size: 19),
+                              title: Text('Edit passenger details'),
+                            ),
+                          ),
+                        if (b.isConfirmed && canCreate(context))
+                          const PopupMenuItem(
+                            value: 'seats',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading:
+                                  Icon(Icons.swap_horiz_rounded, size: 19),
+                              title: Text('Change seats'),
+                            ),
+                          ),
+                        if (b.isConfirmed &&
+                            b.seats.length > 1 &&
+                            cancelBlocked == null)
+                          const PopupMenuItem(
+                            value: 'cancel_seats',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading:
+                                  Icon(Icons.event_busy_outlined, size: 19),
+                              title: Text('Cancel specific seats…'),
+                            ),
+                          ),
+                        if (b.isConfirmed && cancelBlocked == null)
+                          const PopupMenuItem(
+                            value: 'cancel_all',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(Icons.cancel_outlined,
+                                  size: 19, color: AnrColors.down),
+                              title: Text('Cancel full booking',
+                                  style: TextStyle(color: AnrColors.down)),
+                            ),
+                          ),
+                      ],
+                      child: Container(
+                        height: 40,
+                        width: 40,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AnrColors.line),
+                        ),
+                        child: const Icon(Icons.more_vert_rounded,
+                            size: 20, color: AnrColors.navy),
+                      ),
                     ),
-                    icon: const Icon(Icons.event_busy_outlined, size: 16),
-                    label: const Text('Cancel seats…'),
-                  ),
-                if (b.isConfirmed)
-                  OutlinedButton.icon(
-                    onPressed: locked || cancelBlocked != null
-                        ? null
-                        : () => cancelBooking(b),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: cancelBlocked != null
-                          ? AnrColors.faint
-                          : AnrColors.down,
-                      minimumSize: const Size(0, 38),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    icon: const Icon(Icons.cancel_outlined, size: 16),
-                    label: const Text('Cancel booking'),
-                  ),
-              ],
-            ),
+                  ],
+                ],
+              );
+            }),
             if (b.isConfirmed && cancelBlocked != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),

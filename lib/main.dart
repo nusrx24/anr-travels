@@ -26,6 +26,7 @@ import 'messages/message_queue_screen.dart';
 import 'common/browser_url.dart';
 import 'staff/set_password_screen.dart';
 import 'buses_screen.dart';
+import 'fleet/crew_profiles_screen.dart';
 import 'routes_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -98,6 +99,14 @@ Future<void> main() async {
         'demo scripts or scripts/build-production.ps1.'));
     return;
   }
+  // Keep web sessions signed in across browser closes and phone restarts.
+  if (kIsWeb) {
+    try {
+      await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+    } catch (_) {
+      // Some restricted browsers disallow indexedDB/localStorage persistence.
+    }
+  }
   // Opened from a coworker's password setup link: keep the one-time code
   // in memory only and remove it from the address bar and history at once.
   final setupCode = setupCodeFromUrl(Uri.base);
@@ -135,11 +144,23 @@ class AnrApp extends StatelessWidget {
         valueListenable: currentStaff,
         builder: (context, access, _) {
           // Android edge-to-edge: keep every screen's content above the
-          // system navigation/gesture bar (no effect on desktop web). The
-          // strip behind that bar is navy, like the app's navigation.
-          final scoped = ColoredBox(color: AnrColors.navy,
-              child: SafeArea(top: false,
-                  child: StaffAccessScope(access: access, child: child!)));
+          // system navigation/gesture bar (no effect on desktop web). Matches
+          // the docked mobile bottom bar surface cleanly.
+          final scoped = AnnotatedRegion<SystemUiOverlayStyle>(
+            value: const SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: Brightness.dark,
+              systemNavigationBarColor: Color(0xFFF7FAFF),
+              systemNavigationBarIconBrightness: Brightness.dark,
+            ),
+            child: ColoredBox(
+              color: const Color(0xFFF7FAFF),
+              child: SafeArea(
+                top: false,
+                child: StaffAccessScope(access: access, child: child!),
+              ),
+            ),
+          );
           if (!demoPresentation) return scoped;
           return Column(children: [
             // Light status-bar icons over the dark banner (Android).
@@ -200,8 +221,20 @@ class _AuthGateState extends State<AuthGate> {
         }
 
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return const CorbelBackdrop(
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnrLogo(size: 72),
+                    SizedBox(height: 18),
+                    CircularProgressIndicator(color: AnrColors.blue),
+                  ],
+                ),
+              ),
+            ),
           );
         }
 
@@ -247,6 +280,10 @@ class _MainScreenState extends State<MainScreen> {
       icon: Icons.directions_bus_outlined,
     ),
     (
+      name: 'Drivers & Conductors',
+      icon: Icons.badge_outlined,
+    ),
+    (
       name: 'Routes & Stops',
       icon: Icons.route_outlined,
     ),
@@ -280,11 +317,13 @@ class _MainScreenState extends State<MainScreen> {
     ),
   ];
 
-  /// Features in the More menu that this person may use. Placeholders for
-  /// later phases are shown to owners only.
+  /// Features in the More menu that this person may use. View-only bookings
+  /// staff can inspect buses (including driver & conductor profiles); fleet
+  /// changes stay restricted to fleet managers.
   static bool featureVisible(String name, StaffAccess access) =>
       switch (name) {
-        'Buses & Seats' || 'Routes & Stops' || 'Schedules' =>
+        'Buses & Seats' || 'Drivers & Conductors' => access.canSeeTrips,
+        'Routes & Stops' || 'Schedules' =>
           access.can(StaffAccess.manageFleet),
         'Staff & Permissions' => access.isOwner,
         'Reports' || 'Collections' => access.can(StaffAccess.viewReports),
@@ -292,6 +331,30 @@ class _MainScreenState extends State<MainScreen> {
       };
 
   Future<void> signOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Sign out of ANR Travels?'),
+        content: const Text(
+          'You will need to enter your email and password again to sign back in.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Stay signed in'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AnrColors.down,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     try {
       await FirebaseAuth.instance.signOut();
@@ -331,6 +394,7 @@ class _MainScreenState extends State<MainScreen> {
       MaterialPageRoute(
         builder: (_) {
           if (name == 'Buses & Seats') return BusesScreen(buses: buses);
+          if (name == 'Drivers & Conductors') return const CrewProfilesScreen();
           if (name == 'Routes & Stops') return const RoutesScreen();
           if (name == 'Schedules') return const SchedulesScreen();
           if (name == 'Collections') return const CollectionsScreen();
@@ -567,49 +631,47 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  Widget _mobileFloatingDock() {
+  Widget _mobileBottomBar() {
     final items = [
       (0, 'Home', Icons.home_outlined, Icons.home_rounded),
       (1, 'Trips', Icons.directions_bus_outlined, Icons.directions_bus_rounded),
       (2, 'Bookings', Icons.confirmation_number_outlined, Icons.confirmation_number_rounded),
       (3, 'More', Icons.grid_view_outlined, Icons.grid_view_rounded),
     ];
-    final compactDock = MediaQuery.sizeOf(context).width < 380;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+    final compactBar = MediaQuery.sizeOf(context).width < 360;
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Color(0xFAF7FAFF),
+        border: Border(
+          top: BorderSide(color: Color(0x220F3466), width: 1),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x140A2240),
+            blurRadius: 18,
+            offset: Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
         child: Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AnrColors.ocean, AnrColors.navy],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: const Color(0x4038BDF8)),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x450A2240),
-                  blurRadius: 24,
-                  offset: Offset(0, 12),
-                ),
-              ],
-            ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: SizedBox(
+              height: 66,
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
                   for (final (idx, label, icon, activeIcon) in items)
-                    _MobileDockItem(
-                      label: label,
-                      icon: selectedIndex == idx ? activeIcon : icon,
-                      selected: selectedIndex == idx,
-                      compact: compactDock,
-                      onTap: () => selectDestination(idx),
+                    Expanded(
+                      child: _MobileNavItem(
+                        label: label,
+                        icon: selectedIndex == idx ? activeIcon : icon,
+                        selected: selectedIndex == idx,
+                        compact: compactBar,
+                        onTap: () => selectDestination(idx),
+                      ),
                     ),
                 ],
               ),
@@ -631,7 +693,7 @@ class _MainScreenState extends State<MainScreen> {
     return CorbelBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        extendBody: !wide,
+        extendBody: false,
         appBar: PreferredSize(
           preferredSize: Size.fromHeight(wide ? 70 : 64),
           child: SafeArea(
@@ -643,68 +705,74 @@ class _MainScreenState extends State<MainScreen> {
               ),
               child: Row(
                 children: [
-                  // Brand mark matched to ANR logo
-                  Flexible(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () => selectDestination(0),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(2),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(13),
-                              border: Border.all(
-                                color: const Color(0x441565C0),
-                              ),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x221565C0),
-                                  blurRadius: 12,
-                                  offset: Offset(0, 4),
+                  // Brand mark matched to ANR logo. Expanded (not Flexible
+                  // plus a Spacer, which split the free space in half and
+                  // cut the name to "AN…" on phones); the tap area stays
+                  // the size of the logo and name.
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => selectDestination(0),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(13),
+                                border: Border.all(
+                                  color: const Color(0x441565C0),
                                 ),
-                              ],
-                            ),
-                            child: AnrLogo(size: wide ? 38 : 34),
-                          ),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Text(
-                                  'ANR Travels',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.3,
-                                    color: AnrColors.ink,
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x221565C0),
+                                    blurRadius: 12,
+                                    offset: Offset(0, 4),
                                   ),
-                                ),
-                                if (wide)
+                                ],
+                              ),
+                              child: AnrLogo(size: wide ? 38 : 34),
+                            ),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
                                   const Text(
-                                    'Eravur · Bus Operations',
+                                    'ANR Travels',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: AnrColors.muted,
-                                      fontWeight: FontWeight.w500,
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.3,
+                                      color: AnrColors.ink,
                                     ),
                                   ),
-                              ],
+                                  if (wide)
+                                    const Text(
+                                      'Eravur · Bus Operations',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: AnrColors.muted,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                  if (wide) const Spacer() else const SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   if (!isProductionBuild)
                     Container(
                       margin: const EdgeInsets.only(right: 8),
@@ -730,7 +798,9 @@ class _MainScreenState extends State<MainScreen> {
                       ),
                     ),
                   Container(
-                    padding: const EdgeInsets.fromLTRB(5, 4, 10, 4),
+                    padding: wide
+                        ? const EdgeInsets.fromLTRB(5, 4, 10, 4)
+                        : const EdgeInsets.all(4),
                     decoration: BoxDecoration(
                       color: AnrColors.glassStrong,
                       borderRadius: BorderRadius.circular(999),
@@ -797,42 +867,40 @@ class _MainScreenState extends State<MainScreen> {
             if (wide)
               _desktopSidebar(access: access, expanded: expandedSidebar),
             Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(bottom: wide ? 0 : 72),
-                child: IndexedStack(
-                  index: selectedIndex,
-                  children: [
-                    HomeScreen(
-                      visit: homeVisit,
-                      onOpenTrips: () => selectDestination(1),
-                      onOpenBookings: openBookings,
-                    ),
-                    access.canSeeTrips
-                        ? TripsScreen(visit: tripsVisit)
-                        : const EmptyPage(
-                            icon: Icons.lock_outline,
-                            title: 'No access to trips',
-                            description: 'Ask the owner for permission to view '
-                                'trips and bookings.',
-                          ),
-                    access.can(StaffAccess.viewBookings)
-                        ? BookingsScreen(
-                            visit: bookingsVisit,
-                            requestedView: bookingsView,
-                          )
-                        : const EmptyPage(
-                            icon: Icons.lock_outline,
-                            title: 'No access to bookings',
-                            description: 'Ask the owner for permission to view '
-                                'trips and bookings.',
-                          ),
-                  ],
-                ),
+              child: IndexedStack(
+                index: selectedIndex,
+                children: [
+                  HomeScreen(
+                    visit: homeVisit,
+                    onOpenTrips: () => selectDestination(1),
+                    onOpenBookings: openBookings,
+                    onOpenTool: _launchFeature,
+                  ),
+                  access.canSeeTrips
+                      ? TripsScreen(visit: tripsVisit)
+                      : const EmptyPage(
+                          icon: Icons.lock_outline,
+                          title: 'No access to trips',
+                          description: 'Ask the owner for permission to view '
+                              'trips and bookings.',
+                        ),
+                  access.can(StaffAccess.viewBookings)
+                      ? BookingsScreen(
+                          visit: bookingsVisit,
+                          requestedView: bookingsView,
+                        )
+                      : const EmptyPage(
+                          icon: Icons.lock_outline,
+                          title: 'No access to bookings',
+                          description: 'Ask the owner for permission to view '
+                              'trips and bookings.',
+                        ),
+                ],
               ),
             ),
           ],
         ),
-        bottomNavigationBar: wide ? null : _mobileFloatingDock(),
+        bottomNavigationBar: wide ? null : _mobileBottomBar(),
       ),
     );
   }
@@ -934,8 +1002,8 @@ class _SidebarItem extends StatelessWidget {
   }
 }
 
-class _MobileDockItem extends StatelessWidget {
-  const _MobileDockItem({
+class _MobileNavItem extends StatelessWidget {
+  const _MobileNavItem({
     required this.label,
     required this.icon,
     required this.selected,
@@ -950,36 +1018,59 @@ class _MobileDockItem extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-        message: label,
+  Widget build(BuildContext context) => Semantics(
+        selected: selected,
+        button: true,
+        label: label,
         child: InkWell(
-          borderRadius: BorderRadius.circular(999),
           onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 10 : 14,
-              vertical: 8,
-            ),
-            decoration: BoxDecoration(
-              color: selected ? const Color(0x22FFFFFF) : Colors.transparent,
-              borderRadius: BorderRadius.circular(999),
-            ),
+          splashColor: AnrColors.cyanSoft,
+          highlightColor: Colors.transparent,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  icon,
-                  size: 20,
-                  color: selected ? AnrColors.tileSky : Colors.white70,
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  width: selected ? (compact ? 48 : 58) : 34,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    gradient: selected
+                        ? const LinearGradient(
+                            colors: [AnrColors.ocean, AnrColors.blue],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          )
+                        : null,
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: selected
+                        ? const [
+                            BoxShadow(
+                              color: Color(0x331565C0),
+                              blurRadius: 8,
+                              offset: Offset(0, 3),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Icon(
+                    icon,
+                    size: selected ? 19 : 21,
+                    color: selected ? Colors.white : AnrColors.muted,
+                  ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
                   label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: selected ? Colors.white : Colors.white70,
+                    fontSize: compact ? 10.5 : 11.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? AnrColors.ocean : AnrColors.muted,
+                    letterSpacing: -0.1,
                   ),
                 ),
               ],

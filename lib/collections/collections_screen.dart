@@ -102,15 +102,21 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
   Widget build(BuildContext context) {
     final access = StaffAccess.of(context);
     if (!access.can(StaffAccess.viewReports)) {
-      return Scaffold(
-        appBar: AppBar(title: const BarTitle('Collections')),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              access.deny(StaffAccess.viewReports) ??
-                  'You do not have permission to view collections.',
-              textAlign: TextAlign.center,
+      return CorbelBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            title: const BarTitle('Collections'),
+          ),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                access.deny(StaffAccess.viewReports) ??
+                    'You do not have permission to view collections.',
+                textAlign: TextAlign.center,
+              ),
             ),
           ),
         ),
@@ -122,106 +128,129 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
     final weekStart = today.subtract(const Duration(days: 6));
     final monthStart = DateTime.utc(today.year, today.month, 1);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const BarTitle('Collections'),
-        actions: [
-          IconButton(
-            onPressed: loading ? null : load,
-            tooltip: 'Refresh collections',
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              const Text(
-                'Cash and bank collections by payment/refund date (Sri Lankan '
-                'time). This shows actual money collected and returned by '
-                'staff — not booking value or profit.',
-                style: TextStyle(color: AnrColors.muted),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: const BarTitle('Collections'),
+          actions: [
+            IconButton(
+              onPressed: loading ? null : load,
+              tooltip: 'Refresh collections',
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
+        ),
+        body: RefreshIndicator(
+          onRefresh: load,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
                 children: [
-                  ChoiceChip(
-                    label: const Text('Today'),
-                    selected: from == today && to == today,
-                    onSelected: (_) => applyPreset(today, today),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Yesterday'),
-                    selected: from == yesterday && to == yesterday,
-                    onSelected: (_) => applyPreset(yesterday, yesterday),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Last 7 days'),
-                    selected: from == weekStart && to == today,
-                    onSelected: (_) => applyPreset(weekStart, today),
-                  ),
-                  ChoiceChip(
-                    label: const Text('This month'),
-                    selected: from == monthStart && to == today,
-                    onSelected: (_) => applyPreset(monthStart, today),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: loading ? null : () => pickDate(true),
-                    icon: const Icon(Icons.date_range_outlined, size: 18),
-                    label: Text('From ${dayLabel(dayKey(from))}'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: loading ? null : () => pickDate(false),
-                    icon: const Icon(Icons.date_range_outlined, size: 18),
-                    label: Text('To ${dayLabel(dayKey(to))}'),
-                  ),
-                  if (report != null && report!.staff.isNotEmpty)
-                    SizedBox(
-                      width: 240,
-                      child: DropdownButtonFormField<String?>(
-                        initialValue: collectorUid,
-                        isDense: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Collector',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          const DropdownMenuItem<String?>(
-                            value: null,
-                            child: Text('All staff'),
+                  CorbelGlassPane(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Daily cash & bank handover by staff collector (Sri Lankan time).',
+                          style: TextStyle(
+                            color: AnrColors.muted,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
                           ),
-                          for (final s in report!.staff)
-                            DropdownMenuItem<String?>(
-                              value: s.uid,
-                              child: Text(
-                                s.active ? s.name : '${s.name} (inactive)',
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            ChoiceChip(
+                              label: const Text('Today'),
+                              selected: from == today && to == today,
+                              onSelected: (_) => applyPreset(today, today),
                             ),
-                        ],
-                        onChanged: loading
-                            ? null
-                            : (v) {
-                                setState(() => collectorUid = v);
-                                load();
-                              },
-                      ),
+                            ChoiceChip(
+                              label: const Text('Yesterday'),
+                              selected: from == yesterday && to == yesterday,
+                              onSelected: (_) =>
+                                  applyPreset(yesterday, yesterday),
+                            ),
+                            ChoiceChip(
+                              label: const Text('Last 7 days'),
+                              selected: from == weekStart && to == today,
+                              onSelected: (_) => applyPreset(weekStart, today),
+                            ),
+                            ChoiceChip(
+                              label: const Text('This month'),
+                              selected: from == monthStart && to == today,
+                              onSelected: (_) => applyPreset(monthStart, today),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: loading ? null : () => pickDate(true),
+                              icon: const Icon(Icons.date_range_outlined,
+                                  size: 18),
+                              label: Text('From ${dayLabel(dayKey(from))}'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: loading ? null : () => pickDate(false),
+                              icon: const Icon(Icons.date_range_outlined,
+                                  size: 18),
+                              label: Text('To ${dayLabel(dayKey(to))}'),
+                            ),
+                            if (report != null && report!.staff.isNotEmpty)
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 260),
+                                child: DropdownButtonFormField<String?>(
+                                  initialValue: collectorUid,
+                                  isExpanded: true,
+                                  isDense: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Collector',
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem<String?>(
+                                      value: null,
+                                      child: Text('All staff'),
+                                    ),
+                                    for (final s in report!.staff)
+                                      DropdownMenuItem<String?>(
+                                        value: s.uid,
+                                        child: Text(
+                                          s.active
+                                              ? s.name
+                                              : '${s.name} (inactive)',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: loading
+                                      ? null
+                                      : (v) {
+                                          setState(() => collectorUid = v);
+                                          load();
+                                        },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                     ),
-                ],
-              ),
+                  ),
               const SizedBox(height: 16),
               if (loading)
                 const Padding(
@@ -343,6 +372,8 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
           ),
         ),
       ),
+      ),
+      ),
     );
   }
 }
@@ -352,15 +383,16 @@ class _PeriodSummaryCard extends StatelessWidget {
 
   final CollectorSummary totals;
 
-  Widget _metric(String label, String value, String sub, {bool accent = false}) {
+  Widget _metric(double width, String label, String value, String sub,
+      {bool accent = false}) {
     return Container(
-      width: 210,
+      width: width,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: accent ? AnrColors.cyanSoft : Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: accent ? AnrColors.tileSky : Colors.white,
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: accent ? const Color(0xFF8FD3EE) : const Color(0xFFDDE4EE),
+          color: accent ? const Color(0x551565C0) : AnrColors.line,
         ),
       ),
       child: Column(
@@ -368,16 +400,22 @@ class _PeriodSummaryCard extends StatelessWidget {
         children: [
           Text(label,
               style: const TextStyle(
-                  color: AnrColors.muted, fontWeight: FontWeight.w700)),
+                  color: AnrColors.muted,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
-          Text(value,
-              style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: AnrColors.navy)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(value,
+                style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: AnrColors.navy)),
+          ),
           const SizedBox(height: 2),
           Text(sub,
-              style: const TextStyle(color: AnrColors.muted, fontSize: 12.5)),
+              style: const TextStyle(color: AnrColors.muted, fontSize: 12)),
         ],
       ),
     );
@@ -385,35 +423,47 @@ class _PeriodSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 12,
-      runSpacing: 12,
-      children: [
-        _metric(
-          'Received',
-          formatMoney(totals.received),
-          'Cash ${formatMoney(totals.receivedCash)} · '
-              'Bank ${formatMoney(totals.receivedBank)} (${totals.payments})',
-        ),
-        _metric(
-          'Refunds returned',
-          formatMoney(totals.returned),
-          'Cash ${formatMoney(totals.returnedCash)} · '
-              'Bank ${formatMoney(totals.returnedBank)} (${totals.refunds})',
-        ),
-        _metric(
-          'Net cash in hand',
-          formatMoney(totals.netCash),
-          'Cash received − cash returned',
-          accent: true,
-        ),
-        _metric(
-          'Net collected',
-          formatMoney(totals.net),
-          'All methods (cash + bank)',
-        ),
-      ],
-    );
+    return LayoutBuilder(builder: (context, box) {
+      final cols = box.maxWidth >= 820
+          ? 4
+          : box.maxWidth >= 340
+              ? 2
+              : 1;
+      final w = ((box.maxWidth - 12 * (cols - 1)) / cols).floorToDouble();
+      return Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          _metric(
+            w,
+            'Received',
+            formatMoney(totals.received),
+            'Cash ${formatMoney(totals.receivedCash)} · '
+                'Bank ${formatMoney(totals.receivedBank)} (${totals.payments})',
+          ),
+          _metric(
+            w,
+            'Refunds returned',
+            formatMoney(totals.returned),
+            'Cash ${formatMoney(totals.returnedCash)} · '
+                'Bank ${formatMoney(totals.returnedBank)} (${totals.refunds})',
+          ),
+          _metric(
+            w,
+            'Net cash in hand',
+            formatMoney(totals.netCash),
+            'Cash received − cash returned',
+            accent: true,
+          ),
+          _metric(
+            w,
+            'Net collected',
+            formatMoney(totals.net),
+            'All methods (cash + bank)',
+          ),
+        ],
+      );
+    });
   }
 }
 

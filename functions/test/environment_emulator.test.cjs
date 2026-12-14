@@ -22,14 +22,18 @@ const db = getFirestore();
 const owner = 'env_owner_' + Date.now().toString(36);
 
 const callables = ['openTrip', 'bookSeats', 'cancelBooking', 'cancelSeats',
-  'recordPayment',
-  'recordRefund', 'backfillBookingSearch', 'cashReport', 'tripReport',
+  'changeBookingSeats', 'recordPayment', 'recordRefund',
+  'backfillBookingSearch', 'cashReport', 'collectionsReport', 'tripReport',
   'setBusMaintenance', 'changeBusMaintenanceEnd', 'resolveBusMaintenance',
   'createStaffAccount', 'updateStaffAccess', 'issueStaffSetupLink',
-  'resendMessage', 'reviewMessageOutcome', 'approveTestMessage',
-  'declineTestMessage', 'prepareTestLink',
+  'markBoarded', 'updateBookingDetails', 'updateTripCrew',
+  'saveScheduleTemplate', 'toggleScheduleTemplate',
+  'generateTripsFromSchedule', 'resendMessage', 'reviewMessageOutcome',
+  'approveTestMessage', 'declineTestMessage', 'prepareTestLink',
   'processMessageQueue', 'smsSettingsStatus', 'checkSmsAccount',
-  'createCustomerLink', 'revokeCustomerLinks', 'openSimulatedCustomerPage'];
+  'createCustomerLink', 'revokeCustomerLinks', 'openSimulatedCustomerPage',
+  'prepareWhatsAppMessage', 'saveCrewMember', 'recordTripCrewAttendance',
+  'recordTripExpense', 'voidTripExpense'];
 
 /**
  * Call the customer page handler with a minimal request/response pair.

@@ -5,7 +5,7 @@ import {bookingSearchFields, shortRef} from "./booking_search";
 import {eventBase} from "./events";
 import {maintenanceHold} from "./maintenance";
 import {prepareMessage} from "./sms_queue";
-import {confirmedText} from "./sms_text";
+import {confirmedText, tripSmsDetails} from "./sms_text";
 import {belongsHere, demoData} from "./environment";
 import {assertEnabledEnvironment, requirePermission, requireSignedIn}
   from "./guards";
@@ -24,7 +24,9 @@ export const bookSeats = onCall({
       e instanceof Error ? e.message : "Invalid booking.");
   }
   const {tripId, requestId, passengerName, phone, seats, seatGenders,
-    boardingPoint, boardingTimeMs, dropOffPoint, notes} = input;
+    boardingPoint, boardingTimeMs, dropOffPoint, notes,
+    notificationChannel} = input;
+  const channel = notificationChannel ?? "sms";
   const db = getFirestore();
   const tripRef = db.collection("trips").doc(tripId);
   const bookingRef = tripRef.collection("bookings").doc(requestId);
@@ -36,7 +38,8 @@ export const bookSeats = onCall({
     ...(boardingPoint ? {boardingPoint} : {}),
     ...(boardingTimeMs !== undefined ? {boardingTimeMs} : {}),
     ...(dropOffPoint ? {dropOffPoint} : {}),
-    ...(notes ? {notes} : {})});
+    ...(notes ? {notes} : {}),
+    ...(channel !== "sms" ? {notificationChannel: channel} : {})});
   return db.runTransaction(async (tx) => {
     const staff = await requirePermission(tx, db, uid, "createBookings");
     const existing = await tx.get(bookingRef);
@@ -50,7 +53,8 @@ export const bookSeats = onCall({
           "This booking was cancelled. Refresh before making a new booking.");
       }
       return {bookingId: requestId, totalMinor: existing.get("totalMinor"),
-        alreadyBooked: true};
+        alreadyBooked: true,
+        notificationChannel: existing.get("notificationChannel") ?? "sms"};
     }
     const trip = (await tx.get(tripRef)).data();
     if (!trip || trip.status !== "open" || !belongsHere(trip) ||
@@ -82,8 +86,10 @@ export const bookSeats = onCall({
         "One or more selected seats are already booked. Reload the seat map.");
     }
     const totalMinor = trip.fareMinor * seats.length;
-    // One confirmation text message for the whole booking (all seats).
-    const sms = await prepareMessage(tx, db, tripId, requestId, "confirmed");
+    // One confirmation text message for the whole booking (all seats) when
+    // Normal SMS or Both is chosen. WhatsApp-only skips queuing an SMS credit.
+    const sms = channel === "whatsapp" ? null :
+      await prepareMessage(tx, db, tripId, requestId, "confirmed");
     const now = FieldValue.serverTimestamp();
     // Every seat is read above and created in the SAME transaction.
     // Concurrent bookings contend on the same deterministic seat documents.
@@ -96,6 +102,7 @@ export const bookSeats = onCall({
         {boardingTimeAt: Timestamp.fromMillis(boardingTimeMs)} : {}),
       ...(dropOffPoint ? {dropOffPoint} : {}),
       ...(notes ? {notes} : {}),
+      ...(channel !== "sms" ? {notificationChannel: channel} : {}),
       createdBy: uid, createdAt: now, testOnly: demoData(), fingerprint,
       ...bookingSearchFields(requestId, passengerName, phone,
         trip.departureAt, trip.departureAt.toMillis()),
@@ -113,15 +120,19 @@ export const bookSeats = onCall({
       fareMinor: trip.fareMinor,
       ...(boardingPoint ? {boardingPoint} : {}),
       ...(dropOffPoint ? {dropOffPoint} : {}),
+      ...(channel !== "sms" ? {notificationChannel: channel} : {}),
     });
-    sms.queue({kind: "booking_confirmed", eventId: "created", phone,
-      actorUid: uid, staff, departureMs: trip.departureAt.toMillis(),
-      text: confirmedText({company: sms.company, ref: shortRef(requestId),
-        routeName: String(trip.route?.name ?? ""),
-        departureMs: trip.departureAt.toMillis(), seats,
-        boardingPoint, boardingTimeMs, dropOffPoint,
-        totalMinor, paidMinor: 0, bookingsPhone: sms.phone,
-        link: sms.link})});
-    return {bookingId: requestId, totalMinor, alreadyBooked: false};
+    if (sms) {
+      sms.queue({kind: "booking_confirmed", eventId: "created", phone,
+        actorUid: uid, staff, departureMs: trip.departureAt.toMillis(),
+        text: confirmedText({
+          ...tripSmsDetails(trip),
+          company: sms.company, ref: shortRef(requestId),
+          seats, boardingPoint, boardingTimeMs, dropOffPoint,
+          totalMinor, paidMinor: 0, bookingsPhone: sms.phone, link: sms.link,
+        })});
+    }
+    return {bookingId: requestId, totalMinor, alreadyBooked: false,
+      notificationChannel: channel};
   });
 });

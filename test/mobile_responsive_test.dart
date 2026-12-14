@@ -172,5 +172,64 @@ void main() {
       ),
     );
   });
+
+  testWidgets('Floating bottom bar with heightFactor 1 stays anchored at bottom',
+      (tester) async {
+    await _pumpPhone(
+      tester,
+      size: const Size(360, 780),
+      textScale: 1.0,
+      child: Scaffold(
+        extendBody: true,
+        body: const SizedBox.expand(),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Center(
+              heightFactor: 1,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: const Text('FloatingDock'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final rect = tester.getRect(find.text('FloatingDock'));
+    expect(rect.center.dy, greaterThan(780 * 0.85));
+  });
+
+  testWidgets(
+      'ChoiceChip, FilterChip, and ActionChip render dark visible ink labels when unselected',
+      (tester) async {
+    await _pumpPhone(
+      tester,
+      size: const Size(360, 780),
+      textScale: 1.0,
+      child: Scaffold(
+        body: Wrap(
+          spacing: 8,
+          children: [
+            ChoiceChip(label: const Text('All'), selected: false, onSelected: (_) {}),
+            ChoiceChip(label: const Text('Queued'), selected: true, onSelected: (_) {}),
+            FilterChip(label: const Text('Inactive'), selected: false, onSelected: (_) {}),
+            ActionChip(label: const Text('Date range'), onPressed: () {}),
+          ],
+        ),
+      ),
+    );
+    final chipTheme = anrTheme().chipTheme;
+    expect(chipTheme.labelStyle?.color, AnrColors.ink);
+    expect(chipTheme.secondaryLabelStyle?.color, AnrColors.navy);
+    for (final text in ['All', 'Queued', 'Inactive', 'Date range']) {
+      final ctx = tester.element(find.text(text));
+      final style = DefaultTextStyle.of(ctx).style;
+      expect(style.color, isNotNull);
+      expect(style.color, isNot(Colors.white));
+      expect(style.color!.a, greaterThan(0.9));
+    }
+  });
 }
 

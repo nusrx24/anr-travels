@@ -22,7 +22,19 @@ class CashLine {
 
   /// Net collected = received − returned. Cash flow, not profit.
   int get net => _i(m['netMinor']);
-  bool get isEmpty => payments == 0 && refunds == 0;
+
+  /// Total non-voided trip expenses recorded on this day (crew + operating).
+  int get expenses => _i(m['expensesMinor']);
+  int get crewExpenses => _i(m['crewExpensesMinor']);
+  int get otherExpenses => _i(m['otherExpensesMinor']);
+  int get expensesCount => _i(m['expensesCount']);
+
+  /// Net profit = net collected − recorded expenses.
+  int get netProfit => m.containsKey('netProfitMinor')
+      ? _i(m['netProfitMinor'])
+      : net - expenses;
+
+  bool get isEmpty => payments == 0 && refunds == 0 && expensesCount == 0;
   String get day => '${m['day'] ?? ''}';
 }
 
@@ -59,6 +71,20 @@ class TripRow {
   int get received => _i(m['receivedMinor']);
   int get refundsReturned => _i(m['refundsReturnedMinor']);
   int get refundLiability => _i(m['refundLiabilityMinor']);
+  int get driverSpend => _i(m['driverSpendMinor']);
+  int get conductorSpend => _i(m['conductorSpendMinor']);
+  int get crewSpend => _i(m['crewSpendMinor']);
+  int get otherExpense => _i(m['otherExpenseMinor']);
+  int get totalExpense => _i(m['totalExpenseMinor']);
+  int get netCollected => m.containsKey('netCollectedMinor')
+      ? _i(m['netCollectedMinor'])
+      : received - refundsReturned;
+  int get netProfit => m.containsKey('netProfitMinor')
+      ? _i(m['netProfitMinor'])
+      : netCollected - totalExpense;
+  int get projectedProfit => m.containsKey('projectedProfitMinor')
+      ? _i(m['projectedProfitMinor'])
+      : activeValue - totalExpense;
 }
 
 class TripReport {

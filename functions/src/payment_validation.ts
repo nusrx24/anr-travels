@@ -1,3 +1,5 @@
+import type {NotificationChannel} from "./sms_text";
+
 export type PaymentInput = {
   tripId: string;
   bookingId: string;
@@ -7,6 +9,8 @@ export type PaymentInput = {
   reference: string;
   /** Staff used "Full balance": the amount must still be the exact balance. */
   fullBalance: boolean;
+  /** Optional channel ("sms" default, "whatsapp", or "both"). */
+  notificationChannel?: NotificationChannel;
 };
 
 /**
@@ -40,12 +44,20 @@ export function validatePayment(input: unknown): PaymentInput {
   if (d.fullBalance !== undefined && typeof d.fullBalance !== "boolean") {
     throw new Error("Invalid payment.");
   }
+  const rawCh = d.notificationChannel;
+  if (rawCh !== undefined && rawCh !== null &&
+      rawCh !== "sms" && rawCh !== "whatsapp" && rawCh !== "both") {
+    throw new Error(
+      "Choose a valid notification method (SMS, WhatsApp, or both).");
+  }
+  const ch = (rawCh ?? "sms") as NotificationChannel;
   return {
     tripId: d.tripId, bookingId: d.bookingId,
     amountMinor: Number(d.amountMinor),
     expectedPaidMinor: Number(d.expectedPaidMinor),
     method: d.method, reference: d.reference.trim(),
     fullBalance: d.fullBalance === true,
+    ...(ch !== "sms" ? {notificationChannel: ch} : {}),
   };
 }
 

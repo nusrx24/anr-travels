@@ -3,9 +3,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'common/anr_theme.dart';
+import 'common/format.dart';
+import 'fleet/bus_crew_widgets.dart';
 import 'fleet/maintenance_screen.dart';
 import 'seat_layout_screen.dart';
 import 'staff/staff_access.dart';
+
+export 'fleet/bus_crew_widgets.dart' show BusCrewMember, BusCrewAssignment;
 
 class BusProfile {
   const BusProfile({
@@ -13,12 +17,16 @@ class BusProfile {
     required this.name,
     required this.isAc,
     required this.seatCount,
+    this.driver = const BusCrewMember(),
+    this.conductor = const BusCrewMember(),
   });
 
   final String registration;
   final String name;
   final bool isAc;
   final int seatCount;
+  final BusCrewMember driver;
+  final BusCrewMember conductor;
 }
 
 class _DraftSummary {
@@ -97,6 +105,14 @@ class _BusesScreenState extends State<BusesScreen> {
           name: data['name'] as String,
           isAc: data['isAc'] as bool,
           seatCount: data['seatCount'] as int,
+          driver: BusCrewMember(
+            name: (data['driverName'] as String? ?? '').trim(),
+            phone: (data['driverPhone'] as String? ?? '').trim(),
+          ),
+          conductor: BusCrewMember(
+            name: (data['conductorName'] as String? ?? '').trim(),
+            phone: (data['conductorPhone'] as String? ?? '').trim(),
+          ),
         );
       }).toList();
 
@@ -152,7 +168,25 @@ class _BusesScreenState extends State<BusesScreen> {
     }
   }
 
-  Future<void> addBus() async {
+  Map<String, dynamic> _crewFields(BusProfile bus) => {
+        'driverName': bus.driver.name.trim(),
+        'driverPhone': crewPhoneToSave(bus.driver.phone),
+        'conductorName': bus.conductor.name.trim(),
+        'conductorPhone': crewPhoneToSave(bus.conductor.phone),
+      };
+
+  Future<void> addBus() => _openBusForm();
+
+  Future<void> editBus(BusProfile bus) => _openBusForm(existing: bus);
+
+  Future<void> _copyCrewPhone(String role, String phone) async {
+    final display = formatLocalSriLankanPhone(phone);
+    if (display.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: display));
+    showMessage('$role phone copied: $display');
+  }
+
+  Future<void> _openBusForm({BusProfile? existing}) async {
     if (loading || saving || loadError != null) return;
 
     setState(() => saving = true);
@@ -163,6 +197,7 @@ class _BusesScreenState extends State<BusesScreen> {
           builder: (_) => AddBusScreen(
             existingRegistrations:
                 widget.buses.map((bus) => bus.registration).toList(),
+            initialBus: existing,
           ),
         ),
       );
@@ -179,27 +214,44 @@ class _BusesScreenState extends State<BusesScreen> {
           FirebaseFirestore.instance.collection('buses').doc(busId);
 
       await FirebaseFirestore.instance.runTransaction((transaction) async {
-        final existing = await transaction.get(reference);
+        final snap = await transaction.get(reference);
 
-        if (existing.exists) {
-          throw StateError(
-            'This registration already exists. Refresh the list.',
-          );
+        if (existing == null) {
+          if (snap.exists) {
+            throw StateError(
+              'This registration already exists. Refresh the list.',
+            );
+          }
+          transaction.set(reference, {
+            'registration': bus.registration.trim().toUpperCase(),
+            'name': bus.name.trim(),
+            'isAc': bus.isAc,
+            'seatCount': bus.seatCount,
+            ..._crewFields(bus),
+            'createdBy': user.uid,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+        } else {
+          if (!snap.exists) {
+            throw StateError(
+              'This coach record no longer exists. Refresh the list.',
+            );
+          }
+          transaction.update(reference, {
+            'name': bus.name.trim(),
+            'isAc': bus.isAc,
+            ..._crewFields(bus),
+            'updatedBy': user.uid,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
         }
-
-        transaction.set(reference, {
-          'registration': bus.registration.trim().toUpperCase(),
-          'name': bus.name.trim(),
-          'isAc': bus.isAc,
-          'seatCount': bus.seatCount,
-          'createdBy': user.uid,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
       });
 
       if (!mounted) return;
       selectedBusId = busId;
-      showMessage('Bus saved to the fleet.');
+      showMessage(existing == null
+          ? 'Bus and crew profiles saved to the fleet.'
+          : 'Coach and crew profiles updated.');
       await loadBuses();
     } on StateError catch (error) {
       showMessage(error.message);
@@ -281,6 +333,10 @@ class _BusesScreenState extends State<BusesScreen> {
                       bus: bus,
                       draft: draft,
                       canManage: canManage,
+                      onEditBus: () {
+                        Navigator.of(sheetCtx).pop();
+                        editBus(bus);
+                      },
                       onEditLayout: () {
                         Navigator.of(sheetCtx).pop();
                         _openLayoutEditor(bus);
@@ -289,6 +345,7 @@ class _BusesScreenState extends State<BusesScreen> {
                         Navigator.of(sheetCtx).pop();
                         _openMaintenance(bus);
                       },
+                      onCopyPhone: _copyCrewPhone,
                     ),
                   ],
                 ),
@@ -307,7 +364,9 @@ class _BusesScreenState extends State<BusesScreen> {
       if (filter == _FleetFilter.nonAc && bus.isAc) return false;
       if (q.isEmpty) return true;
       return bus.name.toLowerCase().contains(q) ||
-          bus.registration.toLowerCase().contains(q);
+          bus.registration.toLowerCase().contains(q) ||
+          bus.driver.matchesQuery(q) ||
+          bus.conductor.matchesQuery(q);
     }).toList();
   }
 
@@ -538,7 +597,7 @@ class _BusesScreenState extends State<BusesScreen> {
                         controller: searchController,
                         onChanged: (v) => setState(() => query = v),
                         decoration: InputDecoration(
-                          hintText: 'Search coach name or registration…',
+                          hintText: 'Search bus, reg, driver or conductor…',
                           prefixIcon: const Icon(Icons.search_rounded),
                           suffixIcon: query.isNotEmpty
                               ? IconButton(
@@ -666,6 +725,9 @@ class _BusesScreenState extends State<BusesScreen> {
                                     onTap: () => setState(() =>
                                         selectedBusId =
                                             busDocId(bus.registration)),
+                                    onEditCrew: canManage
+                                        ? () => editBus(bus)
+                                        : null,
                                     onMaintenance: () => _openMaintenance(bus),
                                   ),
                                 ),
@@ -683,10 +745,12 @@ class _BusesScreenState extends State<BusesScreen> {
                                 draft: draftsByBusId[
                                     busDocId(selectedBus.registration)],
                                 canManage: canManage,
+                                onEditBus: () => editBus(selectedBus),
                                 onEditLayout: () =>
                                     _openLayoutEditor(selectedBus),
                                 onMaintenance: () =>
                                     _openMaintenance(selectedBus),
+                                onCopyPhone: _copyCrewPhone,
                               ),
                       ),
                     ],
@@ -707,6 +771,8 @@ class _BusesScreenState extends State<BusesScreen> {
                                   selectedBusId = busDocId(bus.registration));
                               openMobileInspector(bus, canManage);
                             },
+                            onEditCrew:
+                                canManage ? () => editBus(bus) : null,
                             onMaintenance: () => _openMaintenance(bus),
                           ),
                         ),
@@ -828,12 +894,13 @@ class _FleetStatTile extends StatelessWidget {
                 Expanded(
                   child: Text(
                     eyebrow,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 0.8,
+                      letterSpacing: 0.45,
+                      height: 1.15,
                       color: AnrColors.ocean,
                     ),
                   ),
@@ -877,6 +944,7 @@ class _FleetBusCard extends StatelessWidget {
     required this.selected,
     required this.onTap,
     required this.onMaintenance,
+    this.onEditCrew,
   });
 
   final BusProfile bus;
@@ -884,6 +952,7 @@ class _FleetBusCard extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback onMaintenance;
+  final VoidCallback? onEditCrew;
 
   @override
   Widget build(BuildContext context) {
@@ -992,7 +1061,27 @@ class _FleetBusCard extends StatelessWidget {
                       color: AnrColors.faint),
                 ],
               ),
-              const SizedBox(height: 11),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  CrewBadgePill(
+                    icon: Icons.drive_eta_outlined,
+                    role: 'Driver',
+                    member: bus.driver,
+                    missingLabel: 'No driver assigned',
+                  ),
+                  CrewBadgePill(
+                    icon: Icons.support_agent_rounded,
+                    role: 'Conductor',
+                    member: bus.conductor,
+                    missingLabel: 'No conductor assigned',
+                    warnIfMissingPhone: true,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
@@ -1019,18 +1108,38 @@ class _FleetBusCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      minimumSize: const Size(0, 32),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: onMaintenance,
-                    icon: const Icon(Icons.build_outlined, size: 15),
-                    label: const Text(
-                      'Maintenance',
-                      style: TextStyle(fontSize: 12),
-                    ),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      if (onEditCrew != null)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: onEditCrew,
+                          icon: const Icon(Icons.badge_outlined, size: 15),
+                          label: const Text(
+                            'Crew',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          minimumSize: const Size(0, 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: onMaintenance,
+                        icon: const Icon(Icons.build_outlined, size: 15),
+                        label: const Text(
+                          'Maintenance',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1047,15 +1156,19 @@ class _BusInspectorPane extends StatelessWidget {
     required this.bus,
     required this.draft,
     required this.canManage,
+    required this.onEditBus,
     required this.onEditLayout,
     required this.onMaintenance,
+    required this.onCopyPhone,
   });
 
   final BusProfile bus;
   final _DraftSummary? draft;
   final bool canManage;
+  final VoidCallback onEditBus;
   final VoidCallback onEditLayout;
   final VoidCallback onMaintenance;
+  final void Function(String role, String phone) onCopyPhone;
 
   @override
   Widget build(BuildContext context) {
@@ -1190,7 +1303,7 @@ class _BusInspectorPane extends StatelessWidget {
                       spacing: 10,
                       runSpacing: 10,
                       children: [
-                        if (canManage)
+                        if (canManage) ...[
                           FilledButton.icon(
                             style: FilledButton.styleFrom(
                               backgroundColor: const Color(0xFFBAE6FD),
@@ -1206,6 +1319,19 @@ class _BusInspectorPane extends StatelessWidget {
                                   : 'Configure seat layout',
                             ),
                           ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: const Color(0x1EFFFFFF),
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Color(0x557DD3FC)),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                            ),
+                            onPressed: onEditBus,
+                            icon: const Icon(Icons.edit_outlined, size: 17),
+                            label: const Text('Edit coach & crew'),
+                          ),
+                        ],
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             backgroundColor: const Color(0x1EFFFFFF),
@@ -1222,6 +1348,102 @@ class _BusInspectorPane extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Separate Driver & Conductor Crew Profiles
+        CorbelGlassPane(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Crew profiles',
+                          style: TextStyle(
+                            fontSize: 17.5,
+                            fontWeight: FontWeight.w700,
+                            color: AnrColors.navy,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Separate driver and conductor profiles assigned to this coach.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AnrColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (canManage)
+                    TextButton.icon(
+                      onPressed: onEditBus,
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: const Text('Edit crew'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              LayoutBuilder(
+                builder: (_, crewBox) {
+                  final driverCard = _CrewProfileDisplayCard(
+                    role: 'Driver',
+                    icon: Icons.drive_eta_rounded,
+                    tint: AnrColors.tileIce,
+                    member: bus.driver,
+                    emptyHint: 'No driver name or phone recorded yet.',
+                    badgeText: 'CABIN DRIVER',
+                    canManage: canManage,
+                    onEdit: onEditBus,
+                    onCopy: bus.driver.phone.isEmpty
+                        ? null
+                        : () => onCopyPhone('Driver', bus.driver.phone),
+                  );
+                  final conductorCard = _CrewProfileDisplayCard(
+                    role: 'Conductor',
+                    icon: Icons.support_agent_rounded,
+                    tint: AnrColors.tileSky,
+                    member: bus.conductor,
+                    emptyHint:
+                        'Add conductor phone to show Conductor No in booking SMS.',
+                    badgeText: 'SMS CONDUCTOR NO',
+                    canManage: canManage,
+                    onEdit: onEditBus,
+                    onCopy: bus.conductor.phone.isEmpty
+                        ? null
+                        : () => onCopyPhone('Conductor', bus.conductor.phone),
+                  );
+                  if (crewBox.maxWidth < 520) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        driverCard,
+                        const SizedBox(height: 10),
+                        conductorCard,
+                      ],
+                    );
+                  }
+                  return IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: driverCard),
+                        const SizedBox(width: 12),
+                        Expanded(child: conductorCard),
+                      ],
+                    ),
+                  );
+                },
               ),
             ],
           ),
@@ -1472,14 +1694,16 @@ class _MiniCoachDeck extends StatelessWidget {
   }
 }
 
-/// Interactive Coach Onboarding Studio for adding a new bus.
+/// Interactive Coach & Crew Studio for registering or editing a bus.
 class AddBusScreen extends StatefulWidget {
   const AddBusScreen({
     super.key,
     required this.existingRegistrations,
+    this.initialBus,
   });
 
   final List<String> existingRegistrations;
+  final BusProfile? initialBus;
 
   @override
   State<AddBusScreen> createState() => _AddBusScreenState();
@@ -1490,18 +1714,55 @@ class _AddBusScreenState extends State<AddBusScreen> {
   final registrationController = TextEditingController();
   final nameController = TextEditingController();
   final seatsController = TextEditingController();
+  final driverNameController = TextEditingController();
+  final driverPhoneController = TextEditingController();
+  final conductorNameController = TextEditingController();
+  final conductorPhoneController = TextEditingController();
 
   bool isAc = true;
   bool submitted = false;
 
+  bool get isEditing => widget.initialBus != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final b = widget.initialBus;
+    if (b != null) {
+      registrationController.text = b.registration;
+      nameController.text = b.name;
+      seatsController.text = '${b.seatCount}';
+      isAc = b.isAc;
+      driverNameController.text = b.driver.name;
+      driverPhoneController.text = b.driver.displayPhone;
+      conductorNameController.text = b.conductor.name;
+      conductorPhoneController.text = b.conductor.displayPhone;
+    }
+    loadActiveCrewProfiles().then((list) {
+      if (mounted) setState(() => savedProfiles = list);
+    });
+  }
+
+  List<CrewProfileOption> savedProfiles = const [];
+
   String normalizeRegistration(String value) =>
       value.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+
+  String _normalizedPhoneOrEmpty(TextEditingController controller) {
+    final trimmed = controller.text.trim();
+    if (trimmed.isEmpty) return '';
+    return normalizeSriLankanPhone(trimmed) ?? trimmed;
+  }
 
   @override
   void dispose() {
     registrationController.dispose();
     nameController.dispose();
     seatsController.dispose();
+    driverNameController.dispose();
+    driverPhoneController.dispose();
+    conductorNameController.dispose();
+    conductorPhoneController.dispose();
     super.dispose();
   }
 
@@ -1514,6 +1775,14 @@ class _AddBusScreenState extends State<AddBusScreen> {
         name: nameController.text.trim(),
         isAc: isAc,
         seatCount: int.parse(seatsController.text.trim()),
+        driver: BusCrewMember(
+          name: driverNameController.text.trim(),
+          phone: _normalizedPhoneOrEmpty(driverPhoneController),
+        ),
+        conductor: BusCrewMember(
+          name: conductorNameController.text.trim(),
+          phone: _normalizedPhoneOrEmpty(conductorPhoneController),
+        ),
       ),
     );
   }
@@ -1527,13 +1796,21 @@ class _AddBusScreenState extends State<AddBusScreen> {
         ? 'ANR Coach Name'
         : nameController.text.trim();
     final previewSeats = int.tryParse(seatsController.text.trim());
+    final previewDriver = BusCrewMember(
+      name: driverNameController.text.trim(),
+      phone: driverPhoneController.text.trim(),
+    );
+    final previewConductor = BusCrewMember(
+      name: conductorNameController.text.trim(),
+      phone: conductorPhoneController.text.trim(),
+    );
 
     return CorbelBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
-          title: const BarTitle('Register New Coach'),
+          title: BarTitle(isEditing ? 'Edit Coach & Crew' : 'Register New Coach'),
         ),
         body: Center(
           child: ConstrainedBox(
@@ -1570,15 +1847,21 @@ class _AddBusScreenState extends State<AddBusScreen> {
                         const SizedBox(height: 22),
                         TextFormField(
                           controller: registrationController,
+                          enabled: !isEditing,
+                          readOnly: isEditing,
                           maxLength: 40,
                           textCapitalization: TextCapitalization.characters,
                           onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'Registration number',
                             hintText: 'e.g. NB-3993 or EP-5226',
-                            prefixIcon: Icon(Icons.pin_outlined),
+                            helperText: isEditing
+                                ? 'Registration stays fixed once added'
+                                : null,
+                            prefixIcon: const Icon(Icons.pin_outlined),
                           ),
                           validator: (value) {
+                            if (isEditing) return null;
                             final text = (value ?? '').trim();
                             final normalized = normalizeRegistration(text);
                             if (normalized.isEmpty) {
@@ -1620,18 +1903,22 @@ class _AddBusScreenState extends State<AddBusScreen> {
                         const SizedBox(height: 14),
                         TextFormField(
                           controller: seatsController,
+                          enabled: !isEditing,
+                          readOnly: isEditing,
                           keyboardType: TextInputType.number,
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,
                           ],
                           onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'Passenger seat count',
-                            helperText:
-                                'Total passenger seats (exclude the driver seat)',
-                            prefixIcon: Icon(Icons.event_seat_outlined),
+                            helperText: isEditing
+                                ? 'Seat capacity stays fixed to protect saved layouts'
+                                : 'Total passenger seats (exclude the driver seat)',
+                            prefixIcon: const Icon(Icons.event_seat_outlined),
                           ),
                           validator: (value) {
+                            if (isEditing) return null;
                             final count = int.tryParse((value ?? '').trim());
                             if (count == null || count < 1 || count > 100) {
                               return 'Enter a seat count between 1 and 100';
@@ -1639,30 +1926,32 @@ class _AddBusScreenState extends State<AddBusScreen> {
                             return null;
                           },
                         ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            const Text(
-                              'Quick presets:',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AnrColors.muted,
+                        if (!isEditing) ...[
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Text(
+                                'Quick presets:',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AnrColors.muted,
+                                ),
                               ),
-                            ),
-                            for (final n in [40, 45, 49, 54])
-                              ChoiceChip(
-                                label: Text('$n seats'),
-                                selected: previewSeats == n,
-                                onSelected: (_) => setState(() {
-                                  seatsController.text = '$n';
-                                }),
-                              ),
-                          ],
-                        ),
+                              for (final n in [40, 45, 49, 54])
+                                ChoiceChip(
+                                  label: Text('$n seats'),
+                                  selected: previewSeats == n,
+                                  onSelected: (_) => setState(() {
+                                    seatsController.text = '$n';
+                                  }),
+                                ),
+                            ],
+                          ),
+                        ],
                         const SizedBox(height: 18),
                         const Text(
                           'Coach climate category',
@@ -1708,6 +1997,42 @@ class _AddBusScreenState extends State<AddBusScreen> {
                             );
                           },
                         ),
+                        const SizedBox(height: 20),
+                        CrewFormSection(
+                          title: 'Driver profile',
+                          subtitle:
+                              'Assigned coach driver details for staff & dispatch.',
+                          icon: Icons.drive_eta_rounded,
+                          tint: AnrColors.tileIce,
+                          nameLabel: 'Driver name',
+                          nameHint: 'e.g. M. Kamal',
+                          phoneLabel: 'Driver phone number',
+                          phoneHint: 'e.g. 0771234567',
+                          nameController: driverNameController,
+                          phoneController: driverPhoneController,
+                          savedProfiles: savedProfiles
+                              .where((p) => p.role == 'driver')
+                              .toList(),
+                          onChanged: () => setState(() {}),
+                        ),
+                        const SizedBox(height: 14),
+                        CrewFormSection(
+                          title: 'Conductor profile',
+                          subtitle:
+                              'Shown to passengers as Conductor No on confirmation SMS & ticket page.',
+                          icon: Icons.support_agent_rounded,
+                          tint: AnrColors.tileSky,
+                          nameLabel: 'Conductor name',
+                          nameHint: 'e.g. A. Jiffry',
+                          phoneLabel: 'Conductor number',
+                          phoneHint: 'e.g. 0778775252',
+                          nameController: conductorNameController,
+                          phoneController: conductorPhoneController,
+                          savedProfiles: savedProfiles
+                              .where((p) => p.role == 'conductor')
+                              .toList(),
+                          onChanged: () => setState(() {}),
+                        ),
                         const SizedBox(height: 24),
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
@@ -1716,8 +2041,14 @@ class _AddBusScreenState extends State<AddBusScreen> {
                             minimumSize: const Size.fromHeight(50),
                           ),
                           onPressed: saveBus,
-                          icon: const Icon(Icons.add_rounded),
-                          label: const Text('Add coach to fleet'),
+                          icon: Icon(
+                            isEditing ? Icons.check_rounded : Icons.add_rounded,
+                          ),
+                          label: Text(
+                            isEditing
+                                ? 'Save coach & crew'
+                                : 'Add coach to fleet',
+                          ),
                         ),
                       ],
                     ),
@@ -1751,52 +2082,58 @@ class _AddBusScreenState extends State<AddBusScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          const Text(
-                            'COACH CARD PREVIEW',
-                            style: TextStyle(
-                              color: AnrColors.tileSky,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.2,
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            const Text(
+                              'COACH CARD PREVIEW',
+                              style: TextStyle(
+                                color: AnrColors.tileSky,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.2,
+                              ),
                             ),
-                          ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0x2838BDF8),
-                              borderRadius: BorderRadius.circular(999),
-                              border:
-                                  Border.all(color: const Color(0x5538BDF8)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  isAc
-                                      ? Icons.ac_unit_rounded
-                                      : Icons.air_rounded,
-                                  size: 13,
-                                  color: AnrColors.tileSky,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  isAc ? 'AC' : 'Non-AC',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0x2838BDF8),
+                                borderRadius: BorderRadius.circular(999),
+                                border:
+                                    Border.all(color: const Color(0x5538BDF8)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    isAc
+                                        ? Icons.ac_unit_rounded
+                                        : Icons.air_rounded,
+                                    size: 13,
+                                    color: AnrColors.tileSky,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    isAc ? 'AC' : 'Non-AC',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 18),
                       Container(
@@ -1839,7 +2176,43 @@ class _AddBusScreenState extends State<AddBusScreen> {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0x1EFFFFFF),
+                          borderRadius: BorderRadius.circular(16),
+                          border:
+                              Border.all(color: const Color(0x337DD3FC)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'CREW PROFILES',
+                              style: TextStyle(
+                                color: AnrColors.tileSky,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.0,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            _PreviewCrewRow(
+                              icon: Icons.drive_eta_rounded,
+                              role: 'Driver',
+                              member: previewDriver,
+                            ),
+                            const SizedBox(height: 6),
+                            _PreviewCrewRow(
+                              icon: Icons.support_agent_rounded,
+                              role: 'Conductor',
+                              member: previewConductor,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
@@ -1986,4 +2359,209 @@ class _ClimateOptionCard extends StatelessWidget {
           ),
         ),
       );
+}
+
+class _CrewProfileDisplayCard extends StatelessWidget {
+  const _CrewProfileDisplayCard({
+    required this.role,
+    required this.icon,
+    required this.tint,
+    required this.member,
+    required this.emptyHint,
+    required this.badgeText,
+    required this.canManage,
+    required this.onEdit,
+    required this.onCopy,
+  });
+
+  final String role;
+  final IconData icon;
+  final Color tint;
+  final BusCrewMember member;
+  final String emptyHint;
+  final String badgeText;
+  final bool canManage;
+  final VoidCallback onEdit;
+  final VoidCallback? onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = member.displayPhone;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: tint.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0x2E1565C0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(icon, size: 17, color: AnrColors.ocean),
+                    ),
+                    const SizedBox(width: 9),
+                    Text(
+                      role,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AnrColors.navy,
+                      ),
+                    ),
+                  ],
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badgeText,
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.6,
+                      color: AnrColors.ocean,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (member.isEmpty)
+            Text(
+              emptyHint,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AnrColors.muted,
+                height: 1.35,
+              ),
+            )
+          else ...[
+            Text(
+              member.name.isNotEmpty ? member.name : 'Name not added',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: member.name.isNotEmpty ? AnrColors.navy : AnrColors.muted,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(Icons.phone_outlined,
+                    size: 15, color: AnrColors.ocean),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    phone.isNotEmpty ? phone : 'No phone number added',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color:
+                          phone.isNotEmpty ? AnrColors.navy : AnrColors.warn,
+                    ),
+                  ),
+                ),
+                if (onCopy != null)
+                  IconButton(
+                    tooltip: 'Copy $role phone',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onCopy,
+                    icon: const Icon(Icons.copy_rounded,
+                        size: 16, color: AnrColors.ocean),
+                  ),
+              ],
+            ),
+          ],
+          if (canManage && member.isEmpty) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 30),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: onEdit,
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: Text('Add $role'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PreviewCrewRow extends StatelessWidget {
+  const _PreviewCrewRow({
+    required this.icon,
+    required this.role,
+    required this.member,
+  });
+
+  final IconData icon;
+  final String role;
+  final BusCrewMember member;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = member.isEmpty
+        ? 'Not assigned yet'
+        : [
+            if (member.name.isNotEmpty) member.name,
+            if (member.phone.isNotEmpty) member.phone,
+          ].join(' · ');
+
+    return Row(
+      children: [
+        Icon(icon, size: 15, color: AnrColors.tileSky),
+        const SizedBox(width: 7),
+        Text(
+          '$role: ',
+          style: const TextStyle(
+            color: AnrColors.tileSky,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: member.isEmpty
+                  ? const Color(0x99FFFFFF)
+                  : const Color(0xEBFFFFFF),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

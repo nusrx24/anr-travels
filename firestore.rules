@@ -25,6 +25,15 @@ service cloud.firestore {
     function canSeeTrips() {
       return can('viewBookings') || can('manageFleet');
     }
+    // Driver/conductor details (buses and trip drafts; the app saves
+    // phones as 0XXXXXXXXX or +94XXXXXXXXX).
+    function validTextField(value, maxLen) {
+      return value is string && value.size() <= maxLen;
+    }
+    function validSriLankanPhoneOrEmpty(value) {
+      return value is string
+        && (value == '' || value.matches('^(0[0-9]{9}|\\+94[0-9]{9})$'));
+    }
     match /staff/{userId} {
       // Everyone can read their own profile (to see their own access);
       // only owners can see other staff. All changes go through functions.
@@ -37,21 +46,50 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /buses/{busId} {
+      function validCrew(d) {
+        return (!('driverName' in d) || validTextField(d.driverName, 100))
+          && (!('driverPhone' in d) || validSriLankanPhoneOrEmpty(d.driverPhone))
+          && (!('conductorName' in d) || validTextField(d.conductorName, 100))
+          && (!('conductorPhone' in d) || validSriLankanPhoneOrEmpty(d.conductorPhone));
+      }
       function validBus() {
         let d = request.resource.data;
+        let allowed = ['registration', 'name', 'isAc', 'seatCount', 'createdBy',
+          'createdAt', 'driverName', 'driverPhone', 'conductorName',
+          'conductorPhone'];
         return d.keys().hasAll(['registration', 'name', 'isAc', 'seatCount', 'createdBy', 'createdAt'])
-          && d.keys().hasOnly(['registration', 'name', 'isAc', 'seatCount', 'createdBy', 'createdAt'])
+          && d.keys().hasOnly(allowed)
           && busId.matches('^[A-Z0-9]+$')
           && d.registration is string && d.registration.size() > 0 && d.registration.size() <= 40
           && d.registration.replace('[^A-Z0-9]', '') == busId
           && d.name is string && d.name.size() > 0 && d.name.size() <= 100
           && d.isAc is bool
           && d.seatCount is int && d.seatCount >= 1 && d.seatCount <= 100
+          && validCrew(d)
           && d.createdBy == request.auth.uid && d.createdAt == request.time;
+      }
+      function validBusUpdate() {
+        let d = request.resource.data;
+        let r = resource.data;
+        let allowed = ['registration', 'name', 'isAc', 'seatCount', 'createdBy',
+          'createdAt', 'driverName', 'driverPhone', 'conductorName',
+          'conductorPhone', 'updatedBy', 'updatedAt'];
+        return d.keys().hasAll(['registration', 'name', 'isAc', 'seatCount',
+            'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+          && d.keys().hasOnly(allowed)
+          && d.registration == r.registration
+          && d.seatCount == r.seatCount
+          && d.createdBy == r.createdBy
+          && d.createdAt == r.createdAt
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+          && d.isAc is bool
+          && validCrew(d)
+          && d.updatedBy == request.auth.uid && d.updatedAt == request.time;
       }
       allow read: if canSeeTrips();
       allow create: if can('manageFleet') && validBus();
-      allow update, delete: if false;
+      allow update: if can('manageFleet') && validBusUpdate();
+      allow delete: if false;
     }
     match /bus_layout_drafts/{busId} {
       function validDraft() {
@@ -131,10 +169,17 @@ service cloud.firestore {
       allow write: if false;
     }
     match /trip_drafts/{tripId} {
+      function validDraftCrewField(d, key, maxLen) {
+        return !(key in d) || (d[key] is string && d[key].size() <= maxLen);
+      }
       function validTripDraft() {
         let d = request.resource.data;
         return d.keys().hasAll(['routeId', 'busId', 'departureAt', 'arrivalAt', 'fareMinor', 'status', 'createdBy', 'createdAt'])
-          && d.keys().hasOnly(['routeId', 'busId', 'departureAt', 'arrivalAt', 'fareMinor', 'status', 'createdBy', 'createdAt'])
+          && d.keys().hasOnly([
+            'routeId', 'busId', 'departureAt', 'arrivalAt', 'fareMinor',
+            'status', 'createdBy', 'createdAt',
+            'driverName', 'driverPhone', 'conductorName', 'conductorPhone'
+          ])
           && d.routeId is string && d.routeId.size() > 0
           && d.busId is string && d.busId.size() > 0
           && exists(/databases/$(database)/documents/routes/$(d.routeId))
@@ -144,6 +189,10 @@ service cloud.firestore {
           && d.arrivalAt > d.departureAt
           && d.fareMinor is int && d.fareMinor > 0 && d.fareMinor <= 100000000
           && d.status == 'draft'
+          && validDraftCrewField(d, 'driverName', 100)
+          && (!('driverPhone' in d) || validSriLankanPhoneOrEmpty(d.driverPhone))
+          && validDraftCrewField(d, 'conductorName', 100)
+          && (!('conductorPhone' in d) || validSriLankanPhoneOrEmpty(d.conductorPhone))
           && d.createdBy == request.auth.uid && d.createdAt == request.time;
       }
       allow read: if canSeeTrips();
@@ -169,6 +218,30 @@ service cloud.firestore {
     }
     match /trips/{tripId}/bookings/{bookingId}/refunds/{refundId} {
       allow read: if can('viewBookings');
+      allow write: if false;
+    }
+    // Reusable Driver & Conductor profiles: readable by fleet/bookings staff;
+    // written only by Cloud Functions (saveCrewMember).
+    match /crew_members/{crewId} {
+      allow read: if canSeeTrips();
+      allow write: if false;
+    }
+    // Per-trip crew attendance and expenses: readable by fleet/report staff;
+    // written only by Cloud Functions.
+    match /trips/{tripId}/crew_attendance/{entryId} {
+      allow read: if can('viewReports') || can('manageFleet');
+      allow write: if false;
+    }
+    match /trips/{tripId}/expenses/{expenseId} {
+      allow read: if can('viewReports') || can('manageFleet');
+      allow write: if false;
+    }
+    match /{path=**}/crew_attendance/{entryId} {
+      allow read: if can('viewReports') || can('manageFleet');
+      allow write: if false;
+    }
+    match /{path=**}/expenses/{expenseId} {
+      allow read: if can('viewReports') || can('manageFleet');
       allow write: if false;
     }
     // Cross-trip booking search (collection-group queries from the Bookings
@@ -207,7 +280,7 @@ service cloud.firestore {
             && d.logoDataUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$')))
           && d.businessName is string && d.businessName.size() >= 1
           && d.businessName.size() <= 100
-          && d.phone is string && d.phone.size() <= 40
+          && d.phone is string && d.phone.size() <= 120
           && d.address is string && d.address.size() <= 200
           && d.footer is string && d.footer.size() <= 300
           && d.updatedBy == request.auth.uid && d.updatedAt == request.time;

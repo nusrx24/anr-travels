@@ -1,3 +1,5 @@
+import type {NotificationChannel} from "./sms_text";
+
 /** Passenger gender per seat: information for staff only. */
 export const SEAT_GENDERS = ["male", "female", "unspecified"] as const;
 export type SeatGender = typeof SEAT_GENDERS[number];
@@ -18,6 +20,8 @@ export type BookingInput = {
   dropOffPoint?: string;
   /** Optional staff-only notes (1..300 chars; never shown to customers). */
   notes?: string;
+  /** Customer message channel ("sms" default, "whatsapp", or "both"). */
+  notificationChannel?: NotificationChannel;
 };
 
 /**
@@ -122,6 +126,13 @@ export function validateBooking(input: unknown): BookingInput {
   const boardingTimeMs = optionalBoardingTime(d.boardingTimeMs);
   const dropOffPoint = optionalText(d.dropOffPoint, 100, "Drop-off stand");
   const notes = optionalText(d.notes, 300, "Notes");
+  const rawCh = d.notificationChannel;
+  if (rawCh !== undefined && rawCh !== null &&
+      rawCh !== "sms" && rawCh !== "whatsapp" && rawCh !== "both") {
+    throw new Error(
+      "Choose a valid notification method (SMS, WhatsApp, or both).");
+  }
+  const ch = (rawCh ?? "sms") as NotificationChannel;
   return {
     tripId: d.tripId,
     requestId: d.requestId,
@@ -133,5 +144,6 @@ export function validateBooking(input: unknown): BookingInput {
     ...(boardingTimeMs !== undefined ? {boardingTimeMs} : {}),
     ...(dropOffPoint ? {dropOffPoint} : {}),
     ...(notes ? {notes} : {}),
+    ...(ch !== "sms" ? {notificationChannel: ch} : {}),
   };
 }

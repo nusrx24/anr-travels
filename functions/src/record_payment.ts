@@ -1,7 +1,7 @@
 import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {shortRef} from "./booking_search";
 import {prepareMessage} from "./sms_queue";
-import {paymentText} from "./sms_text";
+import {paymentText, tripSmsDetails} from "./sms_text";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {validatePayment, paymentTotals} from "./payment_validation";
 import {assertEnabledEnvironment, requirePermission, requireSignedIn}
@@ -38,9 +38,12 @@ export const recordPayment = onCall({
   const paymentRef = bookingRef.collection("payments").doc(paymentId);
   // "Full balance" is part of the request only when used, so payments
   // saved before it existed still match their retries.
-  const {fullBalance, ...details} = input;
+  const channel = input.notificationChannel ?? "sms";
+  const {fullBalance, notificationChannel, ...details} = input;
   const fingerprint = JSON.stringify({uid, ...details,
-    ...(fullBalance ? {fullBalance} : {})});
+    ...(fullBalance ? {fullBalance} : {}),
+    ...(notificationChannel && channel !== "sms" ?
+      {notificationChannel} : {})});
   return db.runTransaction(async (tx) => {
     const staff = await requirePermission(tx, db, uid, "recordPayments");
     const previous = await tx.get(paymentRef);
@@ -50,7 +53,7 @@ export const recordPayment = onCall({
           "A payment was already recorded from this balance. " +
           "Refresh and check history before recording another.");
       }
-      return {paymentId, alreadyRecorded: true};
+      return {paymentId, alreadyRecorded: true, notificationChannel: channel};
     }
     const trip = (await tx.get(tripRef)).data();
     const booking = (await tx.get(bookingRef)).data();
@@ -74,9 +77,11 @@ export const recordPayment = onCall({
         amountMinor: Number(p.get("amountMinor") ?? 0),
         method: String(p.get("method") ?? "")}))
         .sort((a, b) => b.atMs - a.atMs).slice(0, 3) : [];
-    // One "payment received" SMS per payment receipt (receipt ID = key).
-    const sms = await prepareMessage(tx, db, input.tripId, input.bookingId,
-      "payment_" + paymentId);
+    // One "payment received" SMS per payment receipt (receipt ID = key) unless
+    // staff chose WhatsApp-only.
+    const sms = channel === "whatsapp" ? null :
+      await prepareMessage(tx, db, input.tripId, input.bookingId,
+        "payment_" + paymentId);
     const now = FieldValue.serverTimestamp();
     tx.create(paymentRef, {
       amountMinor: input.amountMinor, method: input.method,
@@ -98,26 +103,23 @@ export const recordPayment = onCall({
       paidMinorBefore: input.expectedPaidMinor,
       paidMinorAfter: totals.paidMinor, balanceMinorAfter: totals.balanceMinor,
       paymentStatusAfter: totals.paymentStatus,
+      ...(channel !== "sms" ? {notificationChannel: channel} : {}),
     });
     // Figures as at THIS payment; later changes never rewrite them.
-    sms.queue({kind: "payment_received", eventId: paymentId, paymentId,
-      phone: booking.phone, actorUid: uid, staff, departureMs: null,
-      text: paymentText({company: sms.company,
-        ref: shortRef(input.bookingId),
-        routeName: String(trip.route?.name ?? ""),
-        departureMs: trip.departureAt instanceof Timestamp ?
-          trip.departureAt.toMillis() : null,
-        seats: Array.isArray(booking.seats) ? booking.seats : [],
-        boardingPoint: typeof booking.boardingPoint === "string" ?
-          booking.boardingPoint : null,
-        boardingTimeMs: booking.boardingTimeAt instanceof Timestamp ?
-          booking.boardingTimeAt.toMillis() : null,
-        dropOffPoint: typeof booking.dropOffPoint === "string" ?
-          booking.dropOffPoint : null,
-        amountMinor: input.amountMinor, method: input.method,
-        receivedAtMs: Date.now(), totalMinor: Number(booking.totalMinor),
-        totalReceivedMinor: totals.paidMinor, earlier,
-        bookingsPhone: sms.phone, link: sms.link})});
-    return {paymentId, alreadyRecorded: false};
+    if (sms) {
+      sms.queue({kind: "payment_received", eventId: paymentId, paymentId,
+        phone: booking.phone, actorUid: uid, staff, departureMs: null,
+        text: paymentText({
+          ...tripSmsDetails(trip, booking),
+          company: sms.company,
+          ref: shortRef(input.bookingId),
+          seats: Array.isArray(booking.seats) ? booking.seats : [],
+          amountMinor: input.amountMinor, method: input.method,
+          receivedAtMs: Date.now(), totalMinor: Number(booking.totalMinor),
+          totalReceivedMinor: totals.paidMinor, earlier,
+          bookingsPhone: sms.phone, link: sms.link,
+        })});
+    }
+    return {paymentId, alreadyRecorded: false, notificationChannel: channel};
   });
 });

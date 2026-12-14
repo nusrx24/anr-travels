@@ -24,6 +24,15 @@ const suffix = Date.now().toString(36);
 let server;
 let base;
 before(async () => {
+  // Drain queued outbox items left behind by earlier test suites in this
+  // shared emulator process so this suite's single /sweep tests srv1 directly.
+  const stale = await db.collection('message_outbox')
+    .where('status', '==', 'queued').get();
+  if (!stale.empty) {
+    const batch = db.batch();
+    stale.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
   server = appServer({origins: [ORIGIN], sweepToken: SWEEP});
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;

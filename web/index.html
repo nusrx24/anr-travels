@@ -32,9 +32,68 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>ANR Travels</title>
+  <meta name="theme-color" content="#0A2240">
   <link rel="manifest" href="manifest.json">
+  <!-- Branded loading screen: shown at once while the app downloads (a few
+       seconds on mobile data the first time), removed on the app's first
+       frame. Plain HTML/CSS, no extra downloads. -->
+  <style>
+    html, body { margin: 0; height: 100%; background: #E7EFF9; }
+    #anr-splash {
+      position: fixed; inset: 0; z-index: 9999;
+      display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(160deg, #BFDBFE 0%, #E7EFF9 55%, #D6EAFF 100%);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      transition: opacity .35s ease;
+    }
+    #anr-splash.done { opacity: 0; pointer-events: none; }
+    #anr-splash .card {
+      display: flex; flex-direction: column; align-items: center;
+      padding: 32px 36px 28px; border-radius: 28px;
+      background: rgba(250, 253, 254, .78);
+      box-shadow: 0 18px 50px rgba(10, 34, 64, .14);
+    }
+    #anr-splash img {
+      width: 92px; height: 92px; border-radius: 24px;
+      box-shadow: 0 8px 22px rgba(10, 34, 64, .22);
+    }
+    #anr-splash h1 {
+      margin: 18px 0 4px; color: #0A2240; font-size: 22px;
+      letter-spacing: .16em; font-weight: 800;
+    }
+    #anr-splash p { margin: 0; color: #425973; font-size: 13.5px; }
+    #anr-splash .bar {
+      position: relative; overflow: hidden; width: 168px; height: 4px;
+      margin-top: 22px; border-radius: 4px; background: #D6EAFF;
+    }
+    #anr-splash .bar::after {
+      content: ""; position: absolute; top: 0; left: -40%; width: 40%;
+      height: 100%; border-radius: 4px; background: #1565C0;
+      animation: anr-load 1.15s ease-in-out infinite;
+    }
+    @keyframes anr-load { to { left: 100%; } }
+    @media (prefers-reduced-motion: reduce) {
+      #anr-splash .bar::after { animation: none; left: 30%; }
+    }
+  </style>
 </head>
 <body>
+  <div id="anr-splash" role="status" aria-label="Loading ANR Travels">
+    <div class="card">
+      <img src="icons/Icon-192.png" alt="">
+      <h1>ANR TRAVELS</h1>
+      <p>Eravur · Staff Operations Desk</p>
+      <div class="bar"></div>
+    </div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var s = document.getElementById('anr-splash');
+      if (!s) return;
+      s.classList.add('done');
+      setTimeout(function () { s.remove(); }, 400);
+    });
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

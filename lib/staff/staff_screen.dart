@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../common/anr_theme.dart';
 import '../common/format.dart';
 import 'set_password_screen.dart';
 import 'staff_access.dart';
@@ -20,51 +21,95 @@ class StaffScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final access = StaffAccess.of(context);
     if (!access.isOwner) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Staff & Permissions')),
-        body: const Center(child: Text('Only the owner can manage staff.')),
+      return CorbelBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            title: const BarTitle('Staff & Permissions'),
+          ),
+          body: const Center(child: Text('Only the owner can manage staff.')),
+        ),
       );
     }
-    return Scaffold(
-      appBar: AppBar(title: const Text('Staff & Permissions')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => addCoworker(context),
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Add coworker'),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-            children: [
-              const Text('New coworkers start with no permissions. Choose '
-                  'what each person may do. Turning access off blocks them '
-                  'immediately, including screens they already have open.'),
-              const SizedBox(height: 12),
-              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: FirebaseFirestore.instance.collection('staff')
-                    .snapshots(),
-                builder: (context, snap) {
-                  if (snap.hasError) {
-                    return const Text('Could not load staff. Refresh.');
-                  }
-                  if (!snap.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  final docs = snap.data!.docs.toList()
-                    ..sort((a, b) => '${a['name'] ?? ''}'.toLowerCase()
-                        .compareTo('${b['name'] ?? ''}'.toLowerCase()));
-                  return Column(children: [
-                    for (final d in docs) staffTile(context, d, access),
-                  ]);
-                },
-              ),
-              const SizedBox(height: 24),
-              Text('Staff change history',
-                  style: Theme.of(context).textTheme.titleLarge),
-              const StaffHistory(),
-            ],
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: const BarTitle('Staff & Permissions'),
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          backgroundColor: AnrColors.ocean,
+          foregroundColor: Colors.white,
+          onPressed: () => addCoworker(context),
+          icon: const Icon(Icons.person_add_alt_1_rounded),
+          label: const Text('Add coworker'),
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 780),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 100),
+              children: [
+                const CorbelGlassPane(
+                  padding: EdgeInsets.all(14),
+                  child: Text(
+                    'New coworkers start with no permissions. Choose what each '
+                    'person may do. Turning access off blocks them immediately, '
+                    'including screens they already have open.',
+                    style: TextStyle(
+                      color: AnrColors.muted,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: FirebaseFirestore.instance
+                      .collection('staff')
+                      .snapshots(),
+                  builder: (context, snap) {
+                    if (snap.hasError) {
+                      return const CorbelGlassPane(
+                        color: AnrColors.downSoft,
+                        padding: EdgeInsets.all(14),
+                        child: Text('Could not load staff. Refresh.'),
+                      );
+                    }
+                    if (!snap.hasData) {
+                      return const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                    final docs = snap.data!.docs.toList()
+                      ..sort((a, b) => '${a['name'] ?? ''}'
+                          .toLowerCase()
+                          .compareTo('${b['name'] ?? ''}'.toLowerCase()));
+                    return Column(children: [
+                      for (final d in docs)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: staffTile(context, d, access),
+                        ),
+                    ]);
+                  },
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Staff change history',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: AnrColors.navy,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const StaffHistory(),
+              ],
+            ),
           ),
         ),
       ),
@@ -74,25 +119,141 @@ class StaffScreen extends StatelessWidget {
   Widget staffTile(BuildContext context,
       QueryDocumentSnapshot<Map<String, dynamic>> doc, StaffAccess me) {
     final s = StaffAccess.fromProfile(doc.id, doc.data());
+    final displayName = s.name.isEmpty ? doc.id : s.name;
+    final email = '${doc.data()['email'] ?? ''}';
     final granted = [
       for (final p in StaffAccess.all)
         if (s.can(p.key)) p.label,
     ];
-    return Card(
-      child: ListTile(
-        title: Text(s.name.isEmpty ? doc.id : s.name),
-        subtitle: Text([
-          '${doc.data()['email'] ?? ''}',
-          '${s.role == 'owner' ? 'Owner' : 'Coworker'} · '
-              '${s.active ? 'Access on' : 'Access OFF'}'
-              '${doc.id == me.uid ? ' · You' : ''}',
-          if (s.role == 'coworker')
-            granted.isEmpty ? 'No permissions yet' : granted.join(', '),
-        ].where((l) => l.isNotEmpty).join('\n')),
-        isThreeLine: true,
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => StaffEditScreen(uid: doc.id))),
+    final isOwnerRole = s.role == 'owner';
+    final parts = displayName.trim().split(RegExp(r'\s+'));
+    final initials = parts.length >= 2
+        ? '${parts.first[0]}${parts.last[0]}'.toUpperCase()
+        : displayName.substring(0, displayName.length.clamp(0, 2)).toUpperCase();
+
+    return CorbelGlassPane(
+      color: Colors.white,
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(21),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => StaffEditScreen(uid: doc.id)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: isOwnerRole ? AnrColors.navy : AnrColors.tileSky,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Text(
+                      initials,
+                      style: TextStyle(
+                        color: isOwnerRole ? Colors.white : AnrColors.navy,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$displayName${doc.id == me.uid ? ' (You)' : ''}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15.5,
+                            color: AnrColors.navy,
+                          ),
+                        ),
+                        if (email.isNotEmpty)
+                          Text(
+                            email,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AnrColors.muted,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: s.active ? AnrColors.upSoft : AnrColors.downSoft,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      isOwnerRole
+                          ? 'Owner'
+                          : s.active
+                              ? 'Active'
+                              : 'Access OFF',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: s.active ? AnrColors.up : AnrColors.down,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right_rounded,
+                      color: AnrColors.muted),
+                ],
+              ),
+              if (!isOwnerRole) ...[
+                const SizedBox(height: 10),
+                if (granted.isEmpty)
+                  const Text(
+                    'No permissions granted yet — tap to configure',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AnrColors.faint,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final label in granted)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AnrColors.tileIce,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            label,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AnrColors.ocean,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -392,114 +553,420 @@ class _StaffEditScreenState extends State<StaffEditScreen> {
   @override
   Widget build(BuildContext context) {
     final me = StaffAccess.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Staff access')),
-      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: ref.snapshots(),
-        builder: (context, snap) {
-          final data = snap.data?.data();
-          if (snap.hasError) {
-            return const Center(child: Text('Could not load this person.'));
-          }
-          if (data == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (saved == null) startEditing(data);
-          final serverRevision = (data['revision'] as int?) ?? 0;
-          final changedElsewhere = !busy && pendingRequestId == null &&
-              serverRevision != editingRevision;
-          final self = widget.uid == me.uid;
-          final locked = !me.isOwner || self || busy;
-          final colors = Theme.of(context).colorScheme;
-          return Center(child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: ListView(padding: const EdgeInsets.all(16), children: [
-              Text('${data['name'] ?? widget.uid}',
-                  style: Theme.of(context).textTheme.headlineSmall),
-              Text('${data['email'] ?? ''}'),
-              const SizedBox(height: 12),
-              if (self)
-                const Text('This is you. You cannot change your own role or '
-                    'access; another owner must do it.',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-              if (changedElsewhere) ...[
-                Text('This person was changed elsewhere. Reload before '
-                    'editing.', style: TextStyle(color: colors.error)),
-                TextButton(
-                  onPressed: () => setState(() => startEditing(data)),
-                  child: const Text('Reload'),
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: const BarTitle('Staff access'),
+        ),
+        body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: ref.snapshots(),
+          builder: (context, snap) {
+            final data = snap.data?.data();
+            if (snap.hasError) {
+              return const Center(child: Text('Could not load this person.'));
+            }
+            if (data == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (saved == null) startEditing(data);
+            final serverRevision = (data['revision'] as int?) ?? 0;
+            final changedElsewhere = !busy &&
+                pendingRequestId == null &&
+                serverRevision != editingRevision;
+            final self = widget.uid == me.uid;
+            final locked = !me.isOwner || self || busy;
+            final colors = Theme.of(context).colorScheme;
+            final personName = '${data['name'] ?? widget.uid}';
+            final personEmail = '${data['email'] ?? ''}';
+            final initials = personName
+                .trim()
+                .split(RegExp(r'\s+'))
+                .where((w) => w.isNotEmpty)
+                .take(2)
+                .map((w) => w[0].toUpperCase())
+                .join();
+            final enabledCount = StaffAccess.all
+                .where((p) => permissions[p.key] == true)
+                .length;
+
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+                  children: [
+                    // Royal Blue Profile Hero
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [AnrColors.ocean, AnrColors.blue],
+                        ),
+                        borderRadius: BorderRadius.circular(22),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AnrColors.ocean.withValues(alpha: 0.22),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      padding: const EdgeInsets.all(18),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              initials.isEmpty ? 'ST' : initials,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  personName,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                if (personEmail.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    personEmail,
+                                    style: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.85),
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              role == 'owner' ? 'Owner' : 'Coworker',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (self)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: CorbelGlassPane(
+                          radius: 16,
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              Icon(Icons.lock_outline,
+                                  size: 18, color: AnrColors.blue),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Text(
+                                  'This is you. You cannot change your own role or '
+                                  'access; another owner must do it.',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                    color: AnrColors.ink,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (changedElsewhere)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: CorbelGlassPane(
+                          radius: 16,
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'This person was changed elsewhere. Reload before editing.',
+                                  style: TextStyle(
+                                    color: colors.error,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    setState(() => startEditing(data)),
+                                child: const Text('Reload'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    // Access & Role Card
+                    CorbelGlassPane(
+                      radius: 20,
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'Access enabled',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(active
+                                ? 'Can sign in and work'
+                                : 'Blocked from all actions'),
+                            value: active,
+                            onChanged: locked
+                                ? null
+                                : (v) => setState(() => active = v),
+                          ),
+                          const Divider(height: 20),
+                          const Text(
+                            'Account role',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AnrColors.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(
+                                  value: 'coworker', label: Text('Coworker')),
+                              ButtonSegment(
+                                  value: 'owner', label: Text('Owner')),
+                            ],
+                            selected: {role},
+                            onSelectionChanged: locked
+                                ? null
+                                : (s) => setState(() => role = s.first),
+                          ),
+                          if (role == 'owner') ...[
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Owners can do everything, including managing staff. '
+                              'Give this only to people who run the business.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AnrColors.muted,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (role != 'owner') ...[
+                      const SizedBox(height: 12),
+                      CorbelGlassPane(
+                        radius: 20,
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    'Permissions',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      color: AnrColors.ink,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: AnrColors.cyanSoft,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    '$enabledCount of ${StaffAccess.all.length}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AnrColors.ocean,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            for (var i = 0; i < StaffAccess.all.length; i++) ...[
+                              if (i > 0)
+                                const Divider(height: 1, thickness: 0.6),
+                              CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                value: permissions[StaffAccess.all[i].key] ??
+                                    false,
+                                onChanged: locked
+                                    ? null
+                                    : (v) => toggle(
+                                        StaffAccess.all[i].key, v ?? false),
+                                title: Text(
+                                  StaffAccess.all[i].label,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                subtitle: StaffAccess.all[i].requires.isEmpty
+                                    ? null
+                                    : const Text(
+                                        'Also needs: view trips and bookings',
+                                        style: TextStyle(fontSize: 12),
+                                      ),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Cancelling a booking does not include recording '
+                              'refunds: a cancellation creates the refund that '
+                              'someone with "Record refunds" later records.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AnrColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AnrColors.ocean,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        onPressed: locked ||
+                                changedElsewhere ||
+                                (!changed && pendingRequestId == null)
+                            ? null
+                            : save,
+                        icon: const Icon(Icons.save_outlined),
+                        label: Text(busy
+                            ? 'Saving…'
+                            : pendingRequestId != null
+                                ? 'Retry save'
+                                : 'Save changes'),
+                      ),
+                    ),
+                    if (!self) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                          ),
+                          onPressed: busy || data['active'] != true
+                              ? null
+                              : () => newSetupLink(data),
+                          icon: const Icon(Icons.link),
+                          label: const Text('New password setup link'),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        data['active'] == true
+                            ? 'For a lost link or a forgotten password. It does not '
+                                'create another account or change permissions.'
+                            : 'Turn access on before sending a setup link.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AnrColors.muted,
+                        ),
+                      ),
+                    ],
+                    if (message != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFDCFCE7),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            message!,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF166534),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (error != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AnrColors.downSoft,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            error!,
+                            style: TextStyle(
+                              color: colors.error,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              ],
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Access enabled'),
-                subtitle: Text(active ? 'Can sign in and work'
-                    : 'Blocked from all actions'),
-                value: active,
-                onChanged: locked ? null : (v) => setState(() => active = v),
               ),
-              const SizedBox(height: 8),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'coworker', label: Text('Coworker')),
-                  ButtonSegment(value: 'owner', label: Text('Owner')),
-                ],
-                selected: {role},
-                onSelectionChanged: locked ? null
-                    : (s) => setState(() => role = s.first),
-              ),
-              const SizedBox(height: 12),
-              if (role == 'owner')
-                const Text('Owners can do everything, including managing '
-                    'staff. Give this only to people who run the business.')
-              else ...[
-                Text('Permissions',
-                    style: Theme.of(context).textTheme.titleMedium),
-                for (final p in StaffAccess.all)
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: permissions[p.key] ?? false,
-                    onChanged: locked ? null
-                        : (v) => toggle(p.key, v ?? false),
-                    title: Text(p.label),
-                    subtitle: p.requires.isEmpty ? null
-                        : const Text('Also needs: view trips and bookings'),
-                  ),
-                const Text('Cancelling a booking does not include recording '
-                    'refunds: a cancellation creates the refund that someone '
-                    'with "Record refunds" later records.'),
-              ],
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: locked || changedElsewhere ||
-                        (!changed && pendingRequestId == null)
-                    ? null : save,
-                icon: const Icon(Icons.save_outlined),
-                label: Text(busy ? 'Saving…' : pendingRequestId != null
-                    ? 'Retry save' : 'Save changes'),
-              ),
-              if (!self) ...[
-                TextButton.icon(
-                  onPressed: busy || data['active'] != true
-                      ? null : () => newSetupLink(data),
-                  icon: const Icon(Icons.link),
-                  label: const Text('New password setup link'),
-                ),
-                Text(data['active'] == true
-                    ? 'For a lost link or a forgotten password. It does not '
-                        'create another account or change permissions.'
-                    : 'Turn access on before sending a setup link.',
-                    style: Theme.of(context).textTheme.bodySmall),
-              ],
-              if (message != null)
-                Semantics(liveRegion: true, child: Text(message!,
-                    style: const TextStyle(fontWeight: FontWeight.w600))),
-              if (error != null)
-                Semantics(liveRegion: true, child: Text(error!,
-                    style: TextStyle(color: colors.error))),
-            ]),
-          ));
-        },
+            );
+          },
+        ),
       ),
     );
   }

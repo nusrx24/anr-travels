@@ -4,6 +4,7 @@ import '../booking_screen.dart';
 import '../common/app_environment.dart';
 import '../common/format.dart';
 import '../fleet/maintenance_screen.dart';
+import '../fleet/trip_finance_screen.dart';
 import '../messages/message_queue_screen.dart';
 import '../models/booking.dart';
 import '../reports/report_models.dart';
@@ -20,12 +21,13 @@ import '../common/server.dart';
 /// returning from a screen opened here, and on Refresh.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.visit, required this.onOpenTrips,
-      required this.onOpenBookings});
+      required this.onOpenBookings, this.onOpenTool});
 
   /// Increases each time the Home tab is opened.
   final int visit;
   final VoidCallback onOpenTrips;
   final ValueChanged<BookingView> onOpenBookings;
+  final ValueChanged<String>? onOpenTool;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -124,6 +126,8 @@ class _HomeScreenState extends State<HomeScreen> {
         onBookSeats: widget.onOpenTrips,
         onFindBooking: () => widget.onOpenBookings(BookingView.active),
         onOpenTrip: (d) => open(BookingScreen(tripId: d.tripId)),
+        onOpenTripFinance: (d) => open(TripFinanceScreen(tripId: d.tripId)),
+        onOpenTool: widget.onOpenTool,
         onAllTrips: widget.onOpenTrips,
         onAttention: attention,
         onRefresh: loading ? null : load,
@@ -225,9 +229,17 @@ Future<HomeSnapshot> loadHomeSnapshot(StaffAccess access) async {
   final cash = await cashF;
   if (cash != null) {
     final t = CashReport(Map<String, dynamic>.from(cash.data as Map)).totals;
-    money = TodayMoney(receivedMinor: t.received, cashMinor: t.receivedCash,
-        bankMinor: t.receivedBank, returnedMinor: t.returned,
-        refunds: t.refunds);
+    money = TodayMoney(
+      receivedMinor: t.received,
+      cashMinor: t.receivedCash,
+      bankMinor: t.receivedBank,
+      returnedMinor: t.returned,
+      refunds: t.refunds,
+      expensesMinor: t.expenses,
+      crewExpensesMinor: t.crewExpenses,
+      otherExpensesMinor: t.otherExpenses,
+      netProfitMinor: t.netProfit,
+    );
   }
   TextMessageUsage? usage;
   if ((await usageF)?.data case final Map<Object?, Object?> d) {
@@ -325,6 +337,19 @@ Future<HomeDeparture?> _departure(FirebaseFirestore db, String id) async {
   final route = t['route'] is Map ? t['route'] as Map : const {};
   final bus = t['bus'] is Map ? t['bus'] as Map : const {};
   final hold = await activeMaintenanceBlock(t);
+  final fin = t['financeSummary'] is Map
+      ? t['financeSummary'] as Map
+      : const {};
+  final att = t['attendanceSummary'] is Map
+      ? t['attendanceSummary'] as Map
+      : const {};
+  String? attStatus(String role) {
+    final entry = att[role];
+    return entry is Map && entry['status'] is String
+        ? entry['status'] as String
+        : null;
+  }
+
   return HomeDeparture(
     tripId: id,
     route: '${route['name'] ?? 'Route'}',
@@ -337,5 +362,9 @@ Future<HomeDeparture?> _departure(FirebaseFirestore db, String id) async {
     hold: hold == null ? null
         : 'bus ${bus['registration'] ?? ''} is in maintenance '
             '(${hold.reason})',
+    crewSpendMinor: (fin['crewSpendMinor'] as num?)?.toInt() ?? 0,
+    totalExpenseMinor: (fin['totalExpenseMinor'] as num?)?.toInt() ?? 0,
+    driverStatus: attStatus('driver'),
+    conductorStatus: attStatus('conductor'),
   );
 }

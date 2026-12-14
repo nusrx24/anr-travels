@@ -113,6 +113,31 @@ void main() {
       () {
     expect(bookingNumbers('077 93 93 967 / 076 01 62 610'),
         '077 93 93 967 / 076 01 62 610');
+    expect(bookingNumbers('0772 373979\n0777776697'),
+        '0772 373979 / 0777776697');
     expect(bookingNumbers('065 222 2222'), '065 222 2222');
+  });
+
+  testWidgets('Confirmation shows local Conductor No when set on trip bus',
+      (tester) async {
+    final tripWithConductor = <String, dynamic>{
+      ...trip,
+      'bus': {
+        'registration': 'NC-1234',
+        'isAc': true,
+        'conductorPhone': '+94778775252',
+      },
+    };
+    final t = buildTicket(
+      booking: booking({}),
+      trip: tripWithConductor,
+      company: company,
+    );
+    expect(t.conductorPhone, '0778775252');
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(child: TicketView(data: t))),
+    ));
+    expect(find.text('Conductor No'), findsOneWidget);
+    expect(find.text('0778775252'), findsOneWidget);
   });
 }

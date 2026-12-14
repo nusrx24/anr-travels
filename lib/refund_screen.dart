@@ -4,8 +4,10 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'common/anr_theme.dart';
 import 'common/app_environment.dart';
 import 'common/format.dart';
+import 'messages/whatsapp_share.dart';
 import 'models/booking.dart';
 import 'staff/staff_access.dart';
 import 'common/server.dart';
@@ -273,117 +275,439 @@ class _RefundScreenState extends State<RefundScreen> {
     final p = pending;
     return PopScope(
       canPop: !busy,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Refund'),
-          actions: [IconButton(
-            onPressed: busy || loading ? null :
-                storageReady ? load : initialize,
-            icon: const Icon(Icons.refresh), tooltip: 'Refresh refund',
-          )],
-        ),
-        body: loading && b == null
-            ? const Center(child: CircularProgressIndicator())
-            : Center(child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 700),
-                child: ListView(padding: const EdgeInsets.all(16), children: [
-                  if (b != null) ...[
-                    Text(b.passengerName,
-                        style: Theme.of(context).textTheme.headlineSmall),
-                    Text('Reference ${b.shortRef} · ${b.phone}'),
-                    Text(b.isCancelled
-                        ? 'Original seats: ${b.seats.join(', ')}'
-                        : 'Seats still booked: ${b.seats.join(', ')}'),
-                    if (b.hasCancelledSeats)
-                      Text('Cancelled seats: '
-                          '${b.cancelledSeats.join(', ')}'),
-                    Text('Booking: ${bookingStatusLabel(b.status)}'
-                        '${b.isCancelled ? ' on '
-                            '${formatTimestamp(b.cancelledAt)}' : ''}'),
-                    if (b.isCancelled)
-                      Text('Reason: ${b.cancellationReason ?? 'not recorded'}'),
-                    const SizedBox(height: 12),
-                    RefundSummaryCard(booking: b),
-                    const SizedBox(height: 8),
-                    const Text('Cancellation already released the seats. '
-                        'They may now belong to another passenger. Recording '
-                        'a refund does not change any seats.'),
-                  ],
-                  if (p != null) ...[
-                    const SizedBox(height: 12),
-                    Semantics(
-                      liveRegion: true,
-                      child: Text('Unconfirmed refund record: '
-                          '${formatMoney(((p['amountMinor'] ??
-                              p['expectedRefundMinor']) as int))} by '
-                          '${methodLabel(p['method']).toLowerCase()}. Press '
-                          '"Retry same refund record" to check it safely. '
-                          'Do not return the money again.',
-                          style: TextStyle(color: colors.error)),
-                    ),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: busy || !storageReady ? null : send,
-                      icon: const Icon(Icons.sync),
-                      label: Text(busy ? 'Checking…'
-                          : 'Retry same refund record'),
-                    ),
-                  ],
-                  if (b != null && p == null) ...[
-                    const SizedBox(height: 12),
-                    RefundActionButtons(
-                      enabled: blocked == null && !busy,
-                      onPart: () => startRefund(RefundAction.part),
-                      onFullBalance: () =>
-                          startRefund(RefundAction.fullBalance),
-                    ),
-                    if (blocked != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text('Recording not available: $blocked',
+      child: CorbelBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            title: const BarTitle('Refund'),
+            actions: [
+              IconButton(
+                onPressed: busy || loading
+                    ? null
+                    : storageReady
+                        ? load
+                        : initialize,
+                icon: const Icon(Icons.refresh),
+                tooltip: 'Refresh refund',
+              ),
+            ],
+          ),
+          body: loading && b == null
+              ? const Center(child: CircularProgressIndicator())
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 700),
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+                      children: [
+                        if (b != null) ...[
+                          // Royal Blue Passenger & Refund Hero Card
+                          Container(
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [AnrColors.ocean, AnrColors.blue],
+                              ),
+                              borderRadius: BorderRadius.circular(22),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AnrColors.ocean.withValues(alpha: 0.22),
+                                  blurRadius: 20,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            padding: const EdgeInsets.all(18),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            b.passengerName,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -0.3,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            'Ref ${b.shortRef} · ${b.phone}',
+                                            style: TextStyle(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.85),
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            Colors.white.withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.25),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        bookingStatusLabel(b.status),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    _heroSeatBadge(
+                                      b.isCancelled
+                                          ? 'Original seats: ${b.seats.join(', ')}'
+                                          : 'Active seats: ${b.seats.join(', ')}',
+                                    ),
+                                    if (b.hasCancelledSeats)
+                                      _heroSeatBadge(
+                                        'Cancelled: ${b.cancelledSeats.join(', ')}',
+                                      ),
+                                  ],
+                                ),
+                                if (b.isCancelled) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Cancelled ${formatTimestamp(b.cancelledAt)}'
+                                    ' · Reason: ${b.cancellationReason ?? 'not recorded'}',
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.82),
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          RefundSummaryCard(booking: b),
+                          const SizedBox(height: 10),
+                          CorbelGlassPane(
+                            radius: 18,
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(Icons.info_outline,
+                                        size: 18, color: AnrColors.blue),
+                                    const SizedBox(width: 8),
+                                    const Expanded(
+                                      child: Text(
+                                        'Cancellation already released the seats. '
+                                        'They may now belong to another passenger. '
+                                        'Recording a refund does not change any seats.',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: AnrColors.muted,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (canSendWhatsApp(StaffAccess.of(context))) ...[
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: OutlinedButton.icon(
+                                      onPressed: busy
+                                          ? null
+                                          : () => shareBookingOnWhatsApp(
+                                                context,
+                                                tripId: widget.tripId,
+                                                bookingId: widget.bookingId,
+                                                kind: refunds.isNotEmpty
+                                                    ? 'refund_recorded'
+                                                    : 'auto',
+                                                title:
+                                                    'Send refund update on WhatsApp',
+                                              ),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor:
+                                            const Color(0xFF15803D),
+                                        side: const BorderSide(
+                                            color: Color(0xFFBBF7D0)),
+                                        backgroundColor:
+                                            const Color(0xFFF0FDF4),
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 12),
+                                      ),
+                                      icon: const Icon(Icons.chat_outlined,
+                                          size: 18),
+                                      label: Text(refunds.isNotEmpty
+                                          ? 'Send refund notice on WhatsApp'
+                                          : 'Send cancellation on WhatsApp'),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                        if (p != null) ...[
+                          const SizedBox(height: 12),
+                          CorbelGlassPane(
+                            radius: 18,
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Semantics(
+                                  liveRegion: true,
+                                  child: Text(
+                                    'Unconfirmed refund record: '
+                                    '${formatMoney(((p['amountMinor'] ?? p['expectedRefundMinor']) as int))} by '
+                                    '${methodLabel(p['method']).toLowerCase()}. Press '
+                                    '"Retry same refund record" to check it safely. '
+                                    'Do not return the money again.',
+                                    style: TextStyle(
+                                      color: colors.error,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                FilledButton.icon(
+                                  onPressed:
+                                      busy || !storageReady ? null : send,
+                                  icon: const Icon(Icons.sync),
+                                  label: Text(busy
+                                      ? 'Checking…'
+                                      : 'Retry same refund record'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        if (b != null && p == null) ...[
+                          const SizedBox(height: 12),
+                          CorbelGlassPane(
+                            radius: 18,
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Record money returned',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: AnrColors.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                RefundActionButtons(
+                                  enabled: blocked == null && !busy,
+                                  onPart: () => startRefund(RefundAction.part),
+                                  onFullBalance: () =>
+                                      startRefund(RefundAction.fullBalance),
+                                ),
+                                if (blocked != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 10),
+                                    child: Text(
+                                      'Recording not available: $blocked',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13,
+                                        color: AnrColors.muted,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        if (busy && p != null)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 8),
+                            child: LinearProgressIndicator(),
+                          ),
+                        if (message != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDCFCE7),
+                              borderRadius: BorderRadius.circular(14),
+                              border:
+                                  Border.all(color: const Color(0xFF86EFAC)),
+                            ),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                message!,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF166534),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (error != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AnrColors.downSoft,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AnrColors.down.withValues(alpha: 0.3),
+                              ),
+                            ),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                error!,
+                                style: TextStyle(
+                                  color: colors.error,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 22),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: Text(
+                            'Refunds returned (${refunds.length})',
                             style: const TextStyle(
-                                fontWeight: FontWeight.w600)),
-                      ),
-                  ],
-                  if (busy && p != null) const LinearProgressIndicator(),
-                  if (message != null) ...[
-                    const SizedBox(height: 12),
-                    Semantics(liveRegion: true, child: Text(message!,
-                        style: const TextStyle(fontWeight: FontWeight.w600))),
-                  ],
-                  if (error != null) ...[
-                    const SizedBox(height: 12),
-                    Semantics(liveRegion: true, child: Text(error!,
-                        style: TextStyle(color: colors.error))),
-                  ],
-                  const SizedBox(height: 24),
-                  Text('Refunds returned (${refunds.length})',
-                      style: Theme.of(context).textTheme.titleLarge),
-                  if (refunds.isEmpty && b != null)
-                    const Text('No refund has been recorded yet.'),
-                  for (final doc in refunds) refundEntryCard(doc),
-                ]),
-              )),
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AnrColors.ink,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        if (refunds.isEmpty && b != null)
+                          const CorbelGlassPane(
+                            radius: 18,
+                            padding: EdgeInsets.all(16),
+                            child: Text(
+                              'No refund has been recorded yet.',
+                              style: TextStyle(color: AnrColors.muted),
+                            ),
+                          ),
+                        for (final doc in refunds) refundEntryCard(doc),
+                      ],
+                    ),
+                  ),
+                ),
+        ),
       ),
     );
   }
+
+  Widget _heroSeatBadge(String text) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
 
   Widget refundEntryCard(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data();
     final reference = d['reference'] as String?;
     final remaining = d['remainingMinorAfter'] as int?;
-    return Card(child: ListTile(
-      title: Text('${formatMoney(d['amountMinor'] as int)} returned · '
-          '${methodLabel(d['method'])}'),
-      subtitle: Text([
-        '${formatTimestamp(d['recordedAt'])} (Sri Lankan time)',
-        'Reference: ${reference?.isNotEmpty == true ? reference : '—'}',
-        'Recorded by: ${d['recordedByName'] ?? d['recordedBy']}',
-        if (remaining != null) 'Still to return after this: '
-            '${formatMoney(remaining)}',
-        if (doc.id == 'full_refund') 'Full refund (earlier record)',
-      ].join('\n')),
-    ));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: CorbelGlassPane(
+        radius: 18,
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${formatMoney(d['amountMinor'] as int)} returned',
+                    style: const TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: AnrColors.ink,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AnrColors.cyanSoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    methodLabel(d['method']),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AnrColors.ocean,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              [
+                '${formatTimestamp(d['recordedAt'])} (Sri Lankan time)',
+                'Reference: ${reference?.isNotEmpty == true ? reference : '—'}',
+                'Recorded by: ${d['recordedByName'] ?? d['recordedBy']}',
+                if (remaining != null)
+                  'Still to return after this: ${formatMoney(remaining)}',
+                if (doc.id == 'full_refund') 'Full refund (earlier record)',
+              ].join('\n'),
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AnrColors.muted,
+                height: 1.45,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -397,29 +721,61 @@ class RefundSummaryCard extends StatelessWidget {
     final b = booking;
     final colors = Theme.of(context).colorScheme;
     Widget row(String label, String value, {bool strong = false}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(children: [
-            Expanded(child: Text(label)),
-            Text(value, style: strong
-                ? const TextStyle(fontWeight: FontWeight.w700) : null),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: strong ? 14.5 : 13.5,
+                  fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
+                  color: strong ? AnrColors.ink : AnrColors.muted,
+                ),
+              ),
+            ),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: strong ? 15.5 : 14,
+                fontWeight: strong ? FontWeight.w800 : FontWeight.w600,
+                color: strong && b.refundPending
+                    ? colors.error
+                    : AnrColors.ink,
+              ),
+            ),
           ]),
         );
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          row('Originally received', formatMoney(b.paidMinor)),
-          row('Full refund entitlement (no fee)',
-              formatMoney(b.refundDueMinor)),
-          row('Returned so far', formatMoney(b.refundedMinor)),
-          row('Remaining refund due', formatMoney(b.refundOutstandingMinor),
-              strong: true),
-          const SizedBox(height: 6),
-          Text(refundStatusLabel(b.refundStatus),
-              style: TextStyle(fontWeight: FontWeight.w700,
-                  color: b.refundPending ? colors.error : null)),
-        ]),
-      ),
+    return CorbelGlassPane(
+      radius: 20,
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        row('Originally received', formatMoney(b.paidMinor)),
+        row('Full refund entitlement (no fee)', formatMoney(b.refundDueMinor)),
+        row('Returned so far', formatMoney(b.refundedMinor)),
+        const Divider(height: 16),
+        row('Remaining refund due', formatMoney(b.refundOutstandingMinor),
+            strong: true),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: b.refundPending
+                ? AnrColors.downSoft
+                : const Color(0xFFDCFCE7),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            refundStatusLabel(b.refundStatus),
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: b.refundPending
+                  ? colors.error
+                  : const Color(0xFF166534),
+            ),
+          ),
+        ),
+      ]),
     );
   }
 }

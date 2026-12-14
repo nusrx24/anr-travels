@@ -171,9 +171,10 @@ const SCRIPT = `
     // numbers ("077 93 93 967 / 076 01 62 610"), never inside one.
     if (c.phone) {
       var tel = el("div", "Bookings: ", "contact");
-      c.phone.split("/").forEach(function (n, i) {
+      c.phone.split(/[/\\r\\n]+/).map(function (s) { return s.trim(); })
+        .filter(Boolean).forEach(function (n, i) {
         if (i) tel.appendChild(document.createTextNode(" / "));
-        tel.appendChild(el("span", n.trim(), "nowrap"));
+        tel.appendChild(el("span", n, "nowrap"));
       });
       text.appendChild(tel);
     }
@@ -209,6 +210,7 @@ const SCRIPT = `
       ["Drop-off stand", v.dropOffPoint],
       ["Arrival", v.arrival ? v.arrival + " (Sri Lankan time)" : null],
       ["Bus", v.bus],
+      ["Conductor No", v.conductorPhone],
       [v.cancelled ? "Seats (released)" : "Seats", v.seats],
       ["Cancelled seats (released)", v.cancelledSeats]]);
   }
@@ -273,6 +275,14 @@ const SCRIPT = `
     trip.appendChild(seats);
     trip.appendChild(rows([["Passenger", v.passengerName],
       ["Phone", v.phoneMasked], ["Bus", v.bus],
+      ["Boarding stand", v.boardingPoint],
+      ["Est. boarding time", v.boardingTime ?
+        v.boardingTime + " (Sri Lankan time)" : null],
+      ["Drop-off stand", v.dropOffPoint],
+      ["Conductor No", v.conductorPhone],
+      ["ANR Hotline (if conductor unreachable)",
+        v.conductorPhone && v.company && v.company.phone ?
+          v.company.phone : null],
       ["Cancelled seats (released)", v.cancelledSeats],
       ["Arrives", v.arrivalTime], ["Times", "Sri Lankan time"]]));
     main.appendChild(trip);

@@ -60,7 +60,7 @@ class TextMessageUsage {
 }
 
 /// Today's totals from the daily cash report (money received/returned
-/// today, whatever the departure date).
+/// today, plus crew & trip expenses recorded today).
 class TodayMoney {
   const TodayMoney({
     required this.receivedMinor,
@@ -68,6 +68,10 @@ class TodayMoney {
     required this.bankMinor,
     required this.returnedMinor,
     required this.refunds,
+    this.expensesMinor = 0,
+    this.crewExpensesMinor = 0,
+    this.otherExpensesMinor = 0,
+    this.netProfitMinor,
   });
 
   final int receivedMinor;
@@ -75,6 +79,13 @@ class TodayMoney {
   final int bankMinor;
   final int returnedMinor;
   final int refunds;
+  final int expensesMinor;
+  final int crewExpensesMinor;
+  final int otherExpensesMinor;
+  final int? netProfitMinor;
+
+  int get netCollectedMinor => receivedMinor - returnedMinor;
+  int get profitMinor => netProfitMinor ?? (netCollectedMinor - expensesMinor);
 }
 
 class HomeDeparture {
@@ -88,6 +99,10 @@ class HomeDeparture {
     required this.available,
     required this.total,
     this.hold,
+    this.crewSpendMinor = 0,
+    this.totalExpenseMinor = 0,
+    this.driverStatus,
+    this.conductorStatus,
   });
 
   final String tripId;
@@ -101,6 +116,17 @@ class HomeDeparture {
 
   /// Maintenance hold: new bookings are paused for this trip.
   final String? hold;
+
+  /// Per-trip crew spend & total recorded expenses (minor units).
+  final int crewSpendMinor;
+  final int totalExpenseMinor;
+
+  /// Driver & conductor attendance status ('present', 'absent', 'substitute').
+  final String? driverStatus;
+  final String? conductorStatus;
+
+  int get projectedRevenueMinor => (total - available) * fareMinor;
+  int get projectedProfitMinor => projectedRevenueMinor - totalExpenseMinor;
 }
 
 enum AttentionKind { unpaidTonight, refundsPending, messagesToCheck,
@@ -180,6 +206,8 @@ class HomeDashboard extends StatelessWidget {
     required this.onOpenTrip,
     required this.onAllTrips,
     required this.onAttention,
+    this.onOpenTripFinance,
+    this.onOpenTool,
     this.onRefresh,
   });
 
@@ -187,6 +215,8 @@ class HomeDashboard extends StatelessWidget {
   final VoidCallback onBookSeats;
   final VoidCallback onFindBooking;
   final ValueChanged<HomeDeparture> onOpenTrip;
+  final ValueChanged<HomeDeparture>? onOpenTripFinance;
+  final ValueChanged<String>? onOpenTool;
   final VoidCallback onAllTrips;
   final ValueChanged<AttentionItem> onAttention;
   final VoidCallback? onRefresh;
@@ -207,13 +237,18 @@ class HomeDashboard extends StatelessWidget {
       );
       final today = _TodaySection(summary: snapshot.today,
           money: access.can(StaffAccess.viewReports));
+      final quickTools = onOpenTool == null
+          ? null
+          : _QuickToolsStrip(access: access, onOpenTool: onOpenTool!);
       final attention = _AttentionSection(items: items, onTap: onAttention);
       final departures = _DeparturesSection(
         departures: snapshot.departures.take(4).toList(),
         now: snapshot.now,
         canBook: access.can(StaffAccess.createBookings),
         canManage: access.can(StaffAccess.manageFleet),
+        canViewProfit: access.can(StaffAccess.viewReports),
         onOpenTrip: onOpenTrip,
+        onOpenTripFinance: onOpenTripFinance,
         onAllTrips: onAllTrips,
       );
       return ListView(
@@ -249,10 +284,10 @@ class HomeDashboard extends StatelessWidget {
                         ),
                       ),
                     ),
-                  SizedBox(height: wide ? 18 : 14),
-                  today,
-                  SizedBox(height: wide ? 20 : 18),
-                  if (wide)
+                  SizedBox(height: wide ? 18 : 12),
+                  if (wide) ...[
+                    today,
+                    const SizedBox(height: 20),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -270,13 +305,25 @@ class HomeDashboard extends StatelessWidget {
                         const SizedBox(width: 20),
                         Expanded(flex: 7, child: departures),
                       ],
-                    )
-                  else ...[
+                    ),
+                  ] else ...[
                     hero,
-                    const SizedBox(height: 18),
-                    attention,
-                    const SizedBox(height: 18),
-                    departures,
+                    if (quickTools != null) ...[
+                      const SizedBox(height: 12),
+                      quickTools,
+                    ],
+                    const SizedBox(height: 14),
+                    today,
+                    const SizedBox(height: 16),
+                    if (items.any((a) => a.urgent)) ...[
+                      attention,
+                      const SizedBox(height: 16),
+                      departures,
+                    ] else ...[
+                      departures,
+                      const SizedBox(height: 16),
+                      attention,
+                    ],
                   ],
                 ],
               ),
@@ -708,10 +755,29 @@ class _TodaySection extends StatelessWidget {
         _StatTile(
           icon: Icons.trending_up,
           label: 'Net collected',
-          value: formatMoney(m.receivedMinor - m.returnedMinor),
+          value: formatMoney(m.netCollectedMinor),
           detail: 'Received − returned',
           tileColor: AnrColors.tileIce,
           visual: _StatVisual.equaliser,
+        ),
+        _StatTile(
+          icon: Icons.receipt_long_outlined,
+          label: 'Trip expenses',
+          value: formatMoney(m.expensesMinor),
+          detail: 'Crew ${formatMoney(m.crewExpensesMinor)} · '
+              'Other ${formatMoney(m.otherExpensesMinor)}',
+          tileColor: const Color(0xFFE7F0FD),
+          visual: _StatVisual.bars,
+        ),
+        _StatTile(
+          icon: Icons.savings_outlined,
+          label: "Today's net profit",
+          value: formatMoney(m.profitMinor),
+          detail: 'Net collected − expenses',
+          tileColor: m.profitMinor >= 0
+              ? AnrColors.upSoft
+              : AnrColors.downSoft,
+          visual: _StatVisual.spark,
         ),
       ],
       if (s.messages case final u?)
@@ -737,11 +803,68 @@ class _TodaySection extends StatelessWidget {
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       LayoutBuilder(builder: (context, box) {
-        final cols = box.maxWidth >= 960
-            ? tiles.length.clamp(1, 5)
+        // On phones (< 660px), render KPIs as a compact horizontal swipe strip
+        // so Book seats & Next departures stay visible above the fold.
+        if (box.maxWidth < 660 && tiles.length > 1) {
+          final cardW = (box.maxWidth * 0.78).clamp(205.0, 265.0);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8, left: 2),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        "Today's numbers",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: AnrColors.navy,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Swipe (${tiles.length}) →',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AnrColors.faint,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var i = 0; i < tiles.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 12),
+                      SizedBox(
+                        width: cardW,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 138),
+                          child: tiles[i],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          );
+        }
+        final cols = box.maxWidth >= 1120
+            ? 4
             : box.maxWidth >= 660
-                ? tiles.length.clamp(1, 3)
-                : 2;
+                ? 3
+                : 1;
         final rows = <List<Widget>>[];
         for (var i = 0; i < tiles.length; i += cols) {
           rows.add(tiles.sublist(i, (i + cols).clamp(0, tiles.length)));
@@ -857,6 +980,8 @@ class _StatTile extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(
                           detail,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: AnrColors.muted,
                             fontSize: 12,
@@ -1043,12 +1168,15 @@ class _AttentionRow extends StatelessWidget {
 class _DeparturesSection extends StatelessWidget {
   const _DeparturesSection({required this.departures, required this.now,
       required this.canBook, required this.canManage,
-      required this.onOpenTrip, required this.onAllTrips});
+      required this.canViewProfit, required this.onOpenTrip,
+      this.onOpenTripFinance, required this.onAllTrips});
   final List<HomeDeparture> departures;
   final DateTime now;
   final bool canBook;
   final bool canManage;
+  final bool canViewProfit;
   final ValueChanged<HomeDeparture> onOpenTrip;
+  final ValueChanged<HomeDeparture>? onOpenTripFinance;
   final VoidCallback onAllTrips;
 
   @override
@@ -1080,7 +1208,12 @@ class _DeparturesSection extends StatelessWidget {
                     d: d,
                     now: now,
                     canBook: canBook,
+                    canManage: canManage,
+                    canViewProfit: canViewProfit,
                     onOpen: () => onOpenTrip(d),
+                    onOpenFinance: onOpenTripFinance == null
+                        ? null
+                        : () => onOpenTripFinance!(d),
                   ),
                 ),
           ],
@@ -1090,11 +1223,15 @@ class _DeparturesSection extends StatelessWidget {
 
 class _DepartureCard extends StatelessWidget {
   const _DepartureCard({required this.d, required this.now,
-      required this.canBook, required this.onOpen});
+      required this.canBook, required this.canManage,
+      required this.canViewProfit, required this.onOpen, this.onOpenFinance});
   final HomeDeparture d;
   final DateTime now;
   final bool canBook;
+  final bool canManage;
+  final bool canViewProfit;
   final VoidCallback onOpen;
+  final VoidCallback? onOpenFinance;
 
   @override
   Widget build(BuildContext context) {
@@ -1196,6 +1333,64 @@ class _DepartureCard extends StatelessWidget {
                 const SizedBox(height: 10),
                 SizedBox(width: double.infinity, child: actionBtn),
               ],
+              if (canViewProfit || canManage) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (canViewProfit)
+                      _MiniChip(
+                        icon: Icons.trending_up_rounded,
+                        label:
+                            'Est. profit ${formatMoney(d.projectedProfitMinor)}',
+                        bg: d.projectedProfitMinor >= 0
+                            ? AnrColors.upSoft
+                            : AnrColors.downSoft,
+                        fg: d.projectedProfitMinor >= 0
+                            ? AnrColors.up
+                            : AnrColors.down,
+                      ),
+                    if (canViewProfit && d.totalExpenseMinor > 0)
+                      _MiniChip(
+                        icon: Icons.receipt_long_outlined,
+                        label: 'Exp ${formatMoney(d.totalExpenseMinor)}',
+                        bg: AnrColors.tileIce,
+                        fg: AnrColors.ocean,
+                      ),
+                    if (d.driverStatus != null || d.conductorStatus != null)
+                      _MiniChip(
+                        icon: Icons.how_to_reg_outlined,
+                        label:
+                            'Crew: D ${_shortAtt(d.driverStatus)} · C ${_shortAtt(d.conductorStatus)}',
+                        bg: AnrColors.tileSky,
+                        fg: AnrColors.navy,
+                      ),
+                    if (onOpenFinance != null)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: onOpenFinance,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 4),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AnrColors.outline),
+                          ),
+                          child: const Text(
+                            'Crew & profit →',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AnrColors.ocean,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
               if (d.hold != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -1213,6 +1408,131 @@ class _DepartureCard extends StatelessWidget {
             ],
           );
         }),
+      ),
+    );
+  }
+}
+
+String _shortAtt(String? status) => switch (status) {
+      'present' => '✓',
+      'substitute' => 'Sub',
+      'absent' => '✗',
+      _ => '—',
+    };
+
+class _QuickToolsStrip extends StatelessWidget {
+  const _QuickToolsStrip({required this.access, required this.onOpenTool});
+
+  final StaffAccess access;
+  final ValueChanged<String> onOpenTool;
+
+  @override
+  Widget build(BuildContext context) {
+    final shortcuts = <({String key, String label, IconData icon})>[
+      if (access.can(StaffAccess.viewReports))
+        (key: 'Reports', label: 'Reports & Profit', icon: Icons.bar_chart_rounded),
+      if (access.canSeeTrips)
+        (key: 'Drivers & Conductors', label: 'Crew', icon: Icons.badge_outlined),
+      if (access.canSeeTrips)
+        (key: 'Buses & Seats', label: 'Buses', icon: Icons.directions_bus_outlined),
+      if (access.can(StaffAccess.viewReports))
+        (key: 'Collections', label: 'Cash Handover', icon: Icons.account_balance_wallet_outlined),
+      if (access.isOwner)
+        (key: 'Text Messages', label: 'SMS', icon: Icons.sms_outlined),
+      if (access.can(StaffAccess.manageFleet))
+        (key: 'Routes & Stops', label: 'Routes', icon: Icons.route_outlined),
+      if (access.can(StaffAccess.manageFleet))
+        (key: 'Schedules', label: 'Schedules', icon: Icons.calendar_month_outlined),
+      if (access.isOwner)
+        (key: 'Staff & Permissions', label: 'Staff', icon: Icons.admin_panel_settings_outlined),
+      if (access.isOwner)
+        (key: 'Settings', label: 'Settings', icon: Icons.settings_outlined),
+    ];
+    if (shortcuts.isEmpty) return const SizedBox.shrink();
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
+      child: Row(
+        children: [
+          for (var i = 0; i < shortcuts.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Material(
+              color: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: const BorderSide(color: Color(0x2E1565C0)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => onOpenTool(shortcuts[i].key),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 9),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(shortcuts[i].icon,
+                          size: 16, color: AnrColors.ocean),
+                      const SizedBox(width: 6),
+                      Text(
+                        shortcuts[i].label,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AnrColors.navy,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniChip extends StatelessWidget {
+  const _MiniChip({
+    required this.icon,
+    required this.label,
+    required this.bg,
+    required this.fg,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color bg;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: fg),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -45,18 +45,16 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
         db.collection('buses').orderBy('registration').get(server),
         db.collection('routes').orderBy('name').get(server),
       ]);
-      final loaded = results[0]
-          .docs
-          .where((d) => belongsHere(d.data()['testOnly']))
-          .map((d) => ScheduleTemplate.fromMap(d.id, d.data()))
-          .toList()
-        ..sort((a, b) {
-          if (a.active != b.active) return a.active ? -1 : 1;
-          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-        });
-      final loadedBuses = {
-        for (final d in results[1].docs) d.id: d.data(),
-      };
+      final loaded =
+          results[0].docs
+              .where((d) => belongsHere(d.data()['testOnly']))
+              .map((d) => ScheduleTemplate.fromMap(d.id, d.data()))
+              .toList()
+            ..sort((a, b) {
+              if (a.active != b.active) return a.active ? -1 : 1;
+              return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+            });
+      final loadedBuses = {for (final d in results[1].docs) d.id: d.data()};
       final loadedRoutes = {
         for (final d in results[2].docs)
           if (d.data()['active'] == true) d.id: d.data(),
@@ -80,18 +78,22 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
 
   Future<void> openEditor([ScheduleTemplate? existing]) async {
     if (buses.isEmpty || routes.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Add at least one bus and one active route first.'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Add at least one bus and one active route first.'),
+        ),
+      );
       return;
     }
-    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => _ScheduleEditorScreen(
-        existing: existing,
-        buses: buses,
-        routes: routes,
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => _ScheduleEditorScreen(
+          existing: existing,
+          buses: buses,
+          routes: routes,
+        ),
       ),
-    ));
+    );
     if (saved == true && mounted) await load();
   }
 
@@ -99,27 +101,32 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      await serverAction('toggleScheduleTemplate').call({
-        'templateId': tpl.id,
-        'active': !tpl.active,
-      });
+      await serverAction(
+        'toggleScheduleTemplate',
+      ).call({'templateId': tpl.id, 'active': !tpl.active});
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(tpl.active
-            ? '${tpl.name} deactivated. Existing trips are unchanged.'
-            : '${tpl.name} activated.'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tpl.active
+                ? '${tpl.name} deactivated. Existing trips are unchanged.'
+                : '${tpl.name} activated.',
+          ),
+        ),
+      );
       await load();
     } on FirebaseFunctionsException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(e.message ?? 'Could not update schedule (${e.code}).'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message ?? 'Could not update schedule (${e.code}).'),
+        ),
+      );
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Could not update schedule. Try again.'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not update schedule. Try again.')),
+      );
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -130,10 +137,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
     final todayUtc = DateTime.utc(slNow.year, slNow.month, slNow.day);
     final range = await showDialog<({DateTime from, DateTime to})>(
       context: context,
-      builder: (_) => _GenerateTripsDialog(
-        template: tpl,
-        todayUtc: todayUtc,
-      ),
+      builder: (_) => _GenerateTripsDialog(template: tpl, todayUtc: todayUtc),
     );
     if (range == null || !mounted) return;
     setState(() => busy = true);
@@ -147,26 +151,30 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
       final created = (data['created'] as num?)?.toInt() ?? 0;
       final skipped = (data['skippedExisting'] as num?)?.toInt() ?? 0;
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        duration: const Duration(seconds: 5),
-        content: Text(
-          created == 0 && skipped == 0
-              ? 'No future matching dates found in that range.'
-              : 'Created $created trip ${created == 1 ? 'draft' : 'drafts'}'
-                  '${skipped > 0 ? ' ($skipped already existed)' : ''}. '
-                  'Review and open them in the Trips tab.',
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 5),
+          content: Text(
+            created == 0 && skipped == 0
+                ? 'No future matching dates found in that range.'
+                : 'Created $created trip ${created == 1 ? 'draft' : 'drafts'}'
+                      '${skipped > 0 ? ' ($skipped already existed)' : ''}. '
+                      'Review and open them in the Trips tab.',
+          ),
         ),
-      ));
+      );
     } on FirebaseFunctionsException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(e.message ?? 'Could not generate trips (${e.code}).'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message ?? 'Could not generate trips (${e.code}).'),
+        ),
+      );
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Could not generate trips. Try again.'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not generate trips. Try again.')),
+      );
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -175,37 +183,52 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   @override
   Widget build(BuildContext context) {
     final canManage = StaffAccess.of(context).can(StaffAccess.manageFleet);
-    return Scaffold(
-      appBar: AppBar(
-        title: const BarTitle('Schedules'),
-        actions: [
-          IconButton(
-            onPressed: loading || busy ? null : load,
-            tooltip: 'Refresh schedules',
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      floatingActionButton: canManage
-          ? FloatingActionButton.extended(
-              onPressed: loading || busy || error != null
-                  ? null
-                  : () => openEditor(),
-              icon: const Icon(Icons.add),
-              label: const Text('Add schedule'),
-            )
-          : null,
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: const BarTitle('Schedules'),
+          actions: [
+            IconButton(
+              onPressed: loading || busy ? null : load,
+              tooltip: 'Refresh schedules',
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
+        ),
+        floatingActionButton: canManage
+            ? FloatingActionButton.extended(
+                backgroundColor: AnrColors.ocean,
+                foregroundColor: Colors.white,
+                onPressed: loading || busy || error != null
+                    ? null
+                    : () => openEditor(),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add schedule'),
+              )
+            : null,
+        body: loading
+            ? const Center(child: CircularProgressIndicator())
+            : error != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: CorbelGlassPane(
+                    color: AnrColors.downSoft,
+                    padding: const EdgeInsets.all(20),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(error!, textAlign: TextAlign.center),
-                        const SizedBox(height: 16),
+                        Text(
+                          error!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: AnrColors.down,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
                         FilledButton(
                           onPressed: load,
                           child: const Text('Retry'),
@@ -213,69 +236,109 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
                       ],
                     ),
                   ),
-                )
-              : templates.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(28),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.calendar_month_outlined,
-                                size: 64, color: AnrColors.blue),
-                            const SizedBox(height: 16),
-                            const Text('No recurring schedules yet',
-                                style: TextStyle(
-                                    fontSize: 20, fontWeight: FontWeight.w800)),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Create a schedule template for daily or weekly '
-                              'services, then generate trip drafts without '
-                              'duplicates. Editing a schedule never alters '
-                              'existing trips or bookings.',
-                              textAlign: TextAlign.center,
+                ),
+              )
+            : templates.isEmpty
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: CorbelGlassPane(
+                      padding: const EdgeInsets.all(26),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 64,
+                            height: 64,
+                            decoration: const BoxDecoration(
+                              color: AnrColors.tileSky,
+                              shape: BoxShape.circle,
                             ),
-                            if (canManage) ...[
-                              const SizedBox(height: 20),
-                              FilledButton.icon(
-                                onPressed: () => openEditor(),
-                                icon: const Icon(Icons.add),
-                                label: const Text('Add first schedule'),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    )
-                  : Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 840),
-                        child: ListView(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                          children: [
-                            const Text(
-                              'Schedules create dated trip drafts for matching '
-                              'Sri Lankan days without duplicates. Existing '
-                              'trips and bookings are never modified when a '
-                              'schedule is edited or deactivated.',
-                              style: TextStyle(color: AnrColors.muted),
+                            child: const Icon(
+                              Icons.calendar_month_outlined,
+                              size: 32,
+                              color: AnrColors.ocean,
                             ),
-                            const SizedBox(height: 12),
-                            for (final tpl in templates)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: _ScheduleCard(
-                                  template: tpl,
-                                  canManage: canManage && !busy,
-                                  onEdit: () => openEditor(tpl),
-                                  onToggle: () => toggleActive(tpl),
-                                  onGenerate: () => generateTrips(tpl),
-                                ),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'No recurring schedules yet',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: AnrColors.navy,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Create a schedule template for daily or weekly '
+                            'services, then generate trip drafts without '
+                            'duplicates. Editing a schedule never alters '
+                            'existing trips or bookings.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: AnrColors.muted),
+                          ),
+                          if (canManage) ...[
+                            const SizedBox(height: 20),
+                            FilledButton.icon(
+                              onPressed: () => openEditor(),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AnrColors.blue,
+                                foregroundColor: Colors.white,
                               ),
+                              icon: const Icon(Icons.add_rounded),
+                              label: const Text('Add first schedule'),
+                            ),
                           ],
-                        ),
+                        ],
                       ),
                     ),
+                  ),
+                ),
+              )
+            : RefreshIndicator(
+                onRefresh: load,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 840),
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
+                      children: [
+                        const CorbelGlassPane(
+                          padding: EdgeInsets.all(14),
+                          child: Text(
+                            'Schedules create dated trip drafts for matching '
+                            'Sri Lankan days without duplicates. Existing '
+                            'trips and bookings are never modified when a '
+                            'schedule is edited or deactivated.',
+                            style: TextStyle(
+                              color: AnrColors.muted,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        for (final tpl in templates)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: _ScheduleCard(
+                              template: tpl,
+                              canManage: canManage && !busy,
+                              onEdit: () => openEditor(tpl),
+                              onToggle: () => toggleActive(tpl),
+                              onGenerate: () => generateTrips(tpl),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+      ),
     );
   }
 }
@@ -310,9 +373,10 @@ class _ScheduleCard extends StatelessWidget {
                   child: Text(
                     template.name,
                     style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: AnrColors.navy),
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: AnrColors.navy,
+                    ),
                   ),
                 ),
                 StatusPill(
@@ -338,7 +402,9 @@ class _ScheduleCard extends StatelessWidget {
             Text(
               'Default fare: ${formatMoney(template.fareMinor)} per seat',
               style: const TextStyle(
-                  fontWeight: FontWeight.w700, color: AnrColors.blue),
+                fontWeight: FontWeight.w700,
+                color: AnrColors.blue,
+              ),
             ),
             if (canManage) ...[
               const SizedBox(height: 12),
@@ -404,11 +470,12 @@ class _ScheduleEditorScreenState extends State<_ScheduleEditorScreen> {
     final e = widget.existing;
     nameCtrl = TextEditingController(text: e?.name ?? '');
     fareCtrl = TextEditingController(
-        text: e == null
-            ? ''
-            : (e.fareMinor % 100 == 0
+      text: e == null
+          ? ''
+          : (e.fareMinor % 100 == 0
                 ? '${e.fareMinor ~/ 100}'
-                : (e.fareMinor / 100).toStringAsFixed(2)));
+                : (e.fareMinor / 100).toStringAsFixed(2)),
+    );
     routeId = e != null && widget.routes.containsKey(e.routeId)
         ? e.routeId
         : widget.routes.keys.first;
@@ -490,19 +557,28 @@ class _ScheduleEditorScreenState extends State<_ScheduleEditorScreen> {
   Widget build(BuildContext context) {
     final arrivalOffset = (departureMinutes + durationMinutes) ~/ 1440;
     final arrivalClock = formatClockMinutes(departureMinutes + durationMinutes);
-    return Scaffold(
-      appBar: AppBar(
-        title: BarTitle(
-            widget.existing == null ? 'Add schedule' : 'Edit schedule'),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 600),
-          child: Form(
-            key: formKey,
-            child: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: BarTitle(
+              widget.existing == null ? 'Add schedule' : 'Edit schedule'),
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: Form(
+              key: formKey,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+                children: [
+                  CorbelGlassPane(
+                    radius: 22,
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                 TextFormField(
                   controller: nameCtrl,
                   enabled: !saving,
@@ -512,9 +588,8 @@ class _ScheduleEditorScreenState extends State<_ScheduleEditorScreen> {
                     hintText: 'e.g. Eravur → Colombo Night Express',
                     border: OutlineInputBorder(),
                   ),
-                  validator: (v) => (v ?? '').trim().isEmpty
-                      ? 'Enter a schedule name'
-                      : null,
+                  validator: (v) =>
+                      (v ?? '').trim().isEmpty ? 'Enter a schedule name' : null,
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
@@ -552,8 +627,10 @@ class _ScheduleEditorScreenState extends State<_ScheduleEditorScreen> {
                   onChanged: saving ? null : (v) => setState(() => busId = v),
                 ),
                 const SizedBox(height: 16),
-                const Text('Operating days (Sri Lankan date)',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
+                const Text(
+                  'Operating days (Sri Lankan date)',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
@@ -591,12 +668,12 @@ class _ScheduleEditorScreenState extends State<_ScheduleEditorScreen> {
                         onSelected: saving
                             ? null
                             : (on) => setState(() {
-                                  if (on) {
-                                    days.add(d);
-                                  } else {
-                                    days.remove(d);
-                                  }
-                                }),
+                                if (on) {
+                                  days.add(d);
+                                } else {
+                                  days.remove(d);
+                                }
+                              }),
                       ),
                   ],
                 ),
@@ -659,8 +736,9 @@ class _ScheduleEditorScreenState extends State<_ScheduleEditorScreen> {
                 TextFormField(
                   controller: fareCtrl,
                   enabled: !saving,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(
                     labelText: 'Default fare per seat (Rs.)',
                     hintText: 'e.g. 1500',
@@ -675,20 +753,28 @@ class _ScheduleEditorScreenState extends State<_ScheduleEditorScreen> {
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 12),
-                  Text(error!,
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.error)),
+                  Text(
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
                 ],
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AnrColors.ocean,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
                   onPressed: saving ? null : save,
                   icon: const Icon(Icons.save_outlined),
-                  label: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Text(saving ? 'Saving…' : 'Save schedule'),
-                  ),
+                  label: Text(saving ? 'Saving…' : 'Save schedule'),
                 ),
-              ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -698,10 +784,7 @@ class _ScheduleEditorScreenState extends State<_ScheduleEditorScreen> {
 }
 
 class _GenerateTripsDialog extends StatefulWidget {
-  const _GenerateTripsDialog({
-    required this.template,
-    required this.todayUtc,
-  });
+  const _GenerateTripsDialog({required this.template, required this.todayUtc});
 
   final ScheduleTemplate template;
   final DateTime todayUtc;
@@ -829,4 +912,3 @@ class _GenerateTripsDialogState extends State<_GenerateTripsDialog> {
     );
   }
 }
-

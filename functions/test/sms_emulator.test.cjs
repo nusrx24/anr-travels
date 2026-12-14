@@ -95,8 +95,8 @@ test('Booking: ONE queued message with every seat; retries add none; ' +
   assert.equal(docs[0].id, f.id('confirmed'));
   assert.equal(m.kind, 'booking_confirmed');
   assert.equal(m.status, 'queued');
-  assert.match(m.text, /^Booking confirmed!\n/);
-  assert.match(m.text, /\nSeats: 01, 02, 03\n/);
+  assert.match(m.text, /^Booking Confirmed!\n/);
+  assert.match(m.text, /\nSeat No: 01, 02, 03\n/);
   assert.match(m.text, /Booking Total: Rs\. 4,800\.00\nAmount Paid: Rs\. 0\.00\nBalance Due: Rs\. 4,800\.00/);
   assert.doesNotMatch(m.text, /receipt/i);
   assert.doesNotMatch(m.text, /localhost|http/);
@@ -107,14 +107,59 @@ test('Booking: ONE queued message with every seat; retries add none; ' +
     .where('bookingKey', '==', `${f.tripId}/b2`).get()).size, 0);
 });
 
+test('Booking SMS includes bus AC, arrival, Conductor No, stand, and Hotlines',
+  async () => {
+    const depMs = Date.now() + 2 * 86400000;
+    const arrMs = depMs + 5 * 3600000;
+    const boardMs = depMs + 25 * 60000;
+    const tripId = 'sms_full_' + suffix + '_' + (++seq);
+    await db.collection('staff').doc(owner).set({active: true, role: 'owner',
+      name: 'Owner Test'});
+    await db.collection('settings').doc('company').set({
+      businessName: 'ANR Travels',
+      phone: '0772 373979 / 0777776697',
+    });
+    await db.collection('trips').doc(tripId).set({
+      status: 'open', testOnly: true,
+      departureAt: Timestamp.fromMillis(depMs),
+      arrivalAt: Timestamp.fromMillis(arrMs),
+      seatNumbers: [1, 2], seatCount: 2, fareMinor: 150000,
+      route: {name: 'Eravur to Colombo', stops: ['Eravur', 'Colombo']},
+      bus: {
+        registration: 'NJ-5252', isAc: false,
+        conductorPhone: '+94778775252',
+      },
+    });
+    await call(bookSeats, {
+      tripId, requestId: 'full1', passengerName: 'Nusair',
+      phone: nextPhone(), seats: [1, 2],
+      boardingPoint: 'Chenkalady Stand', boardingTimeMs: boardMs,
+      dropOffPoint: 'Colombo Fort',
+    });
+    const m = (await db.collection(q.OUTBOX).doc(`${tripId}~full1~confirmed`)
+      .get()).data();
+    assert.match(m.text, /^Booking Confirmed!\nThank you for choosing ANR Travels/);
+    assert.match(m.text, /Bus: NJ-5252 \(Non-AC\)/);
+    assert.match(m.text, /Departure: Eravur @ /);
+    assert.match(m.text, /Boarding: Chenkalady Stand @ Est\. /);
+    assert.match(m.text, /Arrival: Colombo @ /);
+    assert.match(m.text, /Drop-off: Colombo Fort/);
+    assert.match(m.text, /Conductor No:\n0778775252/);
+    assert.match(m.text, /Please arrive 15 mins before departure\./);
+    assert.match(m.text,
+      /If conductor unreachable, call ANR:\n0772 373979\n0777776697/);
+    assert.equal(m.encoding, 'gsm7');
+    await db.collection('settings').doc('company').delete();
+  });
+
 test('Cancellation and part/full refunds: one message each, accurate wording',
   async () => {
     const f = await fixture({paid: 320000});
     await call(cancelBooking, f.cancel);
     await call(cancelBooking, f.cancel); // repeat
     const cancelled = await data(f.msg('cancelled'));
-    assert.match(cancelled.text, /^Booking cancelled\n/);
-    assert.match(cancelled.text, /Seats released: 01, 02/);
+    assert.match(cancelled.text, /^Booking Cancelled\n/);
+    assert.match(cancelled.text, /Seats Released: 01, 02/);
     assert.match(cancelled.text, /Refund Owed: Rs\. 3,200\.00 \(not yet returned\)/);
     await call(recordRefund, f.refund(100000, 0, 'r1', 'part'));
     await call(recordRefund, f.refund(100000, 0, 'r1', 'part')); // repeat
@@ -187,7 +232,7 @@ test('Delayed messages go out in order: confirmation, payment, then ' +
   assert.equal(await q.processMessage(db, f.id('confirmed'),
     deps({provider: p})), 'skipped');
   assert.deepEqual(p.calls.map((c) => c.text.split('\n')[0]),
-    ['Thank you for your payment!', 'Booking cancelled']);
+    ['Payment Received!', 'Booking Cancelled']);
   assert.match(p.calls[1].text,
     /Refund Owed: Rs\. 1,000\.00 \(not yet returned\)/);
 });
@@ -358,7 +403,7 @@ test('Cancelled before the confirmation is sent: confirmation skipped, ' +
   // Settling the confirmation sent the next message for the booking.
   assert.equal((await data(f.msg('cancelled'))).status, 'accepted');
   assert.equal(p.calls.length, 1);
-  assert.match(p.calls[0].text, /cancelled/);
+  assert.match(p.calls[0].text, /Cancelled/);
 });
 
 test('Old queued messages are not sent automatically', async () => {
@@ -561,7 +606,7 @@ test('Payment SMS test: the held confirmation is left unsent by the owner, ' +
   assert.equal((await q.approveAndSend(db, owner, ask, staging)).state,
     'accepted');
   assert.equal(p.calls.length, 1);
-  assert.match(p.calls[0].text, /^Thank you for your payment!\n/);
+  assert.match(p.calls[0].text, /^Payment Received!\n/);
   // An approved message cannot be declined afterwards.
   await assert.rejects(q.declineHeld(db, owner, {messageId: payId}, staging),
     /not approved/);

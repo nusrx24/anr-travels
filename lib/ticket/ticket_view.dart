@@ -3,8 +3,8 @@ import 'ticket.dart';
 
 /// "077 93 93 967 / 076 01 62 610" with non-breaking spaces inside each
 /// number, so a line can wrap only between numbers.
-String bookingNumbers(String phone) => phone.split('/')
-    .map((n) => n.trim().replaceAll(' ', ' '))
+String bookingNumbers(String phone) => phone.split(RegExp(r'[/\r\n]+'))
+    .map((n) => n.trim().replaceAll(' ', '\u00a0'))
     .where((n) => n.isNotEmpty).join(' / ');
 
 /// The printable booking confirmation. Black on white, fixed width, so the
@@ -81,6 +81,7 @@ class TicketView extends StatelessWidget {
           if (d.stops.isNotEmpty) row('Stops', d.stops),
           row('Departure', d.departure, strong: true),
           if (d.busLabel.isNotEmpty) row('Bus', d.busLabel),
+          if (d.conductorPhone.isNotEmpty) row('Conductor No', d.conductorPhone),
           row(d.seatCount == 1 ? 'Seat' : 'Seats (${d.seatCount})', d.seats,
               strong: true),
           divider,

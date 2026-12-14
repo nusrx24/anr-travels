@@ -139,9 +139,10 @@ test('The seats-cancelled text message', () => {
     seats: [4, 5], seatsKept: [1, 2, 3], totalMinor: 300000,
     paidMinor: 400000, balanceMinor: 0, refundOwedMinor: 100000,
     bookingsPhone: '077 93 93 967'});
-  assert.match(text, /Seats cancelled/);
+  assert.match(text, /Seats Cancelled/);
   assert.match(text, /Seats Cancelled: 04, 05/);
   assert.match(text, /Seats Still Booked: 01, 02, 03/);
   assert.match(text, /New Booking Total: Rs\. 3,000\.00/);
   assert.match(text, /Refund Owed: Rs\. 1,000\.00/);
+  assert.match(text, /Hotlines:\n077 93 93 967/);
 });

@@ -184,8 +184,9 @@ test('Company details: owner edits (validated); ticket printers read',
     for (const name of ['viewer', 'cashier', 'fleet', 'none', 'disabled']) {
       await assertFails(company(name));
     }
+    await assertSucceeds(company('owner', {phone: '0772 373979 / 0777776697'}));
     await assertFails(company('owner', {businessName: ''}));
-    await assertFails(company('owner', {phone: 'x'.repeat(41)}));
+    await assertFails(company('owner', {phone: 'x'.repeat(121)}));
     await assertFails(company('owner', {logoUrl: 'http://evil'}));
     await assertFails(company('owner', {updatedBy: uid('viewer')}));
     await assertFails(setDoc(doc(db('owner'), 'settings/other'),

@@ -5,6 +5,7 @@ import {shortRef} from "./booking_search";
 import {belongsHere} from "./environment";
 import {assertEnabledEnvironment, assertPermission, requireSignedIn}
   from "./guards";
+import {summarizeExpenses} from "./trip_finance";
 
 // Reports read the EXISTING records only (no second money ledger):
 // - payment receipts  trips/*/bookings/*/payments/*  (amountMinor, method,
@@ -70,6 +71,8 @@ export type CashLine = {
   returnedCashMinor: number; returnedBankMinor: number;
   returnedOtherMinor: number; returnedMinor: number; refundsCount: number;
   netMinor: number;
+  expensesMinor: number; crewExpensesMinor: number;
+  otherExpensesMinor: number; netProfitMinor: number;
 };
 
 /** @return {CashLine} All zero. */
@@ -77,7 +80,8 @@ export function emptyCashLine(): CashLine {
   return {receivedCashMinor: 0, receivedBankMinor: 0, receivedOtherMinor: 0,
     receivedMinor: 0, paymentsCount: 0, returnedCashMinor: 0,
     returnedBankMinor: 0, returnedOtherMinor: 0, returnedMinor: 0,
-    refundsCount: 0, netMinor: 0};
+    refundsCount: 0, netMinor: 0, expensesMinor: 0, crewExpensesMinor: 0,
+    otherExpensesMinor: 0, netProfitMinor: 0};
 }
 
 /**
@@ -102,6 +106,26 @@ export function addToLine(line: CashLine, kind: "payment" | "refund",
     line.refundsCount += count;
   }
   line.netMinor = line.receivedMinor - line.returnedMinor;
+  line.netProfitMinor = line.netMinor - line.expensesMinor;
+}
+
+/**
+ * Add one non-voided expense to a cash line.
+ * @param {CashLine} line Line to update.
+ * @param {string} category Expense category.
+ * @param {number} amount Minor units.
+ */
+function addExpenseToLine(
+  line: CashLine,
+  category: string,
+  amount: number,
+): void {
+  const isCrew = category === "driver_wage" ||
+    category === "conductor_wage" || category === "crew_allowance";
+  if (isCrew) line.crewExpensesMinor += amount;
+  else line.otherExpensesMinor += amount;
+  line.expensesMinor += amount;
+  line.netProfitMinor = line.netMinor - line.expensesMinor;
 }
 
 /**
@@ -152,9 +176,12 @@ export const cashReport = onCall({
 
   const byDay = new Map(range.days.map((day) => [day, emptyCashLine()]));
   if (d.tripId) {
-    // One trip: read its receipts in full (bounded by its bookings).
-    const bookings = await db.collection("trips").doc(d.tripId)
-      .collection("bookings").get();
+    // One trip: read its receipts and expenses in full.
+    const tripRef = db.collection("trips").doc(d.tripId);
+    const [bookings, expSnap] = await Promise.all([
+      tripRef.collection("bookings").get(),
+      tripRef.collection("expenses").get(),
+    ]);
     await Promise.all(bookings.docs.map(async (b) => {
       for (const [kind, sub] of [["payment", "payments"],
         ["refund", "refunds"]] as const) {
@@ -171,25 +198,53 @@ export const cashReport = onCall({
         }
       }
     }));
+    for (const e of expSnap.docs) {
+      const ed = e.data();
+      if (!belongsHere(ed) || ed.voided === true) continue;
+      const at = ed.recordedAt;
+      const amount = ed.amountMinor;
+      if (!(at instanceof Timestamp) || !Number.isSafeInteger(amount) ||
+          amount <= 0) continue;
+      const ms = at.toMillis();
+      if (ms < range.start || ms >= range.end) continue;
+      addExpenseToLine(byDay.get(sriLankaDayOf(ms))!,
+        String(ed.category ?? "other"), amount);
+    }
   } else {
-    // All bookings: exact aggregates per day, per method.
+    // All bookings: exact aggregates per day, per method, plus expenses.
     const sources = [["payment", db.collectionGroup("payments")],
       ["refund", db.collectionGroup("refunds")]] as const;
-    await Promise.all(range.days.map(async (day) => {
-      const start = sriLankaDayStart(day);
-      const line = byDay.get(day)!;
-      await Promise.all(sources.map(async ([kind, base]) => {
-        const [all, cash, bank] = await Promise.all([
-          aggregate(base, start, start + DAY_MS, null),
-          aggregate(base, start, start + DAY_MS, "cash"),
-          aggregate(base, start, start + DAY_MS, "bank"),
-        ]);
-        addToLine(line, kind, "cash", cash.sum, cash.count);
-        addToLine(line, kind, "bank", bank.sum, bank.count);
-        addToLine(line, kind, "other", all.sum - cash.sum - bank.sum,
-          all.count - cash.count - bank.count);
-      }));
-    }));
+    const [expSnap] = await Promise.all([
+      db.collectionGroup("expenses")
+        .where("recordedAt", ">=", Timestamp.fromMillis(range.start))
+        .where("recordedAt", "<", Timestamp.fromMillis(range.end))
+        .get(),
+      Promise.all(range.days.map(async (day) => {
+        const start = sriLankaDayStart(day);
+        const line = byDay.get(day)!;
+        await Promise.all(sources.map(async ([kind, base]) => {
+          const [all, cash, bank] = await Promise.all([
+            aggregate(base, start, start + DAY_MS, null),
+            aggregate(base, start, start + DAY_MS, "cash"),
+            aggregate(base, start, start + DAY_MS, "bank"),
+          ]);
+          addToLine(line, kind, "cash", cash.sum, cash.count);
+          addToLine(line, kind, "bank", bank.sum, bank.count);
+          addToLine(line, kind, "other", all.sum - cash.sum - bank.sum,
+            all.count - cash.count - bank.count);
+        }));
+      })),
+    ]);
+    for (const e of expSnap.docs) {
+      const ed = e.data();
+      if (!belongsHere(ed) || ed.voided === true) continue;
+      const at = ed.recordedAt;
+      const amount = ed.amountMinor;
+      if (!(at instanceof Timestamp) || !Number.isSafeInteger(amount) ||
+          amount <= 0) continue;
+      const line = byDay.get(sriLankaDayOf(at.toMillis()));
+      if (line) addExpenseToLine(line, String(ed.category ?? "other"), amount);
+    }
   }
   const totals = emptyCashLine();
   const days = range.days.map((day) => {
@@ -209,12 +264,16 @@ export type TripLine = {
   activeValueMinor: number; receivedOnActiveMinor: number;
   outstandingMinor: number; receivedMinor: number;
   refundsReturnedMinor: number; refundLiabilityMinor: number;
+  driverSpendMinor: number; conductorSpendMinor: number;
+  crewSpendMinor: number; otherExpenseMinor: number;
+  totalExpenseMinor: number; netCollectedMinor: number;
+  netProfitMinor: number; projectedProfitMinor: number;
 };
 
 /**
- * Per-trip figures from the trip's own bookings, by exact aggregation.
- * Cancelled bookings never count towards balances customers still owe;
- * money counts as returned only when a refund was recorded.
+ * Per-trip figures from the trip's own bookings and expenses, by exact
+ * aggregation. Cancelled bookings never count towards balances customers
+ * still owe; money counts as returned only when a refund was recorded.
  * @param {FirebaseFirestore.DocumentReference} trip Trip.
  * @param {number} seatCount Seats on the trip.
  * @return {Promise<TripLine>} Figures.
@@ -224,7 +283,7 @@ export async function tripLine(
 ): Promise<TripLine> {
   const bookings = trip.collection("bookings");
   const sum = (f: string) => AggregateField.sum(f);
-  const [active, activeRefunds, cancelled, seats] = await Promise.all([
+  const [active, activeRefunds, cancelled, seats, expSnap] = await Promise.all([
     bookings.where("status", "==", "confirmed").aggregate({
       n: AggregateField.count(), value: sum("totalMinor"),
       paid: sum("paidMinor")}).get(),
@@ -237,6 +296,7 @@ export async function tripLine(
       n: AggregateField.count(), paid: sum("paidMinor"),
       due: sum("refundDueMinor"), refunded: sum("refundedMinor")}).get(),
     trip.collection("seat_reservations").count().get(),
+    trip.collection("expenses").get(),
   ]);
   const a = active.data();
   const c = cancelled.data();
@@ -249,6 +309,9 @@ export async function tripLine(
   const dueActive = Number(r.due ?? 0);
   const refundedActive = Number(r.refunded ?? 0);
   const refunded = Number(c.refunded ?? 0) + refundedActive;
+  const receivedMinor = paidActive + Number(c.paid ?? 0);
+  const netCollectedMinor = receivedMinor - refunded;
+  const exp = summarizeExpenses(expSnap.docs.map((doc) => doc.data()));
   return {
     confirmedBookings: Number(a.n ?? 0),
     cancelledBookings: Number(c.n ?? 0),
@@ -257,9 +320,13 @@ export async function tripLine(
     activeValueMinor: value,
     receivedOnActiveMinor: paidActive,
     outstandingMinor: value - paidActive + dueActive,
-    receivedMinor: paidActive + Number(c.paid ?? 0),
+    receivedMinor,
     refundsReturnedMinor: refunded,
     refundLiabilityMinor: Number(c.due ?? 0) + dueActive - refunded,
+    ...exp,
+    netCollectedMinor,
+    netProfitMinor: netCollectedMinor - exp.totalExpenseMinor,
+    projectedProfitMinor: value - exp.totalExpenseMinor,
   };
 }
 
@@ -316,13 +383,16 @@ export const tripReport = onCall({
       status: data.status ?? null,
       maintenanceHold: Array.isArray(data.maintenanceBlockIds) &&
         data.maintenanceBlockIds.length > 0,
+      attendanceSummary: data.attendanceSummary ?? null,
       ...await tripLine(t.ref, Number(data.seatCount ?? 0)),
     };
   }));
   const keys: (keyof TripLine)[] = ["confirmedBookings", "cancelledBookings",
     "occupiedSeats", "seatCount", "activeValueMinor", "receivedOnActiveMinor",
     "outstandingMinor", "receivedMinor", "refundsReturnedMinor",
-    "refundLiabilityMinor"];
+    "refundLiabilityMinor", "driverSpendMinor", "conductorSpendMinor",
+    "crewSpendMinor", "otherExpenseMinor", "totalExpenseMinor",
+    "netCollectedMinor", "netProfitMinor", "projectedProfitMinor"];
   const totals = Object.fromEntries(keys.map((k) =>
     [k, rows.reduce((s, r) => s + r[k], 0)]));
   return {basis: "departure_date", fromDay: d.fromDay, toDay: d.toDay,

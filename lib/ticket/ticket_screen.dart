@@ -122,66 +122,177 @@ class _TicketScreenState extends State<TicketScreen> {
   Widget build(BuildContext context) {
     final d = data;
     final missing = d?.company.missing ?? const [];
-    return Scaffold(
-      appBar: AppBar(
-        title: const BarTitle('Booking confirmation'),
-        actions: [IconButton(onPressed: loading ? null : load,
-            tooltip: 'Refresh', icon: const Icon(Icons.refresh))],
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: const BarTitle('Booking confirmation'),
+          actions: [
+            IconButton(
+              onPressed: loading ? null : load,
+              tooltip: 'Refresh',
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        body: loading && d == null
+            ? const Center(child: CircularProgressIndicator())
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 700),
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+                    children: [
+                      if (error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AnrColors.downSoft,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Text(
+                              error!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (d != null) ...[
+                        if (missing.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: CorbelGlassPane(
+                              radius: 16,
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(Icons.info_outline,
+                                      size: 18, color: AnrColors.blue),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Not on the ticket yet: company '
+                                      '${missing.join(' and ')}. '
+                                      '${StaffAccess.of(context).isOwner ? 'Add them in More → Settings.' : 'Ask the owner to add them.'} '
+                                      '(This note is not printed.)',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: AnrColors.muted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        CorbelGlassPane(
+                          radius: 18,
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: AnrColors.ocean,
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 12),
+                                  ),
+                                  onPressed: busy
+                                      ? null
+                                      : () => run(
+                                            (pdf) => Printing.layoutPdf(
+                                                onLayout: (_) async => pdf,
+                                                name: fileName),
+                                            'Sent to the print dialog.',
+                                          ),
+                                  icon: const Icon(Icons.print, size: 18),
+                                  label: const Text('Print'),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 12),
+                                  ),
+                                  onPressed: busy
+                                      ? null
+                                      : () => run(
+                                            (pdf) async => Printing.sharePdf(
+                                                bytes: pdf, filename: fileName),
+                                            'PDF ready: $fileName',
+                                          ),
+                                  icon: const Icon(Icons.download, size: 18),
+                                  label: const Text('Download PDF'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (message != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFDCFCE7),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  message!,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF166534),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 16),
+                        // Scales down on narrow screens; the PDF uses full size.
+                        Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color:
+                                        AnrColors.ocean.withValues(alpha: 0.14),
+                                    blurRadius: 24,
+                                    offset: const Offset(0, 10),
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(16),
+                                child: Material(
+                                  color: Colors.white,
+                                  child: RepaintBoundary(
+                                    key: ticketKey,
+                                    child: TicketView(data: d),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
       ),
-      body: loading && d == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: const EdgeInsets.all(16), children: [
-              if (error != null)
-                Text(error!, style: TextStyle(
-                    color: Theme.of(context).colorScheme.error)),
-              if (d != null) ...[
-                if (missing.isNotEmpty)
-                  Card(child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text('Not on the ticket yet: company '
-                        '${missing.join(' and ')}. '
-                        '${StaffAccess.of(context).isOwner
-                            ? 'Add them in More → Settings.'
-                            : 'Ask the owner to add them.'} '
-                        '(This note is not printed.)'),
-                  )),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  FilledButton.icon(
-                    onPressed: busy ? null : () => run(
-                        (pdf) => Printing.layoutPdf(
-                            onLayout: (_) async => pdf, name: fileName),
-                        'Sent to the print dialog.'),
-                    icon: const Icon(Icons.print),
-                    label: const Text('Print'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: busy ? null : () => run(
-                        (pdf) async => Printing.sharePdf(bytes: pdf,
-                            filename: fileName),
-                        'PDF ready: $fileName'),
-                    icon: const Icon(Icons.download),
-                    label: const Text('Download PDF'),
-                  ),
-                ]),
-                if (message != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Semantics(liveRegion: true, child: Text(message!)),
-                  ),
-                const SizedBox(height: 16),
-                // Scales down on narrow screens; the PDF uses full size.
-                Center(child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Material(
-                    elevation: 2,
-                    child: RepaintBoundary(
-                      key: ticketKey,
-                      child: TicketView(data: d),
-                    ),
-                  ),
-                )),
-              ],
-            ]),
     );
   }
 }

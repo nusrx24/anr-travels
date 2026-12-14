@@ -6,6 +6,8 @@ import 'common/anr_theme.dart';
 import 'common/app_environment.dart';
 import 'common/format.dart';
 import 'common/seat_availability.dart';
+import 'fleet/bus_crew_widgets.dart';
+import 'fleet/trip_finance_screen.dart';
 import 'trip_review_screen.dart';
 import 'staff/staff_access.dart';
 
@@ -45,6 +47,7 @@ class _TripsScreenState extends State<TripsScreen> {
   String? error;
 
   List<QueryDocumentSnapshot<Map<String, dynamic>>> trips = [];
+  Map<String, Map<String, dynamic>> openTrips = {};
   Map<String, Map<String, dynamic>> buses = {};
   Map<String, Map<String, dynamic>> routes = {};
 
@@ -82,6 +85,10 @@ class _TripsScreenState extends State<TripsScreen> {
             .get(const GetOptions(source: Source.server)),
         db.collection('routes')
             .get(const GetOptions(source: Source.server)),
+        db.collection('trips')
+            .orderBy('departureAt', descending: true)
+            .limit(50)
+            .get(const GetOptions(source: Source.server)),
       ]);
 
       if (!mounted) return;
@@ -96,6 +103,10 @@ class _TripsScreenState extends State<TripsScreen> {
         };
         routes = {
           for (final document in results[2].docs)
+            document.id: document.data(),
+        };
+        openTrips = {
+          for (final document in results[3].docs)
             document.id: document.data(),
         };
       });
@@ -279,10 +290,45 @@ class _TripsScreenState extends State<TripsScreen> {
               InfoTag(Icons.payments_outlined,
                   '${formatMoney(trip['fareMinor'] as int)} per seat'),
             ]),
+            const SizedBox(height: 8),
+            Builder(builder: (_) {
+              final opened = openTrips[doc.id];
+              final draftCrew = BusCrewAssignment.fromMap(trip);
+              final crewSource = open && opened?['bus'] is Map
+                  ? opened!['bus'] as Map
+                  : open && trip['bus'] is Map
+                      ? trip['bus'] as Map
+                      : (!draftCrew.isEmpty ? trip : bus);
+              final crew = BusCrewAssignment.fromMap(crewSource);
+              return CrewAssignmentRow(
+                crew: crew,
+                onEdit: open &&
+                        operationsEnabled &&
+                        access.can(StaffAccess.manageFleet)
+                    ? () async {
+                        final res = await showEditTripCrewDialog(
+                          context,
+                          tripId: doc.id,
+                          initial: crew,
+                          saveRemote: true,
+                        );
+                        if (res != null && mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Trip crew updated.')),
+                          );
+                          await load();
+                        }
+                      }
+                    : null,
+              );
+            }),
             if (open) ...[
               const SizedBox(height: 12),
               SeatAvailability(key: ValueKey('${doc.id}-$loadCount'),
                   tripId: doc.id),
+              if (access.can(StaffAccess.viewReports) ||
+                  access.can(StaffAccess.manageFleet))
+                _tripFinanceStrip(openTrips[doc.id]),
             ],
             const SizedBox(height: 14),
             if (open)
@@ -295,6 +341,14 @@ class _TripsScreenState extends State<TripsScreen> {
                   icon: const Icon(Icons.event_seat),
                   label: const Text('Book seats'),
                 ),
+                if (access.can(StaffAccess.viewReports) ||
+                    access.can(StaffAccess.manageFleet))
+                  FilledButton.tonalIcon(
+                    onPressed: () =>
+                        openScreen(TripFinanceScreen(tripId: doc.id)),
+                    icon: const Icon(Icons.trending_up_rounded, size: 18),
+                    label: const Text('Crew & profit'),
+                  ),
                 OutlinedButton.icon(
                   onPressed: () =>
                       openScreen(TripReviewScreen(tripId: doc.id)),
@@ -311,6 +365,83 @@ class _TripsScreenState extends State<TripsScreen> {
             else
               const Text('Not open for bookings yet. Someone who manages '
                   'buses, routes and trips must open it.'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tripFinanceStrip(Map<String, dynamic>? opened) {
+    if (opened == null) return const SizedBox.shrink();
+    final fin = opened['financeSummary'] is Map
+        ? opened['financeSummary'] as Map
+        : const {};
+    final att = opened['attendanceSummary'] is Map
+        ? opened['attendanceSummary'] as Map
+        : const {};
+    final crewSpend = (fin['crewSpendMinor'] as num?)?.toInt() ?? 0;
+    final totalExp = (fin['totalExpenseMinor'] as num?)?.toInt() ?? 0;
+    String attText(String role, String label) {
+      final entry = att[role];
+      if (entry is! Map) return '$label: —';
+      final st = '${entry['status'] ?? ''}';
+      return switch (st) {
+        'present' => '$label: ✓',
+        'substitute' => '$label: Sub',
+        'absent' => '$label: Absent',
+        _ => '$label: —',
+      };
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF0F6FF),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFD0E3FA)),
+        ),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.how_to_reg_outlined,
+                    size: 15, color: AnrColors.ocean),
+                const SizedBox(width: 4),
+                Text(
+                  '${attText('driver', 'Driver')} · '
+                  '${attText('conductor', 'Conductor')}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AnrColors.navy,
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.receipt_long_outlined,
+                    size: 15, color: AnrColors.ocean),
+                const SizedBox(width: 4),
+                Text(
+                  'Crew ${formatMoney(crewSpend)} · '
+                  'Total exp ${formatMoney(totalExp)}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AnrColors.ocean,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -375,6 +506,10 @@ class AddTripScreen extends StatefulWidget {
 class _AddTripScreenState extends State<AddTripScreen> {
   final formKey = GlobalKey<FormState>();
   final fareController = TextEditingController();
+  final driverNameController = TextEditingController();
+  final driverPhoneController = TextEditingController();
+  final conductorNameController = TextEditingController();
+  final conductorPhoneController = TextEditingController();
 
   // Keep the same document ID across retries.
   final draftRef =
@@ -384,6 +519,7 @@ class _AddTripScreenState extends State<AddTripScreen> {
   String? selectedRoute;
   DateTime? departureUtc;
   DateTime? arrivalUtc;
+  List<CrewProfileOption> savedProfiles = const [];
 
   bool saving = false;
   String? error;
@@ -392,8 +528,29 @@ class _AddTripScreenState extends State<AddTripScreen> {
   bool get locked => saving || pendingPayload != null;
 
   @override
+  void initState() {
+    super.initState();
+    loadActiveCrewProfiles().then((list) {
+      if (mounted) setState(() => savedProfiles = list);
+    });
+  }
+
+  void _applyBusDefaultCrew(String? busId) {
+    final b = busId == null ? null : widget.buses[busId];
+    final crew = BusCrewAssignment.fromMap(b);
+    driverNameController.text = crew.driver.name;
+    driverPhoneController.text = crew.driver.displayPhone;
+    conductorNameController.text = crew.conductor.name;
+    conductorPhoneController.text = crew.conductor.displayPhone;
+  }
+
+  @override
   void dispose() {
     fareController.dispose();
+    driverNameController.dispose();
+    driverPhoneController.dispose();
+    conductorNameController.dispose();
+    conductorPhoneController.dispose();
     super.dispose();
   }
 
@@ -487,6 +644,12 @@ class _AddTripScreenState extends State<AddTripScreen> {
         return;
       }
 
+      String normalizedOrEmpty(TextEditingController c) {
+        final t = c.text.trim();
+        if (t.isEmpty) return '';
+        return normalizeSriLankanPhone(t) ?? t;
+      }
+
       pendingPayload = {
         'routeId': selectedRoute,
         'busId': selectedBus,
@@ -494,6 +657,10 @@ class _AddTripScreenState extends State<AddTripScreen> {
         'arrivalAt': Timestamp.fromDate(arrivalUtc!),
         'fareMinor': parseFare()!,
         'status': 'draft',
+        'driverName': driverNameController.text.trim(),
+        'driverPhone': normalizedOrEmpty(driverPhoneController),
+        'conductorName': conductorNameController.text.trim(),
+        'conductorPhone': normalizedOrEmpty(conductorPhoneController),
         'createdBy': user.uid,
       };
     }
@@ -559,152 +726,337 @@ class _AddTripScreenState extends State<AddTripScreen> {
   @override
   Widget build(BuildContext context) {
     if (widget.buses.isEmpty || widget.routes.isEmpty) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Create trip draft')),
-        body: const Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-              'Add at least one bus and one active route first.',
-              textAlign: TextAlign.center,
+      return CorbelBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            title: const BarTitle('Create trip draft'),
+          ),
+          body: const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: CorbelGlassPane(
+                radius: 20,
+                padding: EdgeInsets.all(20),
+                child: Text(
+                  'Add at least one bus and one active route first.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
             ),
           ),
         ),
       );
     }
 
-    return PopScope(
-      canPop: !saving,
-      child: Scaffold(
-        appBar: AppBar(title: const Text('Create trip draft')),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 600),
-            child: Form(
-              key: formKey,
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  const Text(
-                    'All dates and times below are Sri Lankan time. '
-                    'This saves a planning draft, not a confirmed '
-                    'bus assignment.',
-                  ),
-                  const SizedBox(height: 24),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Route',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      for (final entry in widget.routes.entries)
-                        DropdownMenuItem(
-                          value: entry.key,
-                          child: Text(
-                            entry.value['name'] as String,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+    return CorbelBackdrop(
+      child: PopScope(
+        canPop: !saving,
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            title: const BarTitle('Create trip draft'),
+          ),
+          bottomNavigationBar: Container(
+            decoration: const BoxDecoration(
+              color: Color(0xFAF7FAFF),
+              border: Border(top: BorderSide(color: Color(0x220F3466))),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Center(
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: saving ? null : save,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AnrColors.blue,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(48),
                         ),
-                    ],
-                    onChanged: locked
-                        ? null
-                        : (value) => setState(() => selectedRoute = value),
-                    validator: (value) =>
-                        value == null ? 'Choose a route' : null,
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Proposed bus',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      for (final entry in widget.buses.entries)
-                        DropdownMenuItem(
-                          value: entry.key,
-                          child: Text(
-                            '${entry.value['registration']} · '
-                            '${entry.value['isAc'] == true ? "AC" : "Non-AC"}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        icon: const Icon(Icons.save_outlined),
+                        label: Text(
+                          saving
+                              ? 'Saving…'
+                              : pendingPayload != null
+                                  ? 'Retry save'
+                                  : 'Save trip draft',
                         ),
-                    ],
-                    onChanged: locked
-                        ? null
-                        : (value) => setState(() => selectedBus = value),
-                    validator: (value) =>
-                        value == null ? 'Choose a bus' : null,
-                  ),
-                  const SizedBox(height: 16),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.departure_board),
-                    title: const Text('Departure date and time'),
-                    subtitle: Text(
-                      departureUtc == null
-                          ? 'Tap to choose'
-                          : formatSriLankaTime(
-                              Timestamp.fromDate(departureUtc!),
-                            ),
-                    ),
-                    onTap: locked ? null : () => chooseTime(true),
-                  ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.flag_outlined),
-                    title: const Text('Expected arrival date and time'),
-                    subtitle: Text(
-                      arrivalUtc == null
-                          ? 'Choose the next date for overnight arrivals'
-                          : formatSriLankaTime(
-                              Timestamp.fromDate(arrivalUtc!),
-                            ),
-                    ),
-                    onTap: locked ? null : () => chooseTime(false),
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: fareController,
-                    enabled: !locked,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Fixed fare per seat',
-                      prefixText: 'Rs. ',
-                      helperText: 'Example: 1500 or 1500.50; no commas',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (_) => parseFare() == null
-                        ? 'Enter a fare above 0, up to Rs. 1,000,000'
-                        : null,
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 16),
-                    Text(
-                      error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
                       ),
                     ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Form(
+                key: formKey,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                  children: [
+                    CorbelGlassPane(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'Route, coach & schedule',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AnrColors.navy,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'All times are Sri Lankan time. Review the seat layout on the next screen to open bookings.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AnrColors.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Route',
+                              prefixIcon: Icon(Icons.route_outlined),
+                              filled: true,
+                              fillColor: Colors.white,
+                            ),
+                            items: [
+                              for (final entry in widget.routes.entries)
+                                DropdownMenuItem(
+                                  value: entry.key,
+                                  child: Text(
+                                    entry.value['name'] as String,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: locked
+                                ? null
+                                : (value) =>
+                                    setState(() => selectedRoute = value),
+                            validator: (value) =>
+                                value == null ? 'Choose a route' : null,
+                          ),
+                          const SizedBox(height: 14),
+                          DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Proposed bus',
+                              prefixIcon: Icon(Icons.directions_bus_outlined),
+                              filled: true,
+                              fillColor: Colors.white,
+                            ),
+                            items: [
+                              for (final entry in widget.buses.entries)
+                                DropdownMenuItem(
+                                  value: entry.key,
+                                  child: Text(
+                                    '${entry.value['registration']} · '
+                                    '${entry.value['isAc'] == true ? "AC" : "Non-AC"}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: locked
+                                ? null
+                                : (value) => setState(() {
+                                      selectedBus = value;
+                                      _applyBusDefaultCrew(value);
+                                    }),
+                            validator: (value) =>
+                                value == null ? 'Choose a bus' : null,
+                          ),
+                          const SizedBox(height: 14),
+                          LayoutBuilder(builder: (context, tBox) {
+                            final stackTimes = tBox.maxWidth < 420;
+                            Widget timeCard({
+                              required String label,
+                              required String value,
+                              required IconData icon,
+                              required bool set,
+                              required VoidCallback? onTap,
+                            }) {
+                              return Material(
+                                color: set ? AnrColors.tileIce : Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  side: BorderSide(
+                                    color: set
+                                        ? const Color(0x551565C0)
+                                        : AnrColors.line,
+                                  ),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: onTap,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Row(
+                                      children: [
+                                        Icon(icon,
+                                            size: 20, color: AnrColors.ocean),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                label,
+                                                style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AnrColors.muted,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                value,
+                                                style: TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: set
+                                                      ? FontWeight.w800
+                                                      : FontWeight.w600,
+                                                  color: set
+                                                      ? AnrColors.navy
+                                                      : AnrColors.faint,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+
+                            final depCard = timeCard(
+                              label: 'Departure',
+                              value: departureUtc == null
+                                  ? 'Tap to pick date & time'
+                                  : formatSriLankaTime(
+                                      Timestamp.fromDate(departureUtc!)),
+                              icon: Icons.departure_board_rounded,
+                              set: departureUtc != null,
+                              onTap: locked ? null : () => chooseTime(true),
+                            );
+                            final arrCard = timeCard(
+                              label: 'Expected arrival',
+                              value: arrivalUtc == null
+                                  ? 'Tap to pick arrival'
+                                  : formatSriLankaTime(
+                                      Timestamp.fromDate(arrivalUtc!)),
+                              icon: Icons.flag_outlined,
+                              set: arrivalUtc != null,
+                              onTap: locked ? null : () => chooseTime(false),
+                            );
+                            if (stackTimes) {
+                              return Column(
+                                children: [
+                                  depCard,
+                                  const SizedBox(height: 10),
+                                  arrCard,
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Expanded(child: depCard),
+                                const SizedBox(width: 10),
+                                Expanded(child: arrCard),
+                              ],
+                            );
+                          }),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: fareController,
+                            enabled: !locked,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: const InputDecoration(
+                              labelText: 'Fixed fare per seat',
+                              prefixText: 'Rs. ',
+                              prefixIcon: Icon(Icons.payments_outlined),
+                              helperText:
+                                  'Example: 1500 or 1500.50; no commas',
+                              filled: true,
+                              fillColor: Colors.white,
+                            ),
+                            validator: (_) => parseFare() == null
+                                ? 'Enter a fare above 0, up to Rs. 1,000,000'
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    CrewFormSection(
+                      title: 'Driver profile',
+                      subtitle:
+                          'Auto-filled from the bus. Pick any saved driver for this trip.',
+                      icon: Icons.drive_eta_rounded,
+                      tint: AnrColors.tileIce,
+                      nameLabel: 'Driver name',
+                      nameHint: 'e.g. M. Kamal',
+                      phoneLabel: 'Driver phone number',
+                      phoneHint: 'e.g. 0771234567',
+                      nameController: driverNameController,
+                      phoneController: driverPhoneController,
+                      savedProfiles: savedProfiles
+                          .where((p) => p.role == 'driver')
+                          .toList(),
+                      onChanged: () => setState(() {}),
+                    ),
+                    const SizedBox(height: 12),
+                    CrewFormSection(
+                      title: 'Conductor profile',
+                      subtitle:
+                          'Auto-filled from the bus. Shown as Conductor No on passenger SMS.',
+                      icon: Icons.support_agent_rounded,
+                      tint: AnrColors.tileSky,
+                      nameLabel: 'Conductor name',
+                      nameHint: 'e.g. A. Jiffry',
+                      phoneLabel: 'Conductor number',
+                      phoneHint: 'e.g. 0778775252',
+                      nameController: conductorNameController,
+                      phoneController: conductorPhoneController,
+                      savedProfiles: savedProfiles
+                          .where((p) => p.role == 'conductor')
+                          .toList(),
+                      onChanged: () => setState(() {}),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 14),
+                      CorbelGlassPane(
+                        color: AnrColors.downSoft,
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          error!,
+                          style: const TextStyle(
+                            color: AnrColors.down,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
-                  const SizedBox(height: 24),
-                  FilledButton.icon(
-                    onPressed: saving ? null : save,
-                    icon: const Icon(Icons.save_outlined),
-                    label: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      child: Text(
-                        saving
-                            ? 'Saving…'
-                            : pendingPayload != null
-                                ? 'Retry save'
-                                : 'Save trip draft',
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

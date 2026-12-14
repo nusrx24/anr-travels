@@ -6,7 +6,8 @@ import {validateLayout, validateTrip, conflicts,
 import {assertEnabledEnvironment, requirePermission, requireSignedIn}
   from "./guards";
 import {maintenanceConflict} from "./maintenance";
-import {demoData} from "./environment";
+import {belongsHere, demoData} from "./environment";
+import {busCrewSnapshot, NormalizedCrew, parseCrewFields} from "./bus_crew";
 
 /**
  * Initialize Firebase Admin using GOOGLE_SERVICE_ACCOUNT_JSON when present.
@@ -64,6 +65,16 @@ export const openTrip = onCall({
       payload.confirmedAvailability !== true) {
     throw new HttpsError("invalid-argument",
       "Review the layout and confirm both checks before opening.");
+  }
+
+  let crewOverride: NormalizedCrew | undefined;
+  if (payload.crew !== undefined && payload.crew !== null) {
+    try {
+      crewOverride = parseCrewFields(payload.crew);
+    } catch (error) {
+      throw new HttpsError("invalid-argument",
+        error instanceof Error ? error.message : "Review the crew details.");
+    }
   }
 
   const tripId: string = payload.tripId;
@@ -170,7 +181,12 @@ export const openTrip = onCall({
       fareMinor: draft.fareMinor,
       status: "open",
       testOnly: demoData(),
-      bus: {registration: bus.registration, name: bus.name, isAc: bus.isAc},
+      bus: {
+        registration: bus.registration,
+        name: bus.name,
+        isAc: bus.isAc,
+        ...busCrewSnapshot(bus, crewOverride),
+      },
       route: {
         name: route.name,
         stops: route.stops,
@@ -199,6 +215,89 @@ export const openTrip = onCall({
   });
 });
 
+/**
+ * Update the assigned driver and/or conductor on an existing opened trip.
+ * Does not alter the permanent bus profile.
+ */
+export const updateTripCrew = onCall({
+  region: "us-central1",
+  maxInstances: 1,
+  timeoutSeconds: 60,
+}, async (request) => {
+  assertEnabledEnvironment();
+  const uid = requireSignedIn(request);
+  const d = (request.data || {}) as Record<string, unknown>;
+  if (!validId(d.tripId) || !validId(d.requestId)) {
+    throw new HttpsError("invalid-argument",
+      "Invalid trip or request reference.");
+  }
+  let crew: NormalizedCrew;
+  try {
+    crew = parseCrewFields(d);
+  } catch (error) {
+    throw new HttpsError("invalid-argument",
+      error instanceof Error ? error.message : "Invalid crew details.");
+  }
+
+  const tripId = d.tripId;
+  const requestId = d.requestId;
+  const tripRef = db.collection("trips").doc(tripId);
+  const logRef = db.collection("activity_logs").doc(`crew_${requestId}`);
+  const fingerprint = JSON.stringify({uid, tripId, ...crew});
+
+  return db.runTransaction(async (tx) => {
+    const staff = await requirePermission(tx, db, uid, "manageFleet");
+    const existingLog = await tx.get(logRef);
+    if (existingLog.exists) {
+      if (existingLog.get("fingerprint") !== fingerprint) {
+        throw new HttpsError("already-exists",
+          "This request reference was used for different crew details.");
+      }
+      return {tripId, alreadyUpdated: true};
+    }
+    const tripSnap = await tx.get(tripRef);
+    const trip = tripSnap.data();
+    if (!trip || !belongsHere(trip)) {
+      throw new HttpsError("not-found", "Trip not found.");
+    }
+    if (trip.status === "cancelled") {
+      throw new HttpsError("failed-precondition",
+        "Cannot update crew on a cancelled trip.");
+    }
+    const prevBus = (trip.bus && typeof trip.bus === "object" ?
+      trip.bus : {}) as Record<string, unknown>;
+    const before = busCrewSnapshot(prevBus);
+    const after = busCrewSnapshot(prevBus, crew);
+    const now = FieldValue.serverTimestamp();
+    // Replace `bus` cleanly without dotted paths or FieldValue.delete() so
+    // the Cloudflare Worker Firestore adapter matches Admin SDK.
+    tx.update(tripRef, {
+      bus: {
+        registration: prevBus.registration ?? null,
+        name: prevBus.name ?? null,
+        isAc: prevBus.isAc ?? false,
+        ...after,
+      },
+      crewUpdatedBy: uid,
+      crewUpdatedAt: now,
+    });
+    tx.create(logRef, {
+      category: "trip",
+      action: "trip_crew_updated",
+      tripId,
+      before,
+      after,
+      actorUid: uid,
+      actorName: typeof staff.name === "string" && staff.name.trim() ?
+        staff.name : null,
+      at: now,
+      testOnly: demoData(),
+      fingerprint,
+    });
+    return {tripId, alreadyUpdated: false};
+  });
+});
+
 export {bookSeats} from "./book_seats";
 export {markBoarded, updateBookingDetails, changeBookingSeats}
   from "./edit_booking";
@@ -222,3 +321,6 @@ export {sendQueuedMessage, sweepMessageQueue, resendMessage,
 export {customerPage} from "./customer_page";
 export {createCustomerLink, revokeCustomerLinks, openSimulatedCustomerPage}
   from "./customer_links_admin";
+export {prepareWhatsAppMessage} from "./whatsapp_message";
+export {saveCrewMember, recordTripCrewAttendance, recordTripExpense,
+  voidTripExpense} from "./trip_finance";

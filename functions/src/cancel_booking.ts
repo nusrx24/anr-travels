@@ -7,7 +7,7 @@ import {assertEnabledEnvironment, requirePermission, requireSignedIn}
 import {eventBase} from "./events";
 import {shortRef} from "./booking_search";
 import {prepareMessage} from "./sms_queue";
-import {cancelledText} from "./sms_text";
+import {cancelledText, tripSmsDetails} from "./sms_text";
 import {belongsHere, demoData} from "./environment";
 
 export const cancelBooking = onCall({
@@ -102,13 +102,17 @@ export const cancelBooking = onCall({
     });
     sms.queue({kind: "booking_cancelled", eventId: "cancelled",
       phone: booking.phone, actorUid: uid, staff, departureMs: null,
-      text: cancelledText({company: sms.company,
+      text: cancelledText({
+        ...tripSmsDetails(trip, booking),
+        company: sms.company,
         ref: shortRef(data.bookingId),
-        routeName: String(trip.route?.name ?? ""),
-        departureMs: trip.departureAt.toMillis(), seats,
+        seats,
         paidMinor: Number(booking.paidMinor ?? 0),
-        refundOwedMinor: refundDueMinor - refundedMinor, refundedMinor,
-        bookingsPhone: sms.phone, link: sms.link})});
+        refundOwedMinor: refundDueMinor - refundedMinor,
+        refundedMinor,
+        bookingsPhone: sms.phone,
+        link: sms.link,
+      })});
     return {bookingId: data.bookingId, status: "cancelled",
       alreadyCancelled: false, refundDueMinor};
   });

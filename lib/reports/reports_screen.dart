@@ -6,6 +6,7 @@ import '../booking_screen.dart';
 import '../common/anr_theme.dart';
 import '../common/format.dart';
 import '../common/server.dart';
+import '../fleet/trip_finance_screen.dart';
 import '../history/booking_history.dart';
 import '../staff/staff_access.dart';
 import 'report_charts.dart';
@@ -241,7 +242,7 @@ class _ReportTabState extends State<_ReportTab>
     final lines = <String>[];
     if (isCash && cash != null) {
       lines.add(
-          'Date,Payments,Received (LKR),Cash (LKR),Bank (LKR),Refunds,Returned (LKR),Net Collected (LKR)');
+          'Date,Payments,Received (LKR),Cash (LKR),Bank (LKR),Refunds,Returned (LKR),Net Collected (LKR),Crew Expenses (LKR),Other Expenses (LKR),Total Expenses (LKR),Net Profit (LKR)');
       for (final d in cash!.days) {
         lines.add([
           dayLabel(d.day),
@@ -252,11 +253,15 @@ class _ReportTabState extends State<_ReportTab>
           d.refunds,
           (d.returned / 100).toStringAsFixed(2),
           (d.net / 100).toStringAsFixed(2),
+          (d.crewExpenses / 100).toStringAsFixed(2),
+          (d.otherExpenses / 100).toStringAsFixed(2),
+          (d.expenses / 100).toStringAsFixed(2),
+          (d.netProfit / 100).toStringAsFixed(2),
         ].join(','));
       }
     } else if (!isCash && tripReport != null) {
       lines.add(
-          'Departure,Route,Bus,Status,Confirmed,Cancelled,Seats Occupied,Seat Capacity,Active Value (LKR),Received (LKR),Still Owed (LKR),Refunds Returned (LKR),Refunds Owed (LKR)');
+          'Departure,Route,Bus,Status,Confirmed,Cancelled,Seats Occupied,Seat Capacity,Active Value (LKR),Received (LKR),Still Owed (LKR),Refunds Returned (LKR),Refunds Owed (LKR),Driver Spend (LKR),Conductor Spend (LKR),Crew Spend (LKR),Other Expenses (LKR),Total Expenses (LKR),Net Profit Cash (LKR),Projected Profit (LKR)');
       for (final row in tripReport!.rows) {
         lines.add([
           '"${formatFriendlyTime(row.departure)}"',
@@ -272,6 +277,13 @@ class _ReportTabState extends State<_ReportTab>
           (row.outstanding / 100).toStringAsFixed(2),
           (row.refundsReturned / 100).toStringAsFixed(2),
           (row.refundLiability / 100).toStringAsFixed(2),
+          (row.driverSpend / 100).toStringAsFixed(2),
+          (row.conductorSpend / 100).toStringAsFixed(2),
+          (row.crewSpend / 100).toStringAsFixed(2),
+          (row.otherExpense / 100).toStringAsFixed(2),
+          (row.totalExpense / 100).toStringAsFixed(2),
+          (row.netProfit / 100).toStringAsFixed(2),
+          (row.projectedProfit / 100).toStringAsFixed(2),
         ].join(','));
       }
     } else {
@@ -518,7 +530,11 @@ class _ReportTabState extends State<_ReportTab>
     List<({String label, String value, String detail, IconData icon, Color bg})>
         tiles,
   ) {
-    final cols = maxWidth >= 960 ? 4 : 2;
+    final cols = maxWidth >= 1060
+        ? 3
+        : maxWidth >= 360
+            ? 2
+            : 1;
     final hPad = maxWidth >= 980 ? 56.0 : 32.0;
     final tileW =
         ((maxWidth.clamp(0, 1400) - hPad - 14 * (cols - 1)) / cols)
@@ -617,16 +633,23 @@ class _ReportTabState extends State<_ReportTab>
       (
         label: 'Net collected',
         value: formatMoney(t.net),
-        detail: 'Received − returned (not profit)',
+        detail: 'Cash ${formatMoney(t.receivedCash)} · Bank ${formatMoney(t.receivedBank)} ($bankPct%)',
         icon: Icons.account_balance_wallet_outlined,
         bg: AnrColors.tileMist,
       ),
       (
-        label: 'Cash vs Bank',
-        value: formatMoney(t.receivedCash),
-        detail: 'Bank ${formatMoney(t.receivedBank)} ($bankPct%)',
-        icon: Icons.account_balance_outlined,
+        label: 'Crew & trip expenses',
+        value: formatMoney(t.expenses),
+        detail: 'Crew ${formatMoney(t.crewExpenses)} · Other ${formatMoney(t.otherExpenses)}',
+        icon: Icons.receipt_long_outlined,
         bg: AnrColors.tileIce,
+      ),
+      (
+        label: 'Net profit',
+        value: formatMoney(t.netProfit),
+        detail: 'Net collected − recorded expenses',
+        icon: Icons.savings_outlined,
+        bg: t.netProfit >= 0 ? AnrColors.upSoft : AnrColors.downSoft,
       ),
     ]);
 
@@ -671,9 +694,10 @@ class _ReportTabState extends State<_ReportTab>
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Represents cash & bank movement only. Bus operating expenses are tracked separately.',
-            style: TextStyle(color: Color(0xC2FFFFFF), fontSize: 12.5),
+          Text(
+            'Net profit after ${formatMoney(t.expenses)} in recorded crew & '
+            'trip expenses: ${formatMoney(t.netProfit)}.',
+            style: const TextStyle(color: Color(0xC2FFFFFF), fontSize: 12.5),
           ),
         ],
       ),
@@ -855,7 +879,8 @@ class _ReportTabState extends State<_ReportTab>
                           ),
                           if (!d.isEmpty)
                             Text(
-                              'Cash ${formatMoney(d.receivedCash)} · Bank ${formatMoney(d.receivedBank)}',
+                              'Cash ${formatMoney(d.receivedCash)} · Bank ${formatMoney(d.receivedBank)}'
+                              '${d.expenses > 0 ? ' · Exp ${formatMoney(d.expenses)}' : ''}',
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 color: AnrColors.faint,
@@ -986,6 +1011,20 @@ class _ReportTabState extends State<_ReportTab>
         detail: '$occPct% across ${r.rows.length} trip${r.rows.length == 1 ? '' : 's'} · Refunds owed ${formatMoney(t.refundLiability)}',
         icon: Icons.event_seat_outlined,
         bg: AnrColors.tileIce,
+      ),
+      (
+        label: 'Crew & trip expenses',
+        value: formatMoney(t.totalExpense),
+        detail: 'Driver ${formatMoney(t.driverSpend)} · Cond ${formatMoney(t.conductorSpend)} · Other ${formatMoney(t.otherExpense)}',
+        icon: Icons.receipt_long_outlined,
+        bg: const Color(0xFFE7F0FD),
+      ),
+      (
+        label: 'Net trip profit',
+        value: formatMoney(t.netProfit),
+        detail: 'Cash profit · Projected ${formatMoney(t.projectedProfit)}',
+        icon: Icons.savings_outlined,
+        bg: t.netProfit >= 0 ? AnrColors.upSoft : AnrColors.downSoft,
       ),
     ]);
 
@@ -1335,6 +1374,72 @@ class _ReportTabState extends State<_ReportTab>
                     ],
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              // Per-trip crew spend, total expenses & live profit strip
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF3F8FF),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFD5E6FA)),
+                ),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Crew ${formatMoney(row.crewSpend)} · '
+                      'Other ${formatMoney(row.otherExpense)} · '
+                      'Total exp ${formatMoney(row.totalExpense)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AnrColors.muted,
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Profit ${formatMoney(row.netProfit)} '
+                          '(Proj ${formatMoney(row.projectedProfit)})',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: row.netProfit >= 0
+                                ? AnrColors.up
+                                : AnrColors.down,
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            await Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    TripFinanceScreen(tripId: row.tripId),
+                              ),
+                            );
+                            if (mounted) await run();
+                          },
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                          ),
+                          icon: const Icon(Icons.trending_up_rounded, size: 15),
+                          label: const Text('Crew & profit'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

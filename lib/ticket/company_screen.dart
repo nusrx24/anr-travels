@@ -113,74 +113,228 @@ class _CompanyScreenState extends State<CompanyScreen> {
     final owner = StaffAccess.of(context).isOwner;
     final logoBytes = CompanyDetails(logoDataUrl: logo).logoBytes;
     Widget field(TextEditingController c, String label, int max,
-        {String? hint, int lines = 1}) => Padding(
+        {String? hint, int lines = 1, IconData? icon}) => Padding(
           padding: const EdgeInsets.only(bottom: 12),
-          child: TextField(controller: c, enabled: owner && !busy,
-              maxLength: max, maxLines: lines,
-              decoration: InputDecoration(labelText: label, hintText: hint,
-                  border: const OutlineInputBorder())),
+          child: TextField(
+            controller: c,
+            enabled: owner && !busy,
+            maxLength: max,
+            maxLines: lines,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: label,
+              hintText: hint,
+              prefixIcon: icon == null ? null : Icon(icon),
+              filled: true,
+              fillColor: Colors.white,
+            ),
+          ),
         );
-    return Scaffold(
-      appBar: AppBar(title: const BarTitle('Settings · Company details')),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : Center(child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: ListView(padding: const EdgeInsets.all(16), children: [
-                const Text('Printed on booking confirmations. Leave a field '
-                    'empty to keep it off the ticket. Use ANR\'s real '
-                    'details only.'),
-                const SizedBox(height: 16),
-                field(name, 'Business name', 100),
-                field(phone, 'Phone number', 40, hint: 'e.g. 065 222 2222'),
-                field(address, 'Address', 200, lines: 2),
-                field(footer, 'Footer text (optional)', 300, lines: 3,
-                    hint: 'e.g. Please arrive 15 minutes before departure.'),
-                Text('Logo (optional)',
-                    style: Theme.of(context).textTheme.titleSmall),
-                const SizedBox(height: 4),
-                if (logoBytes != null)
-                  Container(
-                    height: 64,
-                    alignment: Alignment.centerLeft,
-                    child: Image.memory(logoBytes, height: 56,
-                        semanticLabel: 'Current logo'),
-                  )
-                else
-                  const Text('No logo: the business name is shown as a text '
-                      'heading on confirmations and the customer page.'),
-                const Text('Use ANR\'s official logo only (PNG, JPEG or WebP, '
-                    'at most 150 KB). Saved with the details below.'),
-                Wrap(spacing: 8, children: [
-                  TextButton.icon(
-                    onPressed: owner && !busy ? chooseLogo : null,
-                    icon: const Icon(Icons.image_outlined),
-                    label: Text(logo.isEmpty ? 'Choose logo image…'
-                        : 'Replace logo…'),
+    final previewName =
+        name.text.trim().isEmpty ? 'ANR Travels' : name.text.trim();
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: const BarTitle('Settings · Company details'),
+        ),
+        body: loading
+            ? const Center(child: CircularProgressIndicator())
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 620),
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
+                    children: [
+                      // Live customer ticket header preview
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(22),
+                          gradient: const LinearGradient(
+                            colors: [
+                              AnrColors.navy,
+                              AnrColors.ocean,
+                              Color(0xFF1A5CB8),
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          border: Border.all(color: const Color(0x4438BDF8)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'CUSTOMER TICKET HEADER PREVIEW',
+                              style: TextStyle(
+                                color: AnrColors.tileSky,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.1,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                if (logoBytes != null) ...[
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Image.memory(logoBytes,
+                                        height: 48,
+                                        semanticLabel: 'Current logo'),
+                                  ),
+                                  const SizedBox(width: 12),
+                                ],
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        previewName,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      if (phone.text.trim().isNotEmpty)
+                                        Text(
+                                          'Hotlines: ${phone.text.trim()}',
+                                          style: const TextStyle(
+                                            color: AnrColors.tileSky,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      if (address.text.trim().isNotEmpty)
+                                        Text(
+                                          address.text.trim(),
+                                          style: const TextStyle(
+                                            color: Color(0xD4FFFFFF),
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      CorbelGlassPane(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text(
+                              'Shown on customer ticket pages and SMS hotlines. Leave a field empty to omit it.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AnrColors.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            field(name, 'Business name', 100,
+                                icon: Icons.storefront_outlined),
+                            field(phone, 'Hotlines / phone numbers', 120,
+                                lines: 2,
+                                icon: Icons.call_outlined,
+                                hint:
+                                    'Shown on tickets & SMS (if conductor is unreachable) — e.g. 0772 373979 / 0777776697'),
+                            field(address, 'Address', 200,
+                                lines: 2, icon: Icons.location_on_outlined),
+                            field(footer, 'Footer text (optional)', 300,
+                                lines: 3,
+                                icon: Icons.notes_outlined,
+                                hint:
+                                    'e.g. Please arrive 15 minutes before departure.'),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Logo (optional)',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: AnrColors.navy,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'PNG, JPEG or WebP (at most 150 KB). Saved with the details below.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AnrColors.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(spacing: 8, runSpacing: 6, children: [
+                              OutlinedButton.icon(
+                                onPressed: owner && !busy ? chooseLogo : null,
+                                icon: const Icon(Icons.image_outlined),
+                                label: Text(logo.isEmpty
+                                    ? 'Choose logo image…'
+                                    : 'Replace logo…'),
+                              ),
+                              if (logo.isNotEmpty)
+                                TextButton.icon(
+                                  onPressed: owner && !busy
+                                      ? () => setState(() => logo = '')
+                                      : null,
+                                  icon: const Icon(Icons.hide_image_outlined),
+                                  label: const Text('Remove logo'),
+                                ),
+                            ]),
+                            const SizedBox(height: 16),
+                            if (!owner)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 8),
+                                child: Text('Only the owner can change these.'),
+                              ),
+                            FilledButton.icon(
+                              onPressed: owner && !busy ? save : null,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AnrColors.blue,
+                                foregroundColor: Colors.white,
+                                minimumSize: const Size.fromHeight(48),
+                              ),
+                              icon: const Icon(Icons.save_outlined),
+                              label: Text(
+                                  busy ? 'Saving…' : 'Save company details'),
+                            ),
+                            if (message != null) ...[
+                              const SizedBox(height: 10),
+                              Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  message!,
+                                  style: const TextStyle(
+                                    color: AnrColors.up,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (error != null) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                error!,
+                                style: const TextStyle(
+                                  color: AnrColors.down,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  if (logo.isNotEmpty)
-                    TextButton.icon(
-                      onPressed: owner && !busy
-                          ? () => setState(() => logo = '') : null,
-                      icon: const Icon(Icons.hide_image_outlined),
-                      label: const Text('Remove logo'),
-                    ),
-                ]),
-                const SizedBox(height: 12),
-                if (!owner) const Text('Only the owner can change these.'),
-                FilledButton.icon(
-                  onPressed: owner && !busy ? save : null,
-                  icon: const Icon(Icons.save_outlined),
-                  label: Text(busy ? 'Saving…' : 'Save company details'),
                 ),
-                if (message != null)
-                  Semantics(liveRegion: true, child: Text(message!,
-                      style: const TextStyle(fontWeight: FontWeight.w600))),
-                if (error != null)
-                  Text(error!, style: TextStyle(
-                      color: Theme.of(context).colorScheme.error)),
-              ]),
-            )),
+              ),
+      ),
     );
   }
 }

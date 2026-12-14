@@ -93,15 +93,15 @@ test('The link is made when the SMS is sent; only its hash is stored',
   async () => {
     const f = await fixture();
     const queued = (await f.msg('confirmed').get()).data();
-    assert.ok(queued.text.includes(
-      `\nView your booking:\n${BASE}/#${LINK_MARK}\n`));
+    assert.match(queued.text, new RegExp(
+      `\nView your booking:\n${BASE.replace(/\./g, '\\.')}/#${LINK_MARK}(?:\n|$)`));
     assert.equal(queued.linkState, 'pending');
     assert.equal((await db.collection('customer_links')
       .where('bookingKey', '==', `${f.tripId}/b1`).get()).size, 0);
     const sent = await f.send('confirmed');
     const token = tokenIn(sent);
     assert.ok(token, sent.text);
-    assert.ok(sent.text.startsWith('Booking confirmed!\n'));
+    assert.ok(sent.text.startsWith('Booking Confirmed!\n'));
     const m = (await f.msg('confirmed').get()).data();
     assert.equal(m.linkState, 'created');
     assert.equal(m.linkId, tokenHash(token));
@@ -135,7 +135,7 @@ test('A payment SMS opens THAT payment\'s receipt, with the full history; ' +
   await q.processMessage(db, `${f.tripId}~b1~payment_received_0`, deps(p));
   assert.equal(p.calls.length, 2);
   const [first, second] = p.calls;
-  assert.match(first.text, /^Thank you for your payment!\n/);
+  assert.match(first.text, /^Payment Received!\n/);
   assert.match(first.text, /\nAmount Received: Rs\. 1,000\.00\n/);
   assert.match(first.text, /\nMethod: CASH\n/);
   assert.match(first.text,
@@ -194,8 +194,8 @@ test('The page always shows the CURRENT booking: payment, cancellation and ' +
   const p = fake();
   await q.processMessage(db, `${f.tripId}~b1~payment_received_0`, deps(p));
   assert.deepEqual(p.calls.map((c) => c.text.split('\n')[0]),
-    ['Thank you for your payment!', 'Thank you for your payment!',
-      'Booking cancelled']);
+    ['Payment Received!', 'Payment Received!',
+      'Booking Cancelled']);
   const cancelToken = tokenIn(p.calls[2]);
   assert.ok(cancelToken);
   assert.notEqual(cancelToken, token);
@@ -445,8 +445,8 @@ async () => {
 
   const first = await q.prepareLink(db, owner, {messageId: payId}, d);
   assert.equal(first.shortUrl, 'https://tinyurl.com/anrtest1');
-  assert.ok(first.text.includes(
-    '\nView your receipt:\nhttps://tinyurl.com/anrtest1\n'));
+  assert.match(first.text,
+    /\nView your receipt:\nhttps:\/\/tinyurl\.com\/anrtest1(?:\n|$)/);
   assert.match(first.text, /Amount Received: Rs\. 500\.00/);
   assert.doesNotMatch(first.text, /@@|book\.example\.lk/);
   assert.equal(first.segments, Math.ceil(first.units / 153));
@@ -496,7 +496,7 @@ test('Automatic short link: booking → secure link → short link → SMS; the 
     shortenerFor({SHORT_LINKS: 'tinyurl'}, 'simulated', base, 'x')};
   assert.equal(await q.processMessage(db, id, sim), 'accepted');
   const inbox = (await db.collection('simulated_inbox').doc(id).get()).data();
-  assert.match(inbox.text, /\nView your booking:\nhttps:\/\/tinyurl\.invalid\/sim\w+\n/);
+  assert.match(inbox.text, /\nView your booking:\nhttps:\/\/tinyurl\.invalid\/sim\w+(?:\n|$)/);
   assert.doesNotMatch(inbox.text, /book\.example\.lk/);
   const m = (await f.msg('confirmed').get()).data();
   assert.equal(m.shortLinkState, 'shortened');
@@ -648,7 +648,7 @@ test('Short link failure: the full link is sent (never blocked or broken); ' +
   await q.processMessage(db, `${f.tripId}~b1~confirmed`,
     {...deps(p), shortener: () => failing});
   assert.match(p.calls[0].text, new RegExp(
-    `\nView your booking:\n${BASE.replace(/\./g, '\\.')}/#[A-Za-z0-9_-]{22}\n`));
+    `\nView your booking:\n${BASE.replace(/\./g, '\\.')}/#[A-Za-z0-9_-]{22}(?:\n|$)`));
   const m = (await f.msg('confirmed').get()).data();
   assert.equal(m.status, 'accepted');
   assert.equal(m.shortLinkState, 'failed_full_link_sent');

@@ -57,70 +57,215 @@ class MaintenanceScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final canEdit = StaffAccess.of(context).can(StaffAccess.manageFleet);
-    return Scaffold(
-      appBar: AppBar(title: BarTitle('Maintenance · $registration')),
-      floatingActionButton: !canEdit ? null : FloatingActionButton.extended(
-        onPressed: () => markUnavailable(context),
-        icon: const Icon(Icons.build_outlined),
-        label: const Text('Mark unavailable'),
-      ),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('bus_maintenance')
-            .where('busId', isEqualTo: busId).snapshots(),
-        builder: (context, snap) {
-          if (snap.hasError) {
-            return const Center(child: Text('Could not load maintenance.'));
-          }
-          if (!snap.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final blocks = [
-            for (final d in snap.data!.docs) MaintenanceBlock(d.id, d.data()),
-          ]..sort((a, b) => (b.start ?? DateTime(0))
-              .compareTo(a.start ?? DateTime(0)));
-          final now = DateTime.now();
-          final current = blocks.where((b) => b.appliesAt(now)).toList();
-          final upcoming = blocks.where((b) =>
-              b.stateAt(now) == 'Scheduled').toList();
-          final ended = blocks.where((b) =>
-              b.stateAt(now) == 'Period ended').toList();
-          final theme = Theme.of(context);
-          return Center(child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-                children: [
-              Card(
-                color: current.isEmpty ? theme.colorScheme.secondaryContainer
-                    : theme.colorScheme.errorContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Semantics(liveRegion: true, child: Text(
-                      current.isEmpty
-                          ? 'Maintenance: available now (no maintenance '
-                              'recorded for now).'
-                          : 'Maintenance: UNAVAILABLE now — '
-                              '${current.first.reason}. '
-                              '${current.first.periodText}.',
-                      style: const TextStyle(fontWeight: FontWeight.w700))),
+    return CorbelBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          title: BarTitle('Maintenance · $registration'),
+        ),
+        floatingActionButton: !canEdit
+            ? null
+            : FloatingActionButton.extended(
+                backgroundColor: AnrColors.ocean,
+                foregroundColor: Colors.white,
+                onPressed: () => markUnavailable(context),
+                icon: const Icon(Icons.build_outlined),
+                label: const Text('Mark unavailable'),
+              ),
+        body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance
+              .collection('bus_maintenance')
+              .where('busId', isEqualTo: busId)
+              .snapshots(),
+          builder: (context, snap) {
+            if (snap.hasError) {
+              return const Center(child: Text('Could not load maintenance.'));
+            }
+            if (!snap.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final blocks = [
+              for (final d in snap.data!.docs) MaintenanceBlock(d.id, d.data()),
+            ]..sort((a, b) =>
+                (b.start ?? DateTime(0)).compareTo(a.start ?? DateTime(0)));
+            final now = DateTime.now();
+            final current = blocks.where((b) => b.appliesAt(now)).toList();
+            final upcoming =
+                blocks.where((b) => b.stateAt(now) == 'Scheduled').toList();
+            final ended =
+                blocks.where((b) => b.stateAt(now) == 'Period ended').toList();
+            final isAvailable = current.isEmpty;
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                  children: [
+                    // Hero Status Banner
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: isAvailable
+                              ? const [AnrColors.ocean, AnrColors.blue]
+                              : const [Color(0xFF991B1B), Color(0xFFDC2626)],
+                        ),
+                        borderRadius: BorderRadius.circular(22),
+                        boxShadow: [
+                          BoxShadow(
+                            color: (isAvailable
+                                    ? AnrColors.ocean
+                                    : const Color(0xFF991B1B))
+                                .withValues(alpha: 0.22),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      padding: const EdgeInsets.all(18),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(
+                              isAvailable
+                                  ? Icons.check_circle_outline_rounded
+                                  : Icons.build_circle_outlined,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    isAvailable
+                                        ? 'Available for service'
+                                        : 'Unavailable right now',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    isAvailable
+                                        ? 'Maintenance: available now (no maintenance recorded for now).'
+                                        : 'Maintenance: UNAVAILABLE now — ${current.first.reason}. ${current.first.periodText}.',
+                                    style: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.88),
+                                      fontSize: 13,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    CorbelGlassPane(
+                      radius: 16,
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.info_outline,
+                              size: 18, color: AnrColors.blue),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'This records maintenance availability only. Whether '
+                              'the bus already has another trip at that time is checked '
+                              'separately when a trip is opened.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AnrColors.muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (!canEdit)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: CorbelGlassPane(
+                          radius: 16,
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            StaffAccess.of(context)
+                                .deny(StaffAccess.manageFleet)!,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AnrColors.muted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (current.isNotEmpty ||
+                        upcoming.isNotEmpty ||
+                        ended.isNotEmpty) ...[
+                      const Padding(
+                        padding: EdgeInsets.only(left: 2, bottom: 8),
+                        child: Text(
+                          'Active & scheduled holds',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AnrColors.ink,
+                          ),
+                        ),
+                      ),
+                      for (final b in [...current, ...upcoming, ...ended])
+                        blockCard(context, b, canEdit, now),
+                      const SizedBox(height: 14),
+                    ],
+                    const Padding(
+                      padding: EdgeInsets.only(left: 2, bottom: 8),
+                      child: Text(
+                        'Maintenance history',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AnrColors.ink,
+                        ),
+                      ),
+                    ),
+                    if (blocks.isEmpty)
+                      const CorbelGlassPane(
+                        radius: 18,
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                          'No maintenance recorded yet.',
+                          style: TextStyle(color: AnrColors.muted),
+                        ),
+                      ),
+                    for (final b in blocks) historyCard(context, b, now),
+                  ],
                 ),
               ),
-              const Text('This records maintenance availability only. Whether '
-                  'the bus already has another trip at that time is checked '
-                  'separately when a trip is opened. Where the bus is and '
-                  'how long it needs to reach the departure point remain '
-                  'manual checks.'),
-              const SizedBox(height: 12),
-              if (!canEdit)
-                Text(StaffAccess.of(context).deny(StaffAccess.manageFleet)!),
-              for (final b in [...current, ...upcoming, ...ended])
-                blockCard(context, b, canEdit, now),
-              const SizedBox(height: 12),
-              Text('History', style: theme.textTheme.titleMedium),
-              if (blocks.isEmpty) const Text('No maintenance recorded.'),
-              for (final b in blocks) historyCard(context, b, now),
-            ]),
-          ));
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -129,61 +274,173 @@ class MaintenanceScreen extends StatelessWidget {
       DateTime now) {
     final state = b.stateAt(now);
     final ended = state == 'Period ended';
-    return Card(child: Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('$state: ${b.reason}',
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-        Text(b.periodText),
-        if (ended)
-          const Text('The scheduled end has passed, so this period no longer '
-              'blocks trips or bookings. The record is still open: close it '
-              'once the bus is confirmed back in service.')
-        else if (b.affectedTripIds.isNotEmpty)
-          Text('${b.affectedTripIds.length} trip(s) need attention: new '
-              'bookings paused. Existing bookings are kept.'),
-        if (canEdit) Wrap(spacing: 8, children: [
-          TextButton.icon(
-            onPressed: () => resolve(context, b),
-            icon: const Icon(Icons.check_circle_outline),
-            label: Text(switch (state) {
-              'Currently unavailable' => 'Return to service now',
-              'Scheduled' => 'Cancel this period',
-              _ => 'Close this record',
-            }),
+    final isNow = state == 'Currently unavailable';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: CorbelGlassPane(
+        radius: 18,
+        padding: const EdgeInsets.all(15),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  b.reason,
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: AnrColors.ink,
+                  ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isNow
+                      ? AnrColors.downSoft
+                      : ended
+                          ? const Color(0xFFFEF3C7)
+                          : AnrColors.cyanSoft,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  state,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: isNow
+                        ? AnrColors.down
+                        : ended
+                            ? const Color(0xFF92400E)
+                            : AnrColors.ocean,
+                  ),
+                ),
+              ),
+            ],
           ),
-          TextButton.icon(
-            onPressed: () => changeEnd(context, b),
-            icon: const Icon(Icons.edit_calendar_outlined),
-            label: const Text('Change end'),
+          const SizedBox(height: 6),
+          Text(
+            b.periodText,
+            style: const TextStyle(fontSize: 13, color: AnrColors.muted),
           ),
+          if (ended) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'The scheduled end has passed, so this period no longer blocks '
+              'trips or bookings. Close it once the bus is confirmed back in service.',
+              style: TextStyle(fontSize: 12.5, color: AnrColors.muted),
+            ),
+          ] else if (b.affectedTripIds.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '${b.affectedTripIds.length} trip(s) need attention: new bookings '
+              'paused. Existing bookings are kept.',
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AnrColors.down,
+              ),
+            ),
+          ],
+          if (canEdit) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => resolve(context, b),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AnrColors.ocean,
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                    ),
+                    icon: const Icon(Icons.check_circle_outline, size: 18),
+                    label: Text(
+                      switch (state) {
+                        'Currently unavailable' => 'Return to service',
+                        'Scheduled' => 'Cancel hold',
+                        _ => 'Close record',
+                      },
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => changeEnd(context, b),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 11),
+                  ),
+                  icon: const Icon(Icons.edit_calendar_outlined, size: 18),
+                  label: const Text('Change end'),
+                ),
+              ],
+            ),
+          ],
         ]),
-      ]),
-    ));
+      ),
+    );
   }
 
   Widget historyCard(BuildContext context, MaintenanceBlock b, DateTime now) {
-    final changes = (b.d['changes'] as List? ?? const [])
-        .whereType<Map>().toList();
+    final changes =
+        (b.d['changes'] as List? ?? const []).whereType<Map>().toList();
     String who(Map c) => '${c['actorName'] ?? 'Name not recorded'}';
     String line(Map c) {
       final when = formatFriendlyTime((c['at'] as Timestamp?)?.toDate());
       return switch (c['action']) {
         'created' => '${who(c)} recorded it · $when',
         'end_changed' => '${who(c)} changed the end to '
-            '${c['endAt'] == null ? 'until returned to service'
-                : formatFriendlyTime((c['endAt'] as Timestamp).toDate())} · '
+            '${c['endAt'] == null ? 'until returned to service' : formatFriendlyTime((c['endAt'] as Timestamp).toDate())} · '
             '$when',
         'resolved' => '${who(c)} returned the bus to service · $when'
             '${'${c['note'] ?? ''}'.isEmpty ? '' : ' · Note: ${c['note']}'}',
         _ => '${who(c)}: ${c['action']} · $when',
       };
     }
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text('${b.reason} · ${b.stateAt(now)}'),
-      subtitle: Text([b.periodText, for (final c in changes) line(c)]
-          .join('\n')),
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: CorbelGlassPane(
+        radius: 16,
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    b.reason,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AnrColors.ink,
+                    ),
+                  ),
+                ),
+                Text(
+                  b.stateAt(now),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AnrColors.muted,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              [b.periodText, for (final c in changes) line(c)].join('\n'),
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AnrColors.muted,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

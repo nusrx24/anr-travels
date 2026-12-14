@@ -329,7 +329,10 @@ class _EditBookingDetailsDialogState extends State<EditBookingDetailsDialog> {
                 onChanged:
                     saving ? null : (v) => setState(() => notifyCustomer = v ?? false),
                 title: const Text('Send updated SMS to passenger'),
-                subtitle: const Text('Queues a confirmation with updated details'),
+                subtitle: const Text(
+                  'Queues Notify.lk SMS (to send on WhatsApp instead, uncheck '
+                  'and tap WhatsApp on the booking)',
+                ),
               ),
               if (error != null)
                 Text(
