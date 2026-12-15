@@ -25,10 +25,12 @@
     "directory": "./build/web_production",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    // Only customer pages need the server before the files (server actions
-    // are POSTs, never files, so they reach it anyway). Everything else is
-    // served straight from Cloudflare's edge, without waking the server.
-    "run_worker_first": ["/t", "/t/*"]
+    // MUST stay true: every request reaches the Worker first, and it passes
+    // files on to ASSETS itself. With a list (["/t", ...]) Cloudflare answers
+    // the app's server actions (POST /bookSeats, ...) with 405 from the file
+    // layer, and booking, payments and reports stop working (15 Dec 2026).
+    // The deploy checks refuse any other value.
+    "run_worker_first": true
   },
   "vars": {
     "APP_ENV": "production",

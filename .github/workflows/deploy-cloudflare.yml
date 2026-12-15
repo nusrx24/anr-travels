@@ -83,6 +83,15 @@ jobs:
           "node --import ../cloudflare/test/alias-hooks.mjs --test
           --test-concurrency=1 test/*.test.cjs"
 
+      # Server actions are POSTs to the site root; with a run_worker_first
+      # list they never reach the Worker (405) and booking stops working.
+      - name: Worker gets every request first
+        run: |
+          grep -Eq '^\s*"run_worker_first": true\s*$' wrangler.jsonc || {
+            echo '::error::wrangler.jsonc must keep "run_worker_first": true'
+            exit 1
+          }
+
       - name: Cloudflare Worker bundles
         run: |
           mkdir -p build/web_production
